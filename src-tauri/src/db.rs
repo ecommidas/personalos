@@ -1,0 +1,122 @@
+//! SQLite cục bộ. Schema đã chuẩn bị cho đồng bộ V2:
+//! mọi bản ghi có id UUID (TEXT), device_id, created_at/updated_at (unix ms).
+use rusqlite::{params, Connection, Result};
+use std::{path::Path, time::Duration};
+
+const SCHEMA_V1: &str = r#"
+CREATE TABLE app_settings (
+  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE work_categories (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+  name TEXT NOT NULL, color TEXT,
+  kind TEXT NOT NULL DEFAULT 'neutral',      -- valuable | neutral | distracting
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE activity_groups (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+  category_id TEXT NOT NULL REFERENCES work_categories(id),
+  name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE tracking_sessions (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL, ended_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE activity_logs (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+  session_id TEXT REFERENCES tracking_sessions(id),
+  app_name TEXT NOT NULL, process_name TEXT NOT NULL, exe_path TEXT NOT NULL,
+  window_title TEXT NOT NULL, url TEXT,
+  start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_activity_logs_start ON activity_logs(start_ms);
+
+CREATE TABLE activity_classifications (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+  activity_id TEXT NOT NULL UNIQUE REFERENCES activity_logs(id),
+  category_id TEXT REFERENCES work_categories(id),
+  group_id TEXT REFERENCES activity_groups(id),
+  source TEXT NOT NULL,                      -- rule | ai | user
+  rule_id TEXT, confidence REAL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE classification_rules (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+  name TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 100,
+  match_field TEXT NOT NULL,                 -- app | title | domain
+  match_type TEXT NOT NULL,                  -- contains | equals | regex
+  pattern TEXT NOT NULL,
+  category_id TEXT REFERENCES work_categories(id),
+  group_id TEXT REFERENCES activity_groups(id),
+  source TEXT NOT NULL DEFAULT 'user',       -- user | feedback
+  enabled INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE classification_feedback (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+  activity_id TEXT NOT NULL REFERENCES activity_logs(id),
+  old_category_id TEXT, new_category_id TEXT, rule_id TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+"#;
+
+pub fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+pub fn open(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    // WAL: an toàn hơn khi tắt máy đột ngột, đọc/ghi không chặn nhau.
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+fn migrate(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 1 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(SCHEMA_V1)?;
+        tx.execute_batch("PRAGMA user_version = 1;")?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+pub fn device_id(conn: &Connection) -> Result<String> {
+    let existing: Option<String> = conn
+        .query_row("SELECT value FROM app_settings WHERE key='device_id'", [], |r| r.get(0))
+        .ok();
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO app_settings(key,value,updated_at) VALUES('device_id',?1,?2)",
+        params![id, now_ms()],
+    )?;
+    Ok(id)
+}
+
+/// Phiên bị đóng đột ngột (crash/tắt máy): gán ended_at = mốc dữ liệu cuối cùng.
+pub fn close_orphan_sessions(conn: &Connection) -> Result<usize> {
+    conn.execute(
+        "UPDATE tracking_sessions
+         SET ended_at = COALESCE((SELECT MAX(end_ms) FROM activity_logs WHERE session_id = tracking_sessions.id), started_at),
+             updated_at = ?1
+         WHERE ended_at IS NULL",
+        params![now_ms()],
+    )
+}

@@ -1,0 +1,204 @@
+//! Agent nền: lấy mẫu cửa sổ foreground mỗi giây, tạo/đóng "phiên hoạt động"
+//! trong SQLite. Thời gian idle bị loại: phiên kết thúc tại lần thao tác cuối.
+use crate::{db, logger, platform};
+use rusqlite::{params, Connection};
+use serde::Serialize;
+use std::{
+    sync::{
+        atomic::{AtomicBool, AtomicU8, Ordering},
+        Mutex, MutexGuard,
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+pub const RUNNING: u8 = 0;
+pub const PAUSED: u8 = 1;
+pub const STOPPED: u8 = 2;
+
+#[derive(Clone, Default, Serialize)]
+pub struct Live {
+    pub idle: bool,
+    pub current_app: Option<String>,
+    pub current_title: Option<String>,
+}
+
+pub struct Shared {
+    pub state: AtomicU8,
+    pub shutdown: AtomicBool,
+    pub live: Mutex<Live>,
+    pub db: Mutex<Connection>,
+    pub device_id: String,
+    pub started_at_ms: i64,
+    pub data_dir: String,
+    pub handle: Mutex<Option<JoinHandle<()>>>,
+}
+
+pub fn lock_db(sh: &Shared) -> MutexGuard<'_, Connection> {
+    sh.db.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Dùng chung cho menu khay và lệnh từ giao diện: "pause" | "resume" | "stop".
+pub fn apply(sh: &Shared, action: &str) -> Result<(), String> {
+    let cur = sh.state.load(Ordering::SeqCst);
+    let next = match action {
+        "pause" if cur == RUNNING => PAUSED,
+        "resume" => RUNNING,
+        "stop" => STOPPED,
+        "pause" => return Ok(()),
+        _ => return Err(format!("Hành động không hợp lệ: {action}")),
+    };
+    sh.state.store(next, Ordering::SeqCst);
+    logger::info(&format!("Trạng thái theo dõi: {action}"));
+    Ok(())
+}
+
+struct Open {
+    id: String,
+    key: (String, String), // (exe_path, title)
+    start_ms: i64,
+    last_flush_ms: i64,
+}
+
+pub fn spawn(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) {
+    let sh2 = sh.clone();
+    let handle = thread::Builder::new()
+        .name("agent".into())
+        .spawn(move || run(sh2, idle_timeout_secs, heartbeat_secs))
+        .expect("không tạo được luồng agent");
+    *sh.handle.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+}
+
+fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) {
+    let idle_limit_ms = idle_timeout_secs * 1000;
+    let heartbeat_ms = (heartbeat_secs * 1000) as i64;
+    let mut session: Option<String> = None;
+    let mut cur: Option<Open> = None;
+    logger::info("Agent bắt đầu");
+
+    loop {
+        let now = db::now_ms();
+
+        if sh.shutdown.load(Ordering::SeqCst) {
+            finish(&sh, cur.take(), now);
+            end_session(&sh, session.take(), now);
+            logger::info("Agent dừng");
+            return;
+        }
+
+        let state = sh.state.load(Ordering::SeqCst);
+        if state != RUNNING {
+            finish(&sh, cur.take(), now);
+            if state == STOPPED {
+                end_session(&sh, session.take(), now);
+            }
+            set_live(&sh, false, None);
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        }
+
+        if session.is_none() {
+            session = start_session(&sh, now);
+        }
+
+        let idle_ms = platform::idle_ms();
+        if idle_ms >= idle_limit_ms {
+            // Kết thúc phiên tại lần thao tác cuối, không tính thời gian idle.
+            if let Some(c) = cur.take() {
+                let end = (now - idle_ms as i64).max(c.start_ms);
+                finish_at(&sh, c, end);
+            }
+            set_live(&sh, true, None);
+        } else if let Some(fg) = platform::foreground() {
+            let key = (fg.exe_path.clone(), fg.title.clone());
+            let same = matches!(&cur, Some(c) if c.key == key);
+            if same {
+                if let Some(c) = cur.as_mut() {
+                    if now - c.last_flush_ms >= heartbeat_ms {
+                        update_end(&sh, &c.id, now);
+                        c.last_flush_ms = now;
+                    }
+                }
+            } else {
+                finish(&sh, cur.take(), now);
+                cur = open_segment(&sh, session.as_deref(), &fg, now);
+            }
+            set_live(&sh, false, Some(&fg));
+        }
+
+        thread::sleep(Duration::from_millis(1000));
+    }
+}
+
+fn set_live(sh: &Shared, idle: bool, fg: Option<&platform::Foreground>) {
+    let mut l = sh.live.lock().unwrap_or_else(|e| e.into_inner());
+    l.idle = idle;
+    l.current_app = fg.map(|f| f.app_name.clone());
+    l.current_title = fg.map(|f| f.title.clone());
+}
+
+fn start_session(sh: &Shared, now: i64) -> Option<String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let r = lock_db(sh).execute(
+        "INSERT INTO tracking_sessions(id,device_id,started_at,created_at,updated_at) VALUES(?1,?2,?3,?3,?3)",
+        params![id, sh.device_id, now],
+    );
+    match r {
+        Ok(_) => Some(id),
+        Err(e) => {
+            logger::error(&format!("start_session: {e}"));
+            None
+        }
+    }
+}
+
+fn end_session(sh: &Shared, id: Option<String>, now: i64) {
+    if let Some(id) = id {
+        if let Err(e) = lock_db(sh).execute(
+            "UPDATE tracking_sessions SET ended_at=?1, updated_at=?1 WHERE id=?2",
+            params![now, id],
+        ) {
+            logger::error(&format!("end_session: {e}"));
+        }
+    }
+}
+
+fn open_segment(sh: &Shared, session: Option<&str>, fg: &platform::Foreground, now: i64) -> Option<Open> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let r = lock_db(sh).execute(
+        "INSERT INTO activity_logs(id,device_id,session_id,app_name,process_name,exe_path,window_title,start_ms,end_ms,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?8,?8)",
+        params![id, sh.device_id, session, fg.app_name, fg.app_name, fg.exe_path, fg.title, now],
+    );
+    match r {
+        Ok(_) => Some(Open {
+            id,
+            key: (fg.exe_path.clone(), fg.title.clone()),
+            start_ms: now,
+            last_flush_ms: now,
+        }),
+        Err(e) => {
+            logger::error(&format!("open_segment: {e}"));
+            None
+        }
+    }
+}
+
+fn update_end(sh: &Shared, id: &str, end_ms: i64) {
+    if let Err(e) = lock_db(sh).execute(
+        "UPDATE activity_logs SET end_ms=?1, updated_at=?1 WHERE id=?2",
+        params![end_ms, id],
+    ) {
+        logger::error(&format!("update_end: {e}"));
+    }
+}
+
+fn finish(sh: &Shared, seg: Option<Open>, end_ms: i64) {
+    if let Some(s) = seg {
+        finish_at(sh, s, end_ms);
+    }
+}
+
+fn finish_at(sh: &Shared, seg: Open, end_ms: i64) {
+    update_end(sh, &seg.id, end_ms.max(seg.start_ms));
+}

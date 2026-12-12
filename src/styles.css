@@ -1,0 +1,66 @@
+:root {
+  --bg: #f4f8f7; --panel: #ffffff; --ink: #14201d; --ink2: #5b6b66; --line: #e3ece9;
+  --accent: #16a37a; --accent-soft: #dcf3ea; --warn: #e8a13a; --danger: #d9534f;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1715; --panel: #16211e; --ink: #e7f1ee; --ink2: #93a59f; --line: #25332f;
+    --accent: #2bc596; --accent-soft: #173a30; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+button { font: inherit; color: inherit; }
+
+.shell { display: grid; grid-template-columns: 232px 1fr; height: 100%; }
+.side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 18px; }
+.brand { display: flex; gap: 10px; align-items: center; padding: 0 6px; }
+.brand small { display: block; color: var(--ink2); font-size: 11px; }
+.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 20px; }
+nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.nav { text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 10px; cursor: pointer; color: var(--ink2); }
+.nav:disabled { cursor: default; opacity: .55; }
+.nav.active { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.chip { display: flex; gap: 10px; align-items: center; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+.chip small { display: block; color: var(--ink2); font-size: 11px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink2); }
+.dot.running { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.dot.paused { background: var(--warn); }
+
+.main { padding: 24px 28px; overflow: auto; display: flex; flex-direction: column; gap: 18px; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+h1 { margin: 0; font-size: 30px; letter-spacing: -.01em; }
+.top p { margin: 2px 0 0; color: var(--ink2); }
+.controls { display: flex; gap: 8px; }
+.controls button { border: 1px solid var(--line); background: var(--panel); padding: 8px 14px; border-radius: 10px; cursor: pointer; }
+.controls button:hover:not(:disabled) { border-color: var(--accent); }
+.controls button:disabled { opacity: .5; cursor: default; }
+.controls button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.controls button:focus-visible, .nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 2px; }
+.card.muted .big { color: var(--ink2); }
+.label { color: var(--ink2); }
+.big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; }
+.sub { color: var(--ink2); font-size: 12px; }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+.panel h2 { margin: 0 0 10px; font-size: 16px; }
+.now .app { font-size: 20px; font-weight: 600; }
+.now .title { color: var(--ink2); overflow-wrap: anywhere; }
+.empty { color: var(--ink2); margin: 0; }
+.error { background: #fdecea; color: #8a2b27; border-radius: 12px; padding: 10px 14px; }
+
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { text-align: left; color: var(--ink2); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 8px; border-bottom: 1px solid var(--line); }
+th:nth-child(1), td:nth-child(1) { width: 70px; }
+th:nth-child(2), td:nth-child(2) { width: 160px; }
+th.r, td.r { width: 100px; text-align: right; font-variant-numeric: tabular-nums; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot { color: var(--ink2); font-size: 12px; }
+
+@media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, 1fr); } }

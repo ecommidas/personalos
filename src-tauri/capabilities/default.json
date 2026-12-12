@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Quyền mặc định cho cửa sổ Dashboard",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

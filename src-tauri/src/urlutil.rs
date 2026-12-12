@@ -33,9 +33,12 @@ pub fn normalize(raw: &str, path_mode: bool) -> Option<String> {
     if t.is_empty() || t.chars().any(|c| c.is_whitespace()) {
         return None;
     }
-    // Cắt query và fragment trước tiên (nơi hay chứa token).
-    let cut = t.find(|c| c == '?' || c == '#').unwrap_or(t.len());
-    let t = &t[..cut];
+    // Bỏ fragment, tách query ra riêng (mặc định bị loại vì hay chứa token).
+    let t = t.split('#').next().unwrap_or(t);
+    let (t, query) = match t.find('?') {
+        Some(i) => (&t[..i], &t[i + 1..]),
+        None => (t, ""),
+    };
 
     let (scheme, rest) = match t.find("://") {
         Some(i) => (Some(t[..i].to_lowercase()), &t[i + 3..]),
@@ -61,6 +64,14 @@ pub fn normalize(raw: &str, path_mode: bool) -> Option<String> {
     let path = rest.find('/').map(|i| &rest[i..]).unwrap_or("");
     let path = path.trim_end_matches('/');
     let mut out = format!("{host}{path}");
+    // Ngoại lệ có chủ đích: mã video YouTube không nhạy cảm và là thứ phân biệt từng video.
+    if host == "youtube.com" && path == "/watch" {
+        if let Some(v) = query.split('&').find_map(|p| p.strip_prefix("v=")) {
+            if !v.is_empty() && v.len() <= 20 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                out = format!("{out}?v={v}");
+            }
+        }
+    }
     if out.len() > 300 {
         out = out.chars().take(300).collect();
     }
@@ -92,7 +103,8 @@ mod tests {
             Some("opensea.io/collection/fidos-friends")
         );
         assert_eq!(normalize("opensea.io/collection/x/", true).as_deref(), Some("opensea.io/collection/x"));
-        assert_eq!(normalize("https://www.youtube.com/watch?v=abc", true).as_deref(), Some("youtube.com/watch"));
+        assert_eq!(normalize("https://www.youtube.com/watch?v=abc&t=10s", true).as_deref(), Some("youtube.com/watch?v=abc"));
+        assert_eq!(normalize("https://www.youtube.com/results?search_query=x", true).as_deref(), Some("youtube.com/results"));
         assert_eq!(normalize("https://app.example.com/claim?token=eyJ", true).as_deref(), Some("app.example.com/claim"));
         assert_eq!(normalize("https://x.com/a/status/1#frag", false).as_deref(), Some("x.com"));
     }

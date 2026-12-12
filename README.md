@@ -2,6 +2,13 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M3.2 (mỗi URL một lần ghi nhận)
+- Dòng thời gian không còn gộp theo nhóm hay "nhiễu": mỗi URL là một dòng riêng (x.com và x.com/abcxyz là hai dòng). Chỉ nối các đoạn liên tiếp của cùng ứng dụng + cùng URL (cách nhau ≤15s, `merge_gap_secs`), nên đổi tiêu đề trong lúc URL chưa đổi không tạo thêm dòng.
+- Ứng dụng không có URL được ghi theo ứng dụng + tiêu đề.
+- YouTube giữ mã video (`youtube.com/watch?v=...`) để mỗi video là một URL; các tham số khác vẫn bị bỏ.
+- Nút "Ẩn đoạn dưới 3 giây" ở Dòng thời gian (mặc định tắt); đoạn bị ẩn vẫn tính vào tổng.
+- Cột Website đổi thành cột URL; bảng "Website dùng nhiều nhất" vẫn tổng hợp theo tên miền. Việc gộp hay tách x.com và x.com/abcxyz sẽ do quy tắc quyết định ở M4.
+
 ## M3.1 (bản vá sau khi thử thực tế)
 - Đọc URL sau khi đổi tab ~0.4s và đọc lại sau ~1.2s (trước đây đọc ngay nên có thể lấy nhầm URL của tab trước); kết quả cũ từ lần xem trước của cùng tiêu đề bị bỏ qua. Chu kỳ đọc định kỳ giảm từ 5s xuống 2s; agent lấy mẫu mỗi 0.5s.
 - Dòng thời gian: khác website hoặc khác tiêu đề thì tách khối riêng (trước đây hai tab cùng nhóm như claude.ai rồi github.com bị gộp làm một). Số thông báo ở đầu tiêu đề, như "(3) Home / X", không làm tách khối.

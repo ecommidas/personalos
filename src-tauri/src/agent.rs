@@ -81,7 +81,11 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
     let mut cur: Option<Open> = None;
     let reader = browser::UrlReader::start(sh.settings.url_mode != "domain", sh.url_ok.clone(), sh.url_fail.clone());
     let refresh_ms = (sh.settings.url_refresh_secs.max(1) * 1000) as i64;
-    let mut last_req: Option<(browser::Key, i64)> = None;
+    // Lịch đọc URL cho cửa sổ trình duyệt đang ở foreground.
+    let mut fg_key: Option<browser::Key> = None;
+    let mut fg_since: i64 = 0;
+    let mut next_read: i64 = 0;
+    let mut read_step: u8 = 0;
     logger::info("Agent bắt đầu");
 
     loop {
@@ -123,25 +127,35 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
             if ignored {
                 // Chính PersonalOS (hoặc app trong danh sách bỏ qua): đóng đoạn hiện tại, không ghi.
                 finish(&sh, cur.take(), now);
+                fg_key = None;
             } else if blank && cur.is_none() {
                 // Cửa sổ không tiêu đề (thanh taskbar, popup): bỏ qua.
             } else {
                 // --- URL của tab trình duyệt (đọc ở luồng riêng, kết quả về sau) ---
+                // Đọc sau khi đổi tab ~0.4s (để ô địa chỉ kịp cập nhật), đọc lại sau ~1.2s,
+                // rồi đọc định kỳ để bắt trường hợp đổi trang mà tiêu đề chưa đổi.
                 let mut url: Option<String> = None;
                 if fg.chromium && !blank && !urlutil::is_private_title(&fg.title) {
                     let k: browser::Key = (fg.hwnd, fg.title.clone());
-                    if let Some(e) = reader.get(&k) {
-                        url = e.url;
+                    if fg_key.as_ref() != Some(&k) {
+                        fg_key = Some(k.clone());
+                        fg_since = now;
+                        read_step = 0;
+                        next_read = now + 400;
                     }
-                    let due = match &last_req {
-                        Some((lk, t)) => *lk != k || now - *t >= refresh_ms,
-                        None => true,
-                    };
-                    if due {
+                    if now >= next_read {
                         let known = sh.settings.browser_apps.iter().any(|b| b.eq_ignore_ascii_case(&fg.app_name));
                         reader.request(k.clone(), &fg.app_name, known);
-                        last_req = Some((k, now));
+                        read_step = read_step.saturating_add(1);
+                        next_read = now + if read_step == 1 { 1200 } else { refresh_ms };
                     }
+                    if let Some(e) = reader.get(&k) {
+                        if e.read_ms >= fg_since {
+                            url = e.url; // bỏ qua kết quả cũ từ lần xem trước của cùng tiêu đề
+                        }
+                    }
+                } else if !blank {
+                    fg_key = None;
                 }
 
                 let key = (fg.exe_path.clone(), fg.title.clone());
@@ -154,7 +168,15 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
                                 update_url(&sh, &c.id, u);
                                 c.url = Some(u.clone());
                             }
-                            Some(old) if old != u => same = false, // cùng tiêu đề nhưng đổi trang
+                            Some(old) if old != u => {
+                                if now - c.start_ms < 3000 {
+                                    // Vừa mở đoạn: coi là hiệu chỉnh URL (lần đọc đầu có thể còn của tab trước).
+                                    update_url(&sh, &c.id, u);
+                                    c.url = Some(u.clone());
+                                } else {
+                                    same = false; // cùng tiêu đề nhưng đổi trang
+                                }
+                            }
                             _ => {}
                         }
                     }
@@ -176,7 +198,7 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
             }
         }
 
-        thread::sleep(Duration::from_millis(1000));
+        thread::sleep(Duration::from_millis(500));
     }
 }
 

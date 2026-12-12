@@ -11,10 +11,9 @@ pub struct Settings {
     pub heartbeat_secs: u64,
     /// Ứng dụng không ghi nhận (so khớp tên tiến trình, không phân biệt hoa thường).
     pub ignore_apps: Vec<String>,
-    /// Hai đoạn cùng ứng dụng + cùng nhóm cách nhau không quá số giây này thì gộp khi hiển thị.
+    /// Hai đoạn liên tiếp của cùng một URL (hoặc cùng ứng dụng + tiêu đề nếu không có URL)
+    /// cách nhau không quá số giây này thì nối thành một lần ghi nhận.
     pub merge_gap_secs: u64,
-    /// Đoạn ngắn hơn số giây này được coi là nhiễu khi chuyển cửa sổ và gộp vào đoạn trước.
-    pub noise_secs: u64,
     /// "path" = tên miền + đường dẫn (bỏ query/fragment); "domain" = chỉ tên miền.
     pub url_mode: String,
     /// Tên tiến trình trình duyệt Chromium đã biết. Trình duyệt khác (ví dụ GPM) được tự nhận diện.
@@ -30,13 +29,12 @@ impl Default for Settings {
             heartbeat_secs: 5,
             ignore_apps: vec!["personalos".to_string()],
             merge_gap_secs: 15,
-            noise_secs: 3,
             url_mode: "path".to_string(),
             browser_apps: ["chrome", "msedge", "brave", "opera", "vivaldi", "chromium"]
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
-            url_refresh_secs: 5,
+            url_refresh_secs: 2,
         }
     }
 }

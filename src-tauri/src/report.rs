@@ -131,50 +131,63 @@ pub fn total_ms(conn: &Connection, from: i64, to: i64, ignore: &[String]) -> i64
         .sum()
 }
 
+fn title_key(t: &str) -> String {
+    // Bỏ số thông báo ở đầu tiêu đề: "(3) Home / X" và "Home / X" là cùng một trang.
+    let t = t.trim_start();
+    if let Some(rest) = t.strip_prefix('(') {
+        if let Some(i) = rest.find(')') {
+            if i > 0 && rest[..i].chars().all(|c| c.is_ascii_digit()) {
+                return rest[i + 1..].trim_start().to_string();
+            }
+        }
+    }
+    t.to_string()
+}
+
 struct B {
+    key: String,
     start: i64,
     end: i64,
     active: i64,
     app: String,
     cat: Option<String>,
     titles: HashMap<String, i64>,
-    urls: HashMap<String, i64>,
+    url: Option<String>,
 }
 
-/// Gộp các đoạn thô thành khối dễ đọc:
-/// - cùng ứng dụng + cùng nhóm, cách nhau <= merge_gap: gộp một khối
-/// - đoạn ngắn hơn noise (chuyển cửa sổ thoáng qua): cộng vào khối trước
-pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, noise_ms: i64, cats: &HashMap<String, Category>) -> Vec<Block> {
+/// Mỗi URL là một lần ghi nhận riêng: chỉ nối các đoạn liên tiếp (cách nhau <= merge_gap)
+/// của cùng ứng dụng + cùng URL + cùng nhóm. Đổi URL luôn tạo dòng mới, kể cả cùng website.
+/// Cửa sổ không có URL (ứng dụng thường) được nối theo ứng dụng + tiêu đề.
+pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Category>) -> Vec<Block> {
     let mut bs: Vec<B> = Vec::new();
     for s in segs {
         let dur = s.end - s.start;
+        let key = match &s.url {
+            Some(u) => format!("u:{u}"),
+            None => format!("t:{}", title_key(&s.title)),
+        };
         let mut merged = false;
         if let Some(p) = bs.last_mut() {
-            let gap = s.start - p.end;
-            if gap <= merge_gap_ms {
-                if p.app == s.app && p.cat == s.cat {
-                    p.end = p.end.max(s.end);
-                    p.active += dur;
-                    *p.titles.entry(s.title.clone()).or_insert(0) += dur;
-                    if let Some(u) = &s.url {
-                        *p.urls.entry(u.clone()).or_insert(0) += dur;
-                    }
-                    merged = true;
-                } else if dur < noise_ms {
-                    p.end = p.end.max(s.end);
-                    p.active += dur;
-                    merged = true;
-                }
+            if p.app == s.app && p.cat == s.cat && p.key == key && s.start - p.end <= merge_gap_ms {
+                p.end = p.end.max(s.end);
+                p.active += dur;
+                *p.titles.entry(s.title.clone()).or_insert(0) += dur;
+                merged = true;
             }
         }
         if !merged {
             let mut titles = HashMap::new();
             titles.insert(s.title.clone(), dur);
-            let mut urls = HashMap::new();
-            if let Some(u) = &s.url {
-                urls.insert(u.clone(), dur);
-            }
-            bs.push(B { start: s.start, end: s.end, active: dur, app: s.app.clone(), cat: s.cat.clone(), titles, urls });
+            bs.push(B {
+                key,
+                start: s.start,
+                end: s.end,
+                active: dur,
+                app: s.app.clone(),
+                cat: s.cat.clone(),
+                titles,
+                url: s.url.clone(),
+            });
         }
     }
     bs.into_iter()
@@ -185,12 +198,7 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, noise_ms: i64, cats: &HashM
                 .max_by(|a, c| a.1.cmp(c.1).then_with(|| c.0.cmp(a.0)))
                 .map(|(t, _)| t.clone())
                 .unwrap_or_default();
-            let url = b
-                .urls
-                .iter()
-                .max_by(|a, c| a.1.cmp(c.1).then_with(|| c.0.cmp(a.0)))
-                .map(|(u, _)| u.clone());
-            let domain = url.as_deref().and_then(urlutil::domain_of);
+            let domain = b.url.as_deref().and_then(urlutil::domain_of);
             let (name, color, kind) = cat_info(&b.cat, cats);
             Block {
                 start_ms: b.start,
@@ -198,7 +206,7 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, noise_ms: i64, cats: &HashM
                 active_ms: b.active,
                 app_name: b.app,
                 title,
-                url,
+                url: b.url,
                 domain,
                 category_id: b.cat,
                 category_name: name,
@@ -272,12 +280,7 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
     };
     let prev_total_ms = total_ms(&conn, prev_from, prev_to, ignore);
 
-    let blocks = build_blocks(
-        &segs,
-        (sh.settings.merge_gap_secs * 1000) as i64,
-        (sh.settings.noise_secs * 1000) as i64,
-        &cats,
-    );
+    let blocks = build_blocks(&segs, (sh.settings.merge_gap_secs * 1000) as i64, &cats);
 
     Day { day_start_ms: from, day_end_ms: to, total_ms: total, prev_total_ms, by_category, top_sites, blocks }
 }

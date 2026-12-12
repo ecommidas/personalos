@@ -15,6 +15,8 @@ pub type Key = (isize, String); // (hwnd, tiêu đề cửa sổ)
 #[derive(Clone)]
 pub struct Entry {
     pub url: Option<String>,
+    /// Thời điểm (unix ms) đọc xong; agent bỏ qua kết quả cũ hơn lần chuyển cửa sổ hiện tại.
+    pub read_ms: i64,
 }
 
 pub struct Req {
@@ -100,7 +102,7 @@ fn worker(
                     if m.len() > 300 {
                         m.clear();
                     }
-                    m.insert(req.key.clone(), Entry { url: Some(url) });
+                    m.insert(req.key.clone(), Entry { url: Some(url), read_ms: chrono::Utc::now().timestamp_millis() });
                 }
                 None => {} // giá trị giống từ khóa đang gõ
             },

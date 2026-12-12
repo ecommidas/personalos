@@ -6,6 +6,9 @@ pub struct Foreground {
     pub exe_path: String,
     pub app_name: String,
     pub title: String,
+    pub hwnd: isize,
+    /// Cửa sổ thuộc họ Chromium (lớp Chrome_WidgetWin_1): Chrome, Edge, Brave, GPM, và cả ứng dụng Electron.
+    pub chromium: bool,
 }
 
 fn app_name_from(exe_path: &str) -> String {
@@ -23,7 +26,7 @@ pub fn foreground() -> Option<Foreground> {
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
 
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -34,6 +37,10 @@ pub fn foreground() -> Option<Foreground> {
         let mut tbuf = [0u16; 512];
         let n = GetWindowTextW(hwnd, &mut tbuf);
         let title = String::from_utf16_lossy(&tbuf[..n.max(0) as usize]);
+
+        let mut cbuf = [0u16; 128];
+        let cn = GetClassNameW(hwnd, &mut cbuf);
+        let class = String::from_utf16_lossy(&cbuf[..cn.max(0) as usize]);
 
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
@@ -57,6 +64,8 @@ pub fn foreground() -> Option<Foreground> {
             app_name: app_name_from(&exe_path),
             exe_path,
             title,
+            hwnd: hwnd.0 as isize,
+            chromium: class == "Chrome_WidgetWin_1",
         })
     }
 }

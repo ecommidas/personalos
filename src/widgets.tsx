@@ -1,4 +1,4 @@
-import type { Block, CatTotal } from "./api";
+import type { Block, CatTotal, SiteTotal } from "./api";
 import { fmtDuration } from "./format";
 
 export function CatChip({ name, color }: { name: string; color: string }) {
@@ -56,42 +56,52 @@ export function Donut({ items, total }: { items: CatTotal[]; total: number }) {
 
 const HOUR = 3600_000;
 
-export function ActivityBar({ blocks, cats }: { blocks: Block[]; cats: CatTotal[] }) {
+/** Thanh hoạt động cố định từ 00:00 đến 24:00 của ngày đang xem. */
+export function ActivityBar({
+  blocks,
+  cats,
+  dayStart,
+  dayEnd,
+}: {
+  blocks: Block[];
+  cats: CatTotal[];
+  dayStart: number;
+  dayEnd: number;
+}) {
   if (blocks.length === 0) return <p className="empty">Chưa có hoạt động nào trong ngày này.</p>;
 
-  const first = new Date(blocks[0].start_ms);
-  const startMs = new Date(first.getFullYear(), first.getMonth(), first.getDate(), first.getHours()).getTime();
-  const lastEnd = blocks[blocks.length - 1].end_ms;
-  let endMs = Math.ceil((lastEnd - startMs) / HOUR) * HOUR + startMs;
-  if (endMs - startMs < 2 * HOUR) endMs = startMs + 2 * HOUR;
-  const span = endMs - startMs;
+  const span = dayEnd - dayStart;
   const hours = Math.round(span / HOUR);
-  const step = hours > 12 ? 3 : hours > 6 ? 2 : 1;
   const ticks: number[] = [];
-  for (let i = 0; i <= hours; i += step) ticks.push(i);
+  for (let i = 0; i <= hours; i += 3) ticks.push(i);
 
   return (
     <div>
-      <div className="axis">
-        {ticks.map((i) => (
-          <span key={i} style={{ left: `${(i / hours) * 100}%` }}>
-            {String(new Date(startMs + i * HOUR).getHours()).padStart(2, "0")}:00
-          </span>
-        ))}
-      </div>
-      <div className="track">
-        {blocks.map((b, i) => (
-          <div
-            key={i}
-            className="seg"
-            style={{
-              left: `${((b.start_ms - startMs) / span) * 100}%`,
-              width: `${Math.max(((b.end_ms - b.start_ms) / span) * 100, 0.25)}%`,
-              background: b.color,
-            }}
-            title={`${b.app_name} · ${b.title || "(không tiêu đề)"} · ${fmtDuration(b.active_ms)}`}
-          />
-        ))}
+      <div className="barwrap">
+        <div className="axis">
+          {ticks.map((i) => (
+            <span key={i} style={{ left: `${(i / hours) * 100}%` }}>
+              {String(i).padStart(2, "0")}:00
+            </span>
+          ))}
+        </div>
+        <div className="track">
+          {ticks.slice(1, -1).map((i) => (
+            <div key={i} className="gridline" style={{ left: `${(i / hours) * 100}%` }} />
+          ))}
+          {blocks.map((b, i) => (
+            <div
+              key={i}
+              className="seg"
+              style={{
+                left: `${((b.start_ms - dayStart) / span) * 100}%`,
+                width: `${Math.max(((b.end_ms - b.start_ms) / span) * 100, 0.2)}%`,
+                background: b.color,
+              }}
+              title={`${b.app_name} · ${b.title || "(không tiêu đề)"} · ${fmtDuration(b.active_ms)}`}
+            />
+          ))}
+        </div>
       </div>
       <ul className="legend row">
         {cats.map((c) => (
@@ -103,5 +113,24 @@ export function ActivityBar({ blocks, cats }: { blocks: Block[]; cats: CatTotal[
         ))}
       </ul>
     </div>
+  );
+}
+
+export function TopSites({ sites }: { sites: SiteTotal[] }) {
+  if (sites.length === 0)
+    return <p className="empty">Chưa đọc được website nào. Mở một trang trong Chrome rồi đợi vài giây.</p>;
+  const max = sites[0].ms;
+  return (
+    <ul className="sites">
+      {sites.map((s) => (
+        <li key={s.domain}>
+          <span className="site-name" title={s.domain}>{s.domain}</span>
+          <span className="site-bar">
+            <i style={{ width: `${Math.max((s.ms / max) * 100, 3)}%`, background: s.color }} />
+          </span>
+          <b>{fmtDuration(s.ms)}</b>
+        </li>
+      ))}
+    </ul>
   );
 }

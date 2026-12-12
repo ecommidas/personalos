@@ -15,6 +15,12 @@ pub struct Settings {
     pub merge_gap_secs: u64,
     /// Đoạn ngắn hơn số giây này được coi là nhiễu khi chuyển cửa sổ và gộp vào đoạn trước.
     pub noise_secs: u64,
+    /// "path" = tên miền + đường dẫn (bỏ query/fragment); "domain" = chỉ tên miền.
+    pub url_mode: String,
+    /// Tên tiến trình trình duyệt Chromium đã biết. Trình duyệt khác (ví dụ GPM) được tự nhận diện.
+    pub browser_apps: Vec<String>,
+    /// Chu kỳ đọc lại URL của tab đang mở (bắt trường hợp đổi URL mà tiêu đề không đổi).
+    pub url_refresh_secs: u64,
 }
 
 impl Default for Settings {
@@ -25,6 +31,12 @@ impl Default for Settings {
             ignore_apps: vec!["personalos".to_string()],
             merge_gap_secs: 15,
             noise_secs: 3,
+            url_mode: "path".to_string(),
+            browser_apps: ["chrome", "msedge", "brave", "opera", "vivaldi", "chromium"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            url_refresh_secs: 5,
         }
     }
 }

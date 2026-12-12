@@ -98,6 +98,65 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.execute_batch("PRAGMA user_version = 2;")?;
         tx.commit()?;
     }
+    if version < 3 {
+        let tx = conn.unchecked_transaction()?;
+        seed_domain_rules(&tx)?;
+        tx.execute_batch("PRAGMA user_version = 3;")?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+// (tên miền, nhóm). Khớp tên miền chính xác hoặc tên miền con. Ưu tiên 45:
+// sau các quy tắc từ khóa học tập (40) để "YouTube + IELTS" vẫn là Học tập.
+const SEED_DOMAIN_RULES: [(&str, &str); 36] = [
+    ("opensea.io", "cat-work"),
+    ("magiceden.io", "cat-work"),
+    ("blur.io", "cat-work"),
+    ("tensor.trade", "cat-work"),
+    ("etherscan.io", "cat-work"),
+    ("dexscreener.com", "cat-work"),
+    ("coingecko.com", "cat-work"),
+    ("coinmarketcap.com", "cat-work"),
+    ("tradingview.com", "cat-work"),
+    ("github.com", "cat-work"),
+    ("stackoverflow.com", "cat-work"),
+    ("claude.ai", "cat-work"),
+    ("chatgpt.com", "cat-work"),
+    ("docs.google.com", "cat-work"),
+    ("drive.google.com", "cat-work"),
+    ("notion.so", "cat-work"),
+    ("figma.com", "cat-work"),
+    ("x.com", "cat-comm"),
+    ("twitter.com", "cat-comm"),
+    ("discord.com", "cat-comm"),
+    ("web.telegram.org", "cat-comm"),
+    ("t.me", "cat-comm"),
+    ("mail.google.com", "cat-comm"),
+    ("zalo.me", "cat-comm"),
+    ("slack.com", "cat-comm"),
+    ("coursera.org", "cat-learning"),
+    ("udemy.com", "cat-learning"),
+    ("duolingo.com", "cat-learning"),
+    ("youtube.com", "cat-ent"),
+    ("netflix.com", "cat-ent"),
+    ("facebook.com", "cat-ent"),
+    ("tiktok.com", "cat-ent"),
+    ("instagram.com", "cat-ent"),
+    ("reddit.com", "cat-ent"),
+    ("twitch.tv", "cat-ent"),
+    ("spotify.com", "cat-ent"),
+];
+
+fn seed_domain_rules(conn: &Connection) -> Result<()> {
+    let now = now_ms();
+    for (i, (domain, cat)) in SEED_DOMAIN_RULES.iter().enumerate() {
+        conn.execute(
+            "INSERT OR IGNORE INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,category_id,source,created_at,updated_at)
+             VALUES(?1,'seed',?2,45,'domain','equals',?3,?4,'user',?5,?5)",
+            params![format!("rule-seed-d-{:03}", i + 1), format!("domain: {domain}"), domain, cat, now],
+        )?;
+    }
     Ok(())
 }
 

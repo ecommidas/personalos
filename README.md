@@ -1,6 +1,14 @@
-# PersonalOS – M2 (phân loại, Dòng thời gian, trang Hôm nay)
+# PersonalOS – M3 (đọc URL trình duyệt + phân loại theo tên miền)
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
+
+## M3 bổ sung (so với M2)
+- Đọc URL tab trình duyệt Chromium (Chrome, Edge, Brave, và tự nhận diện thêm trình duyệt khác như GPM) bằng Windows UI Automation, không cần extension. Đọc ở luồng riêng, không làm treo agent.
+- Lưu **tên miền + đường dẫn**, bỏ phần sau `?` và `#`, bỏ `user:pass@`. Đổi sang chỉ tên miền: `"url_mode": "domain"` trong `config/settings.json`.
+- Cửa sổ ẩn danh/InPrivate: không lưu URL. Đang gõ trong ô địa chỉ: giữ URL cũ.
+- 36 quy tắc tên miền mặc định (khớp cả tên miền con). Quy tắc từ khóa "học tập" (IELTS, English...) vẫn được xét trước.
+- Dòng thời gian có cột Website; trang Hôm nay có "Website dùng nhiều nhất" và hiện URL đang mở. Chân trang hiện tỉ lệ đọc URL thành công.
+- Thanh hoạt động cố định 00:00–24:00.
 
 ## M2 bổ sung (so với M1)
 - Rule Engine đọc quy tắc từ SQLite; 5 nhóm mặc định (Công việc, Học tập, Giao tiếp, Giải trí, Cá nhân) và 40 quy tắc mẫu. Chưa khớp quy tắc nào thì hiện "Chưa phân loại". (Giao diện sửa quy tắc có ở M4; tạm thời có thể sửa trực tiếp bảng `classification_rules`.)
@@ -19,7 +27,7 @@ Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 - Dữ liệu cạnh EXE: `data/`, `config/settings.json`, `logs/personalos.log`; dự phòng `%APPDATA%\PersonalOS`.
 - Dashboard tối giản: thời gian hoạt động hôm nay, đang làm gì, 15 hoạt động gần đây, chip trạng thái chạy nền.
 
-Chưa có: URL Chrome (M3), giao diện Quy tắc/Danh mục và AI (M4), mục tiêu và chỉ số (M5), Local API và đóng gói hoàn chỉnh (M6).
+Chưa có: giao diện Quy tắc/Danh mục và AI (M4), mục tiêu và chỉ số (M5), Local API và đóng gói hoàn chỉnh (M6).
 
 ## Cần cài trên máy dev
 1. Rust (rustup, toolchain `stable-x86_64-pc-windows-msvc`)
@@ -59,3 +67,11 @@ File: `src-tauri/target/release/personalos.exe`. Copy exe sang thư mục bất 
 1. Tạo repo GitHub (private cũng được), đẩy toàn bộ nội dung thư mục này lên nhánh `main`.
 2. Vào tab Actions, chạy "Build portable exe" (hoặc tự chạy khi push).
 3. Khi xong, tải artifact `PersonalOS-portable` (chứa `personalos.exe`).
+
+## Kiểm thử thủ công M3
+1. Mở Chrome vào opensea.io, x.com, youtube.com, github.com: Dòng thời gian hiện cột Website đúng tên miền; nhóm đúng (OpenSea → Công việc, X → Giao tiếp, YouTube → Giải trí).
+2. Rê chuột vào ô Website để xem URL đầy đủ: không có phần `?...`.
+3. Mở tab ẩn danh: Website hiện "—".
+4. Mở nhiều cửa sổ Chrome, chuyển qua lại: URL khớp đúng cửa sổ.
+5. Dùng 30 phút rồi xem chân trang: tỉ lệ đọc URL nên từ 95% trở lên. Nếu thấp, gửi `logs/personalos.log`.
+6. Thử trình duyệt GPM: log sẽ ghi "Nhận diện thêm trình duyệt" nếu đọc được.

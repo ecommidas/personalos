@@ -120,7 +120,13 @@ export default function App() {
 
           {page === "today" ? <Today status={status} day={day} isToday={isToday} /> : <Timeline day={day} />}
 
-          {status && <footer className="foot">Dữ liệu lưu tại: {status.data_dir}</footer>}
+          {status && (
+            <footer className="foot">
+              Dữ liệu lưu tại: {status.data_dir}
+              {status.url_ok + status.url_fail > 0 &&
+                ` · Đọc URL trình duyệt: ${Math.round((status.url_ok / (status.url_ok + status.url_fail)) * 100)}% (${status.url_ok}/${status.url_ok + status.url_fail})`}
+            </footer>
+          )}
         </div>
       </main>
     </div>

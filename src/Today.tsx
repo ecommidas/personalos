@@ -1,6 +1,6 @@
 import type { Day, Status } from "./api";
 import { fmtDuration, fmtTime } from "./format";
-import { ActivityBar, CatChip, Donut } from "./widgets";
+import { ActivityBar, CatChip, Donut, TopSites } from "./widgets";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
 
@@ -47,7 +47,7 @@ export default function Today({ status, day, isToday }: { status: Status | null;
       <section className="row2">
         <div className="panel">
           <h2>Hoạt động trong ngày</h2>
-          {day ? <ActivityBar blocks={day.blocks} cats={day.by_category} /> : <p className="empty">…</p>}
+          {day ? <ActivityBar blocks={day.blocks} cats={day.by_category} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
         </div>
         <div className="panel">
           <h2>Phân bổ thời gian</h2>
@@ -55,31 +55,38 @@ export default function Today({ status, day, isToday }: { status: Status | null;
         </div>
       </section>
 
-      {isToday && (
-        <section className="panel now">
-          <h2>Đang làm</h2>
-          {state !== "running" ? (
-            <p className="empty">{STATE_LABEL[state]}. Bấm “Tiếp tục” để ghi nhận lại.</p>
-          ) : status?.idle ? (
-            <p className="empty">Không thao tác trong ít nhất 120 giây. Thời gian này không được tính.</p>
-          ) : (
-            <>
-              <div className="app">
-                {status?.current_app ?? "—"}
-                {status?.current_category && <span className="cur-cat">{status.current_category}</span>}
-              </div>
-              <div className="title">{status?.current_title || "(không có tiêu đề cửa sổ)"}</div>
-            </>
-          )}
-        </section>
-      )}
+      <section className="row2 even">
+        {isToday && (
+          <div className="panel now">
+            <h2>Đang làm</h2>
+            {state !== "running" ? (
+              <p className="empty">{STATE_LABEL[state]}. Bấm “Tiếp tục” để ghi nhận lại.</p>
+            ) : status?.idle ? (
+              <p className="empty">Không thao tác trong ít nhất 120 giây. Thời gian này không được tính.</p>
+            ) : (
+              <>
+                <div className="app">
+                  {status?.current_app ?? "—"}
+                  {status?.current_category && <span className="cur-cat">{status.current_category}</span>}
+                </div>
+                <div className="title">{status?.current_title || "(không có tiêu đề cửa sổ)"}</div>
+                {status?.current_url && <div className="url">{status.current_url}</div>}
+              </>
+            )}
+          </div>
+        )}
+        <div className="panel">
+          <h2>Website dùng nhiều nhất</h2>
+          {day ? <TopSites sites={day.top_sites} /> : <p className="empty">…</p>}
+        </div>
+      </section>
 
       <section className="panel">
         <h2>Hoạt động gần đây</h2>
         {recent.length === 0 ? (
           <p className="empty">Chưa có hoạt động nào.</p>
         ) : (
-          <table>
+          <table className="recent">
             <thead>
               <tr><th>Giờ</th><th>Ứng dụng</th><th>Tiêu đề cửa sổ</th><th>Nhóm</th><th className="r">Thời lượng</th></tr>
             </thead>

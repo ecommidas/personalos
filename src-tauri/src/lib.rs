@@ -1,4 +1,5 @@
 mod agent;
+mod browser;
 mod classifier;
 mod db;
 mod logger;
@@ -6,6 +7,7 @@ mod paths;
 mod platform;
 mod report;
 mod settings;
+mod urlutil;
 
 use agent::Shared;
 use serde::Serialize;
@@ -23,6 +25,9 @@ struct StatusDto {
     current_app: Option<String>,
     current_title: Option<String>,
     current_category: Option<String>,
+    current_url: Option<String>,
+    url_ok: u64,
+    url_fail: u64,
     started_at_ms: i64,
     device_id: String,
     data_dir: String,
@@ -37,7 +42,7 @@ fn get_status(sh: State<'_, Arc<Shared>>) -> StatusDto {
         _ => "stopped",
     };
     let current_category = match (&live.current_app, &live.current_title) {
-        (Some(a), Some(t)) if state == "running" && !live.idle => report::current_category_name(&sh, a, t),
+        (Some(a), Some(t)) if state == "running" && !live.idle => report::current_category_name(&sh, a, t, live.current_url.as_deref()),
         _ => None,
     };
     StatusDto {
@@ -46,6 +51,9 @@ fn get_status(sh: State<'_, Arc<Shared>>) -> StatusDto {
         current_app: live.current_app,
         current_title: live.current_title,
         current_category,
+        current_url: live.current_url,
+        url_ok: sh.url_ok.load(Ordering::Relaxed),
+        url_fail: sh.url_fail.load(Ordering::Relaxed),
         started_at_ms: sh.started_at_ms,
         device_id: sh.device_id.clone(),
         data_dir: sh.data_dir.clone(),
@@ -101,6 +109,8 @@ pub fn run() {
         db: Mutex::new(conn),
         device_id,
         settings: settings.clone(),
+        url_ok: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        url_fail: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         started_at_ms: db::now_ms(),
         data_dir: paths.root.display().to_string(),
         handle: Mutex::new(None),

@@ -1,12 +1,12 @@
 //! Agent nền: lấy mẫu cửa sổ foreground mỗi giây, tạo/đóng "phiên hoạt động"
 //! trong SQLite. Thời gian idle bị loại: phiên kết thúc tại lần thao tác cuối.
-use crate::{db, logger, platform, settings::Settings};
+use crate::{browser, db, logger, platform, settings::Settings, urlutil};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicU8, Ordering},
-        Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
+        Arc, Mutex, MutexGuard,
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -21,6 +21,7 @@ pub struct Live {
     pub idle: bool,
     pub current_app: Option<String>,
     pub current_title: Option<String>,
+    pub current_url: Option<String>,
 }
 
 pub struct Shared {
@@ -30,6 +31,8 @@ pub struct Shared {
     pub db: Mutex<Connection>,
     pub device_id: String,
     pub settings: Settings,
+    pub url_ok: Arc<AtomicU64>,
+    pub url_fail: Arc<AtomicU64>,
     pub started_at_ms: i64,
     pub data_dir: String,
     pub handle: Mutex<Option<JoinHandle<()>>>,
@@ -57,6 +60,7 @@ pub fn apply(sh: &Shared, action: &str) -> Result<(), String> {
 struct Open {
     id: String,
     key: (String, String), // (exe_path, title)
+    url: Option<String>,
     start_ms: i64,
     last_flush_ms: i64,
 }
@@ -75,6 +79,9 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
     let heartbeat_ms = (heartbeat_secs * 1000) as i64;
     let mut session: Option<String> = None;
     let mut cur: Option<Open> = None;
+    let reader = browser::UrlReader::start(sh.settings.url_mode != "domain", sh.url_ok.clone(), sh.url_fail.clone());
+    let refresh_ms = (sh.settings.url_refresh_secs.max(1) * 1000) as i64;
+    let mut last_req: Option<(browser::Key, i64)> = None;
     logger::info("Agent bắt đầu");
 
     loop {
@@ -93,7 +100,7 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
             if state == STOPPED {
                 end_session(&sh, session.take(), now);
             }
-            set_live(&sh, false, None);
+            set_live(&sh, false, None, None);
             thread::sleep(Duration::from_millis(500));
             continue;
         }
@@ -109,7 +116,7 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
                 let end = (now - idle_ms as i64).max(c.start_ms);
                 finish_at(&sh, c, end);
             }
-            set_live(&sh, true, None);
+            set_live(&sh, true, None, None);
         } else if let Some(fg) = platform::foreground() {
             let ignored = sh.settings.ignore_apps.iter().any(|a| a.eq_ignore_ascii_case(&fg.app_name));
             let blank = fg.title.trim().is_empty();
@@ -119,9 +126,39 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
             } else if blank && cur.is_none() {
                 // Cửa sổ không tiêu đề (thanh taskbar, popup): bỏ qua.
             } else {
+                // --- URL của tab trình duyệt (đọc ở luồng riêng, kết quả về sau) ---
+                let mut url: Option<String> = None;
+                if fg.chromium && !blank && !urlutil::is_private_title(&fg.title) {
+                    let k: browser::Key = (fg.hwnd, fg.title.clone());
+                    if let Some(e) = reader.get(&k) {
+                        url = e.url;
+                    }
+                    let due = match &last_req {
+                        Some((lk, t)) => *lk != k || now - *t >= refresh_ms,
+                        None => true,
+                    };
+                    if due {
+                        let known = sh.settings.browser_apps.iter().any(|b| b.eq_ignore_ascii_case(&fg.app_name));
+                        reader.request(k.clone(), &fg.app_name, known);
+                        last_req = Some((k, now));
+                    }
+                }
+
                 let key = (fg.exe_path.clone(), fg.title.clone());
                 // Cửa sổ không tiêu đề xen giữa không làm đứt đoạn đang ghi.
-                let same = blank || matches!(&cur, Some(c) if c.key == key);
+                let mut same = blank || matches!(&cur, Some(c) if c.key == key);
+                if same && !blank {
+                    if let (Some(u), Some(c)) = (url.as_ref(), cur.as_mut()) {
+                        match &c.url {
+                            None => {
+                                update_url(&sh, &c.id, u);
+                                c.url = Some(u.clone());
+                            }
+                            Some(old) if old != u => same = false, // cùng tiêu đề nhưng đổi trang
+                            _ => {}
+                        }
+                    }
+                }
                 if same {
                     if let Some(c) = cur.as_mut() {
                         if now - c.last_flush_ms >= heartbeat_ms {
@@ -131,10 +168,10 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
                     }
                 } else {
                     finish(&sh, cur.take(), now);
-                    cur = open_segment(&sh, session.as_deref(), &fg, now);
+                    cur = open_segment(&sh, session.as_deref(), &fg, url, now);
                 }
                 if !blank {
-                    set_live(&sh, false, Some(&fg));
+                    set_live(&sh, false, Some(&fg), url_for_live(&cur));
                 }
             }
         }
@@ -143,11 +180,25 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
     }
 }
 
-fn set_live(sh: &Shared, idle: bool, fg: Option<&platform::Foreground>) {
+fn url_for_live(cur: &Option<Open>) -> Option<String> {
+    cur.as_ref().and_then(|c| c.url.clone())
+}
+
+fn set_live(sh: &Shared, idle: bool, fg: Option<&platform::Foreground>, url: Option<String>) {
     let mut l = sh.live.lock().unwrap_or_else(|e| e.into_inner());
     l.idle = idle;
     l.current_app = fg.map(|f| f.app_name.clone());
     l.current_title = fg.map(|f| f.title.clone());
+    l.current_url = url;
+}
+
+fn update_url(sh: &Shared, id: &str, url: &str) {
+    if let Err(e) = lock_db(sh).execute(
+        "UPDATE activity_logs SET url=?1, updated_at=?2 WHERE id=?3",
+        params![url, db::now_ms(), id],
+    ) {
+        logger::error(&format!("update_url: {e}"));
+    }
 }
 
 fn start_session(sh: &Shared, now: i64) -> Option<String> {
@@ -176,17 +227,18 @@ fn end_session(sh: &Shared, id: Option<String>, now: i64) {
     }
 }
 
-fn open_segment(sh: &Shared, session: Option<&str>, fg: &platform::Foreground, now: i64) -> Option<Open> {
+fn open_segment(sh: &Shared, session: Option<&str>, fg: &platform::Foreground, url: Option<String>, now: i64) -> Option<Open> {
     let id = uuid::Uuid::new_v4().to_string();
     let r = lock_db(sh).execute(
-        "INSERT INTO activity_logs(id,device_id,session_id,app_name,process_name,exe_path,window_title,start_ms,end_ms,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?8,?8)",
-        params![id, sh.device_id, session, fg.app_name, fg.app_name, fg.exe_path, fg.title, now],
+        "INSERT INTO activity_logs(id,device_id,session_id,app_name,process_name,exe_path,window_title,url,start_ms,end_ms,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?9,?9)",
+        params![id, sh.device_id, session, fg.app_name, fg.app_name, fg.exe_path, fg.title, url, now],
     );
     match r {
         Ok(_) => Some(Open {
             id,
             key: (fg.exe_path.clone(), fg.title.clone()),
+            url,
             start_ms: now,
             last_flush_ms: now,
         }),

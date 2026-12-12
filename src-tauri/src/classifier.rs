@@ -2,6 +2,7 @@
 //! Quy tắc có độ ưu tiên nhỏ hơn được xét trước; quy tắc đầu tiên khớp sẽ thắng.
 use regex::{Regex, RegexBuilder};
 use rusqlite::Connection;
+use crate::urlutil;
 use serde::Serialize;
 
 #[derive(Clone, Serialize)]
@@ -62,17 +63,24 @@ impl Classifier {
     }
 
     /// Trả về id nhóm công việc, hoặc None nếu chưa có quy tắc nào khớp.
-    pub fn classify(&self, app: &str, title: &str) -> Option<String> {
+    pub fn classify(&self, app: &str, title: &str, url: Option<&str>) -> Option<String> {
         let app_l = app.to_lowercase();
         let title_l = title.to_lowercase();
+        let domain = url.and_then(urlutil::domain_of);
         for r in &self.rules {
             let hay: &str = match r.field.as_str() {
                 "app" => &app_l,
                 "title" => &title_l,
-                _ => continue, // "domain": dùng từ M3 khi đã đọc được URL
+                "domain" => match &domain {
+                    Some(d) => d,
+                    None => continue,
+                },
+                _ => continue,
             };
             let hit = match &r.matcher {
                 Matcher::Contains(p) => hay.contains(p.as_str()),
+                // Với tên miền, "equals" khớp cả tên miền con (app.opensea.io khớp opensea.io).
+                Matcher::Equals(p) if r.field == "domain" => hay == p.as_str() || hay.ends_with(&format!(".{p}")),
                 Matcher::Equals(p) => hay == p.as_str(),
                 Matcher::Re(re) => re.is_match(hay),
             };

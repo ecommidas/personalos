@@ -3,7 +3,7 @@
 use crate::{
     agent::{lock_db, Shared},
     classifier::{load_categories, Category, Classifier},
-    db,
+    db, urlutil,
 };
 use chrono::{Duration, Local, NaiveTime};
 use rusqlite::Connection;
@@ -29,10 +29,19 @@ pub struct Block {
     pub active_ms: i64,
     pub app_name: String,
     pub title: String,
+    pub url: Option<String>,
+    pub domain: Option<String>,
     pub category_id: Option<String>,
     pub category_name: String,
     pub color: String,
     pub kind: String,
+}
+
+#[derive(Serialize)]
+pub struct SiteTotal {
+    pub domain: String,
+    pub ms: i64,
+    pub color: String,
 }
 
 #[derive(Serialize)]
@@ -42,12 +51,14 @@ pub struct Day {
     pub total_ms: i64,
     pub prev_total_ms: i64,
     pub by_category: Vec<CatTotal>,
+    pub top_sites: Vec<SiteTotal>,
     pub blocks: Vec<Block>,
 }
 
 pub struct Seg {
     pub app: String,
     pub title: String,
+    pub url: Option<String>,
     pub start: i64,
     pub end: i64,
     pub cat: Option<String>,
@@ -73,17 +84,23 @@ fn is_ignored(ignore: &[String], app: &str) -> bool {
 fn load_segments(conn: &Connection, from: i64, to: i64, ignore: &[String], clf: &Classifier) -> Vec<Seg> {
     let mut out = Vec::new();
     let Ok(mut stmt) = conn.prepare(
-        "SELECT app_name, window_title, start_ms, end_ms FROM activity_logs
+        "SELECT app_name, window_title, url, start_ms, end_ms FROM activity_logs
          WHERE end_ms > ?1 AND start_ms < ?2 ORDER BY start_ms ASC",
     ) else {
         return out;
     };
     let Ok(rows) = stmt.query_map([from, to], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
     }) else {
         return out;
     };
-    for (app, title, s, e) in rows.flatten() {
+    for (app, title, url, s, e) in rows.flatten() {
         if is_ignored(ignore, &app) {
             continue;
         }
@@ -91,8 +108,8 @@ fn load_segments(conn: &Connection, from: i64, to: i64, ignore: &[String], clf: 
         if end <= start {
             continue;
         }
-        let cat = clf.classify(&app, &title);
-        out.push(Seg { app, title, start, end, cat });
+        let cat = clf.classify(&app, &title, url.as_deref());
+        out.push(Seg { app, title, url, start, end, cat });
     }
     out
 }
@@ -121,6 +138,7 @@ struct B {
     app: String,
     cat: Option<String>,
     titles: HashMap<String, i64>,
+    urls: HashMap<String, i64>,
 }
 
 /// Gộp các đoạn thô thành khối dễ đọc:
@@ -138,6 +156,9 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, noise_ms: i64, cats: &HashM
                     p.end = p.end.max(s.end);
                     p.active += dur;
                     *p.titles.entry(s.title.clone()).or_insert(0) += dur;
+                    if let Some(u) = &s.url {
+                        *p.urls.entry(u.clone()).or_insert(0) += dur;
+                    }
                     merged = true;
                 } else if dur < noise_ms {
                     p.end = p.end.max(s.end);
@@ -149,7 +170,11 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, noise_ms: i64, cats: &HashM
         if !merged {
             let mut titles = HashMap::new();
             titles.insert(s.title.clone(), dur);
-            bs.push(B { start: s.start, end: s.end, active: dur, app: s.app.clone(), cat: s.cat.clone(), titles });
+            let mut urls = HashMap::new();
+            if let Some(u) = &s.url {
+                urls.insert(u.clone(), dur);
+            }
+            bs.push(B { start: s.start, end: s.end, active: dur, app: s.app.clone(), cat: s.cat.clone(), titles, urls });
         }
     }
     bs.into_iter()
@@ -160,6 +185,12 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, noise_ms: i64, cats: &HashM
                 .max_by(|a, c| a.1.cmp(c.1).then_with(|| c.0.cmp(a.0)))
                 .map(|(t, _)| t.clone())
                 .unwrap_or_default();
+            let url = b
+                .urls
+                .iter()
+                .max_by(|a, c| a.1.cmp(c.1).then_with(|| c.0.cmp(a.0)))
+                .map(|(u, _)| u.clone());
+            let domain = url.as_deref().and_then(urlutil::domain_of);
             let (name, color, kind) = cat_info(&b.cat, cats);
             Block {
                 start_ms: b.start,
@@ -167,6 +198,8 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, noise_ms: i64, cats: &HashM
                 active_ms: b.active,
                 app_name: b.app,
                 title,
+                url,
+                domain,
                 category_id: b.cat,
                 category_name: name,
                 color,
@@ -209,6 +242,27 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
         .collect();
     by_category.sort_by(|a, b| b.ms.cmp(&a.ms));
 
+    // Website dùng nhiều nhất (theo tên miền), màu theo nhóm chiếm nhiều thời gian nhất của site đó.
+    let mut sites: HashMap<String, (i64, HashMap<Option<String>, i64>)> = HashMap::new();
+    for s in &segs {
+        if let Some(d) = s.url.as_deref().and_then(urlutil::domain_of) {
+            let e = sites.entry(d).or_insert_with(|| (0, HashMap::new()));
+            let dur = s.end - s.start;
+            e.0 += dur;
+            *e.1.entry(s.cat.clone()).or_insert(0) += dur;
+        }
+    }
+    let mut top_sites: Vec<SiteTotal> = sites
+        .into_iter()
+        .map(|(domain, (ms, by_cat))| {
+            let top_cat = by_cat.into_iter().max_by_key(|(_, v)| *v).map(|(k, _)| k).unwrap_or(None);
+            let (_, color, _) = cat_info(&top_cat, &cats);
+            SiteTotal { domain, ms, color }
+        })
+        .collect();
+    top_sites.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.domain.cmp(&b.domain)));
+    top_sites.truncate(8);
+
     // So sánh với ngày trước: nếu đang xem hôm nay thì chỉ lấy tới cùng giờ trong ngày.
     let (prev_from, prev_full_end) = day_bounds(offset - 1);
     let prev_to = if offset == 0 {
@@ -225,13 +279,13 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
         &cats,
     );
 
-    Day { day_start_ms: from, day_end_ms: to, total_ms: total, prev_total_ms, by_category, blocks }
+    Day { day_start_ms: from, day_end_ms: to, total_ms: total, prev_total_ms, by_category, top_sites, blocks }
 }
 
 /// Nhóm hiện tại của cửa sổ đang mở (cho thẻ "Đang làm").
-pub fn current_category_name(sh: &Shared, app: &str, title: &str) -> Option<String> {
+pub fn current_category_name(sh: &Shared, app: &str, title: &str, url: Option<&str>) -> Option<String> {
     let conn = lock_db(sh);
     let clf = Classifier::load(&conn);
-    let id = clf.classify(app, title)?;
+    let id = clf.classify(app, title, url)?;
     load_categories(&conn).into_iter().find(|c| c.id == id).map(|c| c.name)
 }

@@ -9,6 +9,12 @@ pub struct Settings {
     pub idle_timeout_secs: u64,
     /// Chu kỳ ghi "nhịp tim" của phiên đang mở, giới hạn dữ liệu mất khi crash.
     pub heartbeat_secs: u64,
+    /// Ứng dụng không ghi nhận (so khớp tên tiến trình, không phân biệt hoa thường).
+    pub ignore_apps: Vec<String>,
+    /// Hai đoạn cùng ứng dụng + cùng nhóm cách nhau không quá số giây này thì gộp khi hiển thị.
+    pub merge_gap_secs: u64,
+    /// Đoạn ngắn hơn số giây này được coi là nhiễu khi chuyển cửa sổ và gộp vào đoạn trước.
+    pub noise_secs: u64,
 }
 
 impl Default for Settings {
@@ -16,6 +22,9 @@ impl Default for Settings {
         Self {
             idle_timeout_secs: 120,
             heartbeat_secs: 5,
+            ignore_apps: vec!["personalos".to_string()],
+            merge_gap_secs: 15,
+            noise_secs: 3,
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Agent nền: lấy mẫu cửa sổ foreground mỗi giây, tạo/đóng "phiên hoạt động"
 //! trong SQLite. Thời gian idle bị loại: phiên kết thúc tại lần thao tác cuối.
-use crate::{db, logger, platform};
+use crate::{db, logger, platform, settings::Settings};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::{
@@ -29,6 +29,7 @@ pub struct Shared {
     pub live: Mutex<Live>,
     pub db: Mutex<Connection>,
     pub device_id: String,
+    pub settings: Settings,
     pub started_at_ms: i64,
     pub data_dir: String,
     pub handle: Mutex<Option<JoinHandle<()>>>,
@@ -110,20 +111,32 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
             }
             set_live(&sh, true, None);
         } else if let Some(fg) = platform::foreground() {
-            let key = (fg.exe_path.clone(), fg.title.clone());
-            let same = matches!(&cur, Some(c) if c.key == key);
-            if same {
-                if let Some(c) = cur.as_mut() {
-                    if now - c.last_flush_ms >= heartbeat_ms {
-                        update_end(&sh, &c.id, now);
-                        c.last_flush_ms = now;
-                    }
-                }
-            } else {
+            let ignored = sh.settings.ignore_apps.iter().any(|a| a.eq_ignore_ascii_case(&fg.app_name));
+            let blank = fg.title.trim().is_empty();
+            if ignored {
+                // Chính PersonalOS (hoặc app trong danh sách bỏ qua): đóng đoạn hiện tại, không ghi.
                 finish(&sh, cur.take(), now);
-                cur = open_segment(&sh, session.as_deref(), &fg, now);
+            } else if blank && cur.is_none() {
+                // Cửa sổ không tiêu đề (thanh taskbar, popup): bỏ qua.
+            } else {
+                let key = (fg.exe_path.clone(), fg.title.clone());
+                // Cửa sổ không tiêu đề xen giữa không làm đứt đoạn đang ghi.
+                let same = blank || matches!(&cur, Some(c) if c.key == key);
+                if same {
+                    if let Some(c) = cur.as_mut() {
+                        if now - c.last_flush_ms >= heartbeat_ms {
+                            update_end(&sh, &c.id, now);
+                            c.last_flush_ms = now;
+                        }
+                    }
+                } else {
+                    finish(&sh, cur.take(), now);
+                    cur = open_segment(&sh, session.as_deref(), &fg, now);
+                }
+                if !blank {
+                    set_live(&sh, false, Some(&fg));
+                }
             }
-            set_live(&sh, false, Some(&fg));
         }
 
         thread::sleep(Duration::from_millis(1000));

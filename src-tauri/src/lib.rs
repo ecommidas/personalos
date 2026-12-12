@@ -1,11 +1,13 @@
 mod agent;
+mod classifier;
 mod db;
 mod logger;
 mod paths;
 mod platform;
+mod report;
 mod settings;
 
-use agent::{lock_db, Shared};
+use agent::Shared;
 use serde::Serialize;
 use std::sync::{atomic::Ordering, Arc, Mutex};
 use tauri::{
@@ -20,30 +22,10 @@ struct StatusDto {
     idle: bool,
     current_app: Option<String>,
     current_title: Option<String>,
+    current_category: Option<String>,
     started_at_ms: i64,
-    today_active_ms: i64,
     device_id: String,
     data_dir: String,
-}
-
-#[derive(Serialize)]
-struct ActivityDto {
-    id: String,
-    app_name: String,
-    window_title: String,
-    start_ms: i64,
-    end_ms: i64,
-}
-
-fn today_start_ms() -> i64 {
-    use chrono::{Local, NaiveTime};
-    Local::now()
-        .date_naive()
-        .and_time(NaiveTime::MIN)
-        .and_local_timezone(Local)
-        .earliest()
-        .map(|d| d.timestamp_millis())
-        .unwrap_or(0)
 }
 
 #[tauri::command]
@@ -54,47 +36,25 @@ fn get_status(sh: State<'_, Arc<Shared>>) -> StatusDto {
         agent::PAUSED => "paused",
         _ => "stopped",
     };
-    let today_active_ms: i64 = lock_db(&sh)
-        .query_row(
-            "SELECT COALESCE(SUM(end_ms - start_ms),0) FROM activity_logs WHERE start_ms >= ?1",
-            [today_start_ms()],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
+    let current_category = match (&live.current_app, &live.current_title) {
+        (Some(a), Some(t)) if state == "running" && !live.idle => report::current_category_name(&sh, a, t),
+        _ => None,
+    };
     StatusDto {
         state,
         idle: live.idle,
         current_app: live.current_app,
         current_title: live.current_title,
+        current_category,
         started_at_ms: sh.started_at_ms,
-        today_active_ms,
         device_id: sh.device_id.clone(),
         data_dir: sh.data_dir.clone(),
     }
 }
 
 #[tauri::command]
-fn get_recent(sh: State<'_, Arc<Shared>>, limit: i64) -> Vec<ActivityDto> {
-    let db = lock_db(&sh);
-    let mut stmt = match db.prepare(
-        "SELECT id, app_name, window_title, start_ms, end_ms FROM activity_logs ORDER BY start_ms DESC LIMIT ?1",
-    ) {
-        Ok(s) => s,
-        Err(_) => return vec![],
-    };
-    let rows = stmt.query_map([limit.clamp(1, 200)], |r| {
-        Ok(ActivityDto {
-            id: r.get(0)?,
-            app_name: r.get(1)?,
-            window_title: r.get(2)?,
-            start_ms: r.get(3)?,
-            end_ms: r.get(4)?,
-        })
-    });
-    match rows {
-        Ok(it) => it.filter_map(|r| r.ok()).collect(),
-        Err(_) => vec![],
-    }
+fn get_day(sh: State<'_, Arc<Shared>>, day_offset: i32) -> report::Day {
+    report::build_day(&sh, day_offset.clamp(-3650, 0))
 }
 
 #[tauri::command]
@@ -140,6 +100,7 @@ pub fn run() {
         live: Mutex::new(agent::Live::default()),
         db: Mutex::new(conn),
         device_id,
+        settings: settings.clone(),
         started_at_ms: db::now_ms(),
         data_dir: paths.root.display().to_string(),
         handle: Mutex::new(None),
@@ -151,7 +112,7 @@ pub fn run() {
             show_main(app); // chạy lần 2 thì mở Dashboard của bản đang chạy
         }))
         .manage(shared)
-        .invoke_handler(tauri::generate_handler![get_status, get_recent, set_tracking])
+        .invoke_handler(tauri::generate_handler![get_status, get_day, set_tracking])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide(); // đóng Dashboard chỉ ẩn, không thoát

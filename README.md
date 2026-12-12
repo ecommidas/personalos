@@ -1,6 +1,13 @@
-# PersonalOS – M1 (khung ứng dụng + agent theo dõi)
+# PersonalOS – M2 (phân loại, Dòng thời gian, trang Hôm nay)
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
+
+## M2 bổ sung (so với M1)
+- Rule Engine đọc quy tắc từ SQLite; 5 nhóm mặc định (Công việc, Học tập, Giao tiếp, Giải trí, Cá nhân) và 40 quy tắc mẫu. Chưa khớp quy tắc nào thì hiện "Chưa phân loại". (Giao diện sửa quy tắc có ở M4; tạm thời có thể sửa trực tiếp bảng `classification_rules`.)
+- Gộp đoạn khi hiển thị: cùng ứng dụng + cùng nhóm cách nhau ≤15s thì gộp; chuyển cửa sổ <3s tính vào đoạn trước. Đổi trong `config/settings.json` (`merge_gap_secs`, `noise_secs`).
+- Không ghi PersonalOS (`ignore_apps`) và cửa sổ không tiêu đề (taskbar, popup) không làm đứt đoạn đang ghi.
+- Trang Hôm nay: thẻ thời gian hoạt động (so với hôm qua cùng giờ), thanh hoạt động theo giờ, biểu đồ vòng phân bổ, hoạt động gần đây. Trang Dòng thời gian. Chuyển ngày bằng nút ‹ ›.
+- Nếu exe nằm ở Desktop/Downloads/Documents, dữ liệu nằm trong thư mục con `PersonalOS_Data` (dữ liệu M1 được chuyển vào tự động).
 
 ## M1 gồm
 - System Tray: Dashboard, Pause, Resume, Stop, Exit. Click trái vào icon mở Dashboard.
@@ -12,7 +19,7 @@ Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 - Dữ liệu cạnh EXE: `data/`, `config/settings.json`, `logs/personalos.log`; dự phòng `%APPDATA%\PersonalOS`.
 - Dashboard tối giản: thời gian hoạt động hôm nay, đang làm gì, 15 hoạt động gần đây, chip trạng thái chạy nền.
 
-Chưa có: URL Chrome (M3), phân loại/Rule (M2, M4), mục tiêu và chỉ số (M5), Local API và đóng gói portable hoàn chỉnh (M6).
+Chưa có: URL Chrome (M3), giao diện Quy tắc/Danh mục và AI (M4), mục tiêu và chỉ số (M5), Local API và đóng gói hoàn chỉnh (M6).
 
 ## Cần cài trên máy dev
 1. Rust (rustup, toolchain `stable-x86_64-pc-windows-msvc`)

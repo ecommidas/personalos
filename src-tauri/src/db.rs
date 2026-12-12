@@ -92,6 +92,84 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.execute_batch("PRAGMA user_version = 1;")?;
         tx.commit()?;
     }
+    if version < 2 {
+        let tx = conn.unchecked_transaction()?;
+        seed_defaults(&tx)?;
+        tx.execute_batch("PRAGMA user_version = 2;")?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+// (id, tên, màu, loại, thứ tự)
+const SEED_CATEGORIES: [(&str, &str, &str, &str, i64); 5] = [
+    ("cat-work", "Công việc", "#4f8cff", "valuable", 1),
+    ("cat-learning", "Học tập", "#5bc0f8", "valuable", 2),
+    ("cat-comm", "Giao tiếp", "#4cc38a", "neutral", 3),
+    ("cat-ent", "Giải trí", "#f5a04a", "distracting", 4),
+    ("cat-personal", "Cá nhân", "#a67cf0", "neutral", 5),
+];
+
+// (trường, kiểu, mẫu, nhóm, độ ưu tiên - số nhỏ xét trước)
+const SEED_RULES: [(&str, &str, &str, &str, i64); 40] = [
+    ("title", "contains", "ielts", "cat-learning", 40),
+    ("title", "contains", "english", "cat-learning", 40),
+    ("title", "contains", "coursera", "cat-learning", 40),
+    ("title", "contains", "udemy", "cat-learning", 40),
+    ("title", "contains", "opensea", "cat-work", 50),
+    ("title", "contains", "magic eden", "cat-work", 50),
+    ("title", "contains", "tradingview", "cat-work", 50),
+    ("title", "contains", "atlas3", "cat-work", 50),
+    ("title", "contains", "luckygo", "cat-work", 50),
+    ("title", "contains", "github", "cat-work", 50),
+    ("title", "contains", "claude", "cat-work", 50),
+    ("title", "contains", "chatgpt", "cat-work", 50),
+    ("title", "contains", "stack overflow", "cat-work", 50),
+    ("title", "contains", " / x", "cat-comm", 50),
+    ("title", "contains", "twitter", "cat-comm", 50),
+    ("title", "contains", "discord", "cat-comm", 50),
+    ("title", "contains", "telegram", "cat-comm", 50),
+    ("title", "contains", "youtube", "cat-ent", 60),
+    ("title", "contains", "netflix", "cat-ent", 60),
+    ("title", "contains", "facebook", "cat-ent", 60),
+    ("title", "contains", "tiktok", "cat-ent", 60),
+    ("app", "equals", "code", "cat-work", 100),
+    ("app", "equals", "devenv", "cat-work", 100),
+    ("app", "equals", "windowsterminal", "cat-work", 100),
+    ("app", "equals", "powershell", "cat-work", 100),
+    ("app", "equals", "cmd", "cat-work", 100),
+    ("app", "equals", "excel", "cat-work", 100),
+    ("app", "equals", "winword", "cat-work", 100),
+    ("app", "equals", "powerpnt", "cat-work", 100),
+    ("app", "equals", "discord", "cat-comm", 100),
+    ("app", "equals", "telegram", "cat-comm", 100),
+    ("app", "equals", "slack", "cat-comm", 100),
+    ("app", "equals", "zalo", "cat-comm", 100),
+    ("app", "equals", "ms-teams", "cat-comm", 100),
+    ("app", "equals", "teams", "cat-comm", 100),
+    ("app", "equals", "spotify", "cat-ent", 100),
+    ("app", "equals", "vlc", "cat-ent", 100),
+    ("app", "equals", "steam", "cat-ent", 100),
+    ("app", "equals", "notepad", "cat-personal", 100),
+    ("app", "equals", "mspaint", "cat-personal", 100),
+];
+
+fn seed_defaults(conn: &Connection) -> Result<()> {
+    let now = now_ms();
+    for (id, name, color, kind, order) in SEED_CATEGORIES {
+        conn.execute(
+            "INSERT OR IGNORE INTO work_categories(id,device_id,name,color,kind,sort_order,created_at,updated_at)
+             VALUES(?1,'seed',?2,?3,?4,?5,?6,?6)",
+            params![id, name, color, kind, order, now],
+        )?;
+    }
+    for (i, (field, kind, pattern, cat, prio)) in SEED_RULES.iter().enumerate() {
+        conn.execute(
+            "INSERT OR IGNORE INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,category_id,source,created_at,updated_at)
+             VALUES(?1,'seed',?2,?3,?4,?5,?6,?7,'user',?8,?8)",
+            params![format!("rule-seed-{:03}", i + 1), format!("{field}: {pattern}"), prio, field, kind, pattern, cat, now],
+        )?;
+    }
     Ok(())
 }
 

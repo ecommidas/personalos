@@ -2,6 +2,12 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M3.1 (bản vá sau khi thử thực tế)
+- Đọc URL sau khi đổi tab ~0.4s và đọc lại sau ~1.2s (trước đây đọc ngay nên có thể lấy nhầm URL của tab trước); kết quả cũ từ lần xem trước của cùng tiêu đề bị bỏ qua. Chu kỳ đọc định kỳ giảm từ 5s xuống 2s; agent lấy mẫu mỗi 0.5s.
+- Dòng thời gian: khác website hoặc khác tiêu đề thì tách khối riêng (trước đây hai tab cùng nhóm như claude.ai rồi github.com bị gộp làm một). Số thông báo ở đầu tiêu đề, như "(3) Home / X", không làm tách khối.
+- Trang nội bộ (chrome://extensions...) hiện URL thay vì "—".
+- Lưu ý: URL bỏ phần sau `?`, nên mọi video YouTube đều là `youtube.com/watch`; phân biệt video bằng cột Tiêu đề.
+
 ## M3 bổ sung (so với M2)
 - Đọc URL tab trình duyệt Chromium (Chrome, Edge, Brave, và tự nhận diện thêm trình duyệt khác như GPM) bằng Windows UI Automation, không cần extension. Đọc ở luồng riêng, không làm treo agent.
 - Lưu **tên miền + đường dẫn**, bỏ phần sau `?` và `#`, bỏ `user:pass@`. Đổi sang chỉ tên miền: `"url_mode": "domain"` trong `config/settings.json`.

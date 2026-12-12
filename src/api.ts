@@ -86,6 +86,8 @@ export type TestResult = { matches: number; total_ms: number; samples: { app: st
 export type Unclassified = { kind: "domain" | "app"; key: string; app: string; ms: number; count: number; sample_title: string; sample_url: string | null };
 export type Scope = "row" | "url" | "domain" | "app_title" | "app";
 export type Feedback = { ids: string[]; app: string; title: string; url: string | null; category_id: string; scope: Scope; old_category_id: string | null };
+export type FeedbackItem = { ids: string[]; app: string; url: string | null; old_category_id: string | null };
+export type MultiFeedback = { items: FeedbackItem[]; category_id: string; scope: "row" | "url" | "domain" | "app" };
 export type Settings = {
   idle_timeout_secs: number;
   heartbeat_secs: number;
@@ -115,6 +117,7 @@ export const api = {
   saveCategory: (category: CategoryInput) => invoke<string>("save_category", { category }),
   deleteCategory: (id: string, reassignTo: string | null) => invoke<void>("delete_category", { id, reassignTo }),
   feedback: (feedback: Feedback) => invoke<string>("apply_feedback", { feedback }),
+  feedbackMulti: (feedback: MultiFeedback) => invoke<string>("apply_feedback_multi", { feedback }),
   unclassified: (days: number) => invoke<Unclassified[]>("get_unclassified", { days }),
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),

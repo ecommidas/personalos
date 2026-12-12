@@ -2,6 +2,12 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M4a.1 (chọn nhiều cùng lúc)
+- **Quy tắc nhiều giá trị:** mỗi điều kiện nhận nhiều dòng, chỉ cần khớp một trong số đó (ví dụ Tên miền bằng: opensea.io / magiceden.io / blur.io → một quy tắc). Dán danh sách ngăn cách bằng dấu phẩy hoặc chấm phẩy sẽ tự tách dòng (trừ trường Tiêu đề và regex).
+- **Chưa phân loại:** tích chọn nhiều mục (hoặc Chọn tất cả), chọn nhóm một lần, bấm Gán: tạo 1 quy tắc cho các website và 1 quy tắc cho các ứng dụng.
+- **Dòng thời gian:** tích chọn nhiều dòng (giữ Shift để chọn cả khoảng) rồi Đổi nhóm…: chỉ các lần ghi nhận đã chọn, hoặc một quy tắc chung cho các URL / website / ứng dụng đã chọn.
+- Cùng độ ưu tiên thì quy tắc tạo hoặc sửa gần nhất thắng.
+
 ## M4a bổ sung (so với M3)
 - Trang **Quy tắc & Danh mục** gồm 3 tab:
   - **Quy tắc:** thêm/sửa/xóa, bật/tắt, đổi ưu tiên (số nhỏ xét trước), tìm kiếm; khớp theo Ứng dụng, Tiêu đề, Tên miền, URL; kiểu chứa / bằng / bắt đầu bằng / regex; **điều kiện VÀ** thứ hai (ví dụ youtube.com VÀ tiêu đề chứa IELTS); nút **Thử (30 ngày)** cho biết quy tắc khớp bao nhiêu lần và bao nhiêu thời gian trước khi lưu; xuất/nhập JSON qua clipboard.

@@ -1,5 +1,6 @@
 //! Rule Engine: quy tắc đọc từ SQLite, mỗi quy tắc có 1 hoặc 2 điều kiện (VÀ).
-//! Quy tắc có độ ưu tiên nhỏ hơn được xét trước; quy tắc đầu tiên khớp sẽ thắng.
+//! Quy tắc có độ ưu tiên nhỏ hơn được xét trước; cùng ưu tiên thì quy tắc sửa gần nhất thắng.
+//! Mỗi điều kiện nhận nhiều giá trị (mỗi dòng một giá trị, khớp một trong các giá trị).
 use crate::urlutil;
 use regex::{Regex, RegexBuilder};
 use rusqlite::Connection;
@@ -23,9 +24,10 @@ enum Matcher {
     Re(Regex),
 }
 
+/// Một điều kiện có thể có nhiều giá trị (mỗi dòng một giá trị): khớp một trong các giá trị là đạt.
 pub struct Cond {
     field: String,
-    matcher: Matcher,
+    matchers: Vec<Matcher>,
 }
 
 /// Dữ liệu của một hoạt động, chuẩn bị sẵn để so khớp.
@@ -62,27 +64,30 @@ pub fn compile_cond(field: &str, mtype: &str, pattern: &str) -> Result<Cond, Str
     if !TYPES.contains(&mtype) {
         return Err(format!("Kiểu khớp không hợp lệ: {mtype}"));
     }
-    let pattern = pattern.trim();
-    if pattern.is_empty() {
+    let alts: Vec<&str> = pattern.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    if alts.is_empty() {
         return Err("Mẫu khớp không được để trống".into());
     }
-    let norm = match field {
-        "url" => clean_url_pattern(pattern),
-        "domain" => clean_url_pattern(pattern).split('/').next().unwrap_or("").to_string(),
-        _ => pattern.to_lowercase(),
-    };
-    let matcher = match mtype {
-        "equals" => Matcher::Equals(norm),
-        "starts_with" => Matcher::StartsWith(norm),
-        "regex" => Matcher::Re(
-            RegexBuilder::new(pattern)
-                .case_insensitive(true)
-                .build()
-                .map_err(|e| format!("Regex không hợp lệ: {e}"))?,
-        ),
-        _ => Matcher::Contains(norm),
-    };
-    Ok(Cond { field: field.to_string(), matcher })
+    let mut matchers = Vec::new();
+    for p in alts {
+        let norm = match field {
+            "url" => clean_url_pattern(p),
+            "domain" => clean_url_pattern(p).split('/').next().unwrap_or("").to_string(),
+            _ => p.to_lowercase(),
+        };
+        matchers.push(match mtype {
+            "equals" => Matcher::Equals(norm),
+            "starts_with" => Matcher::StartsWith(norm),
+            "regex" => Matcher::Re(
+                RegexBuilder::new(p)
+                    .case_insensitive(true)
+                    .build()
+                    .map_err(|e| format!("Regex không hợp lệ ({p}): {e}"))?,
+            ),
+            _ => Matcher::Contains(norm),
+        });
+    }
+    Ok(Cond { field: field.to_string(), matchers })
 }
 
 impl Cond {
@@ -100,14 +105,14 @@ impl Cond {
             },
             _ => return false,
         };
-        match &self.matcher {
+        self.matchers.iter().any(|m| match m {
             Matcher::Contains(p) => hay.contains(p.as_str()),
             // Với tên miền, "equals" khớp cả tên miền con (app.opensea.io khớp opensea.io).
             Matcher::Equals(p) if self.field == "domain" => hay == p.as_str() || hay.ends_with(&format!(".{p}")),
             Matcher::Equals(p) => hay == p.as_str(),
             Matcher::StartsWith(p) => hay.starts_with(p.as_str()),
             Matcher::Re(re) => re.is_match(hay),
-        }
+        })
     }
 }
 
@@ -154,7 +159,7 @@ impl Classifier {
             "SELECT match_field, match_type, pattern, match_field2, match_type2, pattern2, category_id
              FROM classification_rules
              WHERE enabled=1 AND deleted=0 AND category_id IS NOT NULL
-             ORDER BY priority ASC, created_at ASC, id ASC",
+             ORDER BY priority ASC, updated_at DESC, id ASC",
         ) {
             let rows = stmt.query_map([], |r| {
                 Ok((

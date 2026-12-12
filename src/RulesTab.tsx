@@ -5,17 +5,23 @@ import { CatChip } from "./widgets";
 
 const empty = (cat: string): RuleInput => ({ priority: 50, field: "domain", mtype: "equals", pattern: "", category_id: cat, enabled: true });
 
+const vals = (p: string | null) => (p ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
+const quoted = (p: string | null) => vals(p).map((x) => `“${x}”`).join(" hoặc ");
+
 function condText(r: Rule) {
-  const c1 = `${FIELD_LABEL[r.field] ?? r.field} ${TYPE_LABEL[r.mtype] ?? r.mtype} “${r.pattern}”`;
-  return r.field2 ? `${c1} VÀ ${FIELD_LABEL[r.field2] ?? r.field2} ${TYPE_LABEL[r.mtype2 ?? ""] ?? r.mtype2} “${r.pattern2}”` : c1;
+  const c1 = `${FIELD_LABEL[r.field] ?? r.field} ${TYPE_LABEL[r.mtype] ?? r.mtype} ${quoted(r.pattern)}`;
+  return r.field2 ? `${c1} VÀ ${FIELD_LABEL[r.field2] ?? r.field2} ${TYPE_LABEL[r.mtype2 ?? ""] ?? r.mtype2} ${quoted(r.pattern2)}` : c1;
 }
 
 function Cond({ prefix, v, set }: { prefix: "" | "2"; v: RuleInput; set: (p: Partial<RuleInput>) => void }) {
   const f = (prefix ? v.field2 : v.field) ?? "title";
   const t = (prefix ? v.mtype2 : v.mtype) ?? "contains";
   const p = (prefix ? v.pattern2 : v.pattern) ?? "";
-  const upd = (k: "field" | "mtype" | "pattern", val: string) =>
+  const upd = (k: "field" | "mtype" | "pattern", val: string) => {
+    // Dán danh sách ngăn cách bằng dấu phẩy/chấm phẩy: tự tách thành mỗi dòng một giá trị (trừ trường Tiêu đề).
+    if (k === "pattern" && f !== "title" && t !== "regex") val = val.replace(/[,;]\s*/g, "\n");
     set(prefix ? ({ [`${k}2`]: val } as Partial<RuleInput>) : ({ [k]: val } as Partial<RuleInput>));
+  };
   return (
     <div className="cond">
       <select value={f} onChange={(e) => upd("field", e.target.value)}>
@@ -24,7 +30,12 @@ function Cond({ prefix, v, set }: { prefix: "" | "2"; v: RuleInput; set: (p: Par
       <select value={t} onChange={(e) => upd("mtype", e.target.value)}>
         {Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
-      <input value={p} placeholder={f === "url" ? "x.com/abcxyz" : f === "domain" ? "x.com" : f === "app" ? "chrome" : "từ khóa"} onChange={(e) => upd("pattern", e.target.value)} />
+      <textarea
+        value={p}
+        rows={Math.min(8, Math.max(1, p.split("\n").length))}
+        placeholder={(f === "url" ? "x.com/abcxyz" : f === "domain" ? "x.com" : f === "app" ? "chrome" : "từ khóa") + "\n(mỗi dòng một giá trị, khớp một trong các giá trị)"}
+        onChange={(e) => upd("pattern", e.target.value)}
+      />
     </div>
   );
 }
@@ -90,7 +101,7 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
               <input value={draft.name ?? ""} onChange={(e) => patch({ name: e.target.value })} />
             </label>
           </div>
-          <p className="hint">Tên miền “bằng” khớp cả tên miền con. Với URL, dán nguyên địa chỉ cũng được (tự bỏ https://, www. và dấu / cuối); “bắt đầu bằng” khớp cả các trang con.</p>
+          <p className="hint">Mỗi dòng là một giá trị, chỉ cần khớp một trong số đó (dán một danh sách tên miền là xong). Tên miền “bằng” khớp cả tên miền con. Với URL, dán nguyên địa chỉ cũng được (tự bỏ https://, www. và dấu / cuối); “bắt đầu bằng” khớp cả các trang con.</p>
           {test && (
             <div className="testres">
               Khớp <b>{test.matches}</b> lần ghi nhận trong 30 ngày qua, tổng <b>{fmtDuration(test.total_ms)}</b>.

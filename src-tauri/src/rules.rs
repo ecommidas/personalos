@@ -75,7 +75,7 @@ pub fn list_rules(sh: &Shared) -> Vec<RuleDto> {
         "SELECT r.id, r.name, r.priority, r.match_field, r.match_type, r.pattern, r.match_field2, r.match_type2, r.pattern2,
                 r.category_id, COALESCE(c.name,'(đã xóa)'), COALESCE(c.color,'#9aa7a3'), r.source, r.enabled
          FROM classification_rules r LEFT JOIN work_categories c ON c.id = r.category_id
-         WHERE r.deleted=0 ORDER BY r.priority ASC, r.created_at ASC, r.id ASC",
+         WHERE r.deleted=0 ORDER BY r.priority ASC, r.updated_at DESC, r.id ASC",
     ) else {
         return out;
     };
@@ -506,6 +506,128 @@ pub fn apply_feedback(sh: &Shared, f: FeedbackInput) -> Result<String, String> {
             "INSERT INTO classification_feedback(id,device_id,activity_id,old_category_id,new_category_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
             params![uuid::Uuid::new_v4().to_string(), device, first, f.old_category_id, f.category_id, now],
         );
+    }
+    Ok(message)
+}
+
+fn upsert_feedback_rule(
+    conn: &Connection,
+    device: &str,
+    (f1, t1, p1): (&str, &str, &str),
+    (f2, t2, p2): (Option<&str>, Option<&str>, Option<&str>),
+    prio: i64,
+    category_id: &str,
+    name: &str,
+) -> Result<(), String> {
+    let now = db::now_ms();
+    let (f2s, t2s, p2s) = (f2.map(String::from), t2.map(String::from), p2.map(String::from));
+    match find_rule(conn, f1, t1, p1, &f2s, &t2s, &p2s) {
+        Some(rid) => conn
+            .execute(
+                "UPDATE classification_rules SET category_id=?1, enabled=1, updated_at=?2 WHERE id=?3",
+                params![category_id, now, rid],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        None => conn
+            .execute(
+                "INSERT INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,match_field2,match_type2,pattern2,category_id,source,enabled,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'feedback',1,?12,?12)",
+                params![uuid::Uuid::new_v4().to_string(), device, name, prio, f1, t1, p1, f2s, t2s, p2s, category_id, now],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct FeedbackItem {
+    pub ids: Vec<String>,
+    pub app: String,
+    pub url: Option<String>,
+    pub old_category_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct MultiFeedback {
+    pub items: Vec<FeedbackItem>,
+    pub category_id: String,
+    /// "row" | "url" | "domain" | "app" (app chỉ áp dụng cho các dòng không có URL)
+    pub scope: String,
+}
+
+/// Đổi nhóm cho nhiều dòng cùng lúc: tạo MỘT quy tắc chứa nhiều giá trị (hoặc chọn tay từng lần ghi nhận).
+pub fn apply_feedback_multi(sh: &Shared, m: MultiFeedback) -> Result<String, String> {
+    let conn = lock_db(sh);
+    let exists: Option<i64> = conn
+        .query_row("SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0", [&m.category_id], |x| x.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if exists.is_none() {
+        return Err("Nhóm công việc không tồn tại".into());
+    }
+    if m.items.is_empty() {
+        return Err("Chưa chọn dòng nào".into());
+    }
+    let now = db::now_ms();
+    let all_ids: Vec<&String> = m.items.iter().flat_map(|i| i.ids.iter()).collect();
+
+    let message = if m.scope == "row" {
+        for id in &all_ids {
+            conn.execute(
+                "INSERT INTO activity_classifications(id,device_id,activity_id,category_id,source,confidence,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,'user',1.0,?5,?5)
+                 ON CONFLICT(activity_id) DO UPDATE SET category_id=excluded.category_id, source='user', rule_id=NULL, updated_at=excluded.updated_at",
+                params![uuid::Uuid::new_v4().to_string(), sh.device_id, id, m.category_id, now],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        format!("Đã đổi nhóm cho {} lần ghi nhận", all_ids.len())
+    } else {
+        let (field, prio, noun) = match m.scope.as_str() {
+            "url" => ("url", 10, "URL"),
+            "domain" => ("domain", 20, "website"),
+            "app" => ("app", 30, "ứng dụng"),
+            other => return Err(format!("Phạm vi không hợp lệ: {other}")),
+        };
+        let mut values: Vec<String> = Vec::new();
+        let mut skipped = 0;
+        for it in &m.items {
+            let v = match field {
+                "url" => it.url.clone(),
+                "domain" => it.url.as_deref().and_then(urlutil::domain_of),
+                _ => if it.url.is_none() { Some(it.app.clone()) } else { None },
+            };
+            match v {
+                Some(v) if !values.contains(&v) => values.push(v),
+                Some(_) => {}
+                None => skipped += 1,
+            }
+        }
+        if values.is_empty() {
+            return Err(format!("Không có dòng nào phù hợp với phạm vi “{noun}”"));
+        }
+        let pattern = values.join("\n");
+        let name = if values.len() == 1 { format!("{field}: {}", values[0]) } else { format!("{field}: {} giá trị", values.len()) };
+        upsert_feedback_rule(&conn, &sh.device_id, (field, "equals", &pattern), (None, None, None), prio, &m.category_id, &name)?;
+        for id in &all_ids {
+            conn.execute("DELETE FROM activity_classifications WHERE activity_id=?1 AND source='user'", params![id])
+                .map_err(|e| e.to_string())?;
+        }
+        let mut msg = format!("Đã tạo 1 quy tắc cho {} {noun}", values.len());
+        if skipped > 0 {
+            msg.push_str(&format!(" (bỏ qua {skipped} dòng không áp dụng được)"));
+        }
+        msg
+    };
+
+    for it in &m.items {
+        if let Some(first) = it.ids.first() {
+            let _ = conn.execute(
+                "INSERT INTO classification_feedback(id,device_id,activity_id,old_category_id,new_category_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
+                params![uuid::Uuid::new_v4().to_string(), sh.device_id, first, it.old_category_id, m.category_id, now],
+            );
+        }
     }
     Ok(message)
 }

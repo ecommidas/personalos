@@ -111,6 +111,10 @@ fn apply_feedback(sh: State<'_, Arc<Shared>>, feedback: rules::FeedbackInput) ->
     rules::apply_feedback(&sh, feedback)
 }
 #[tauri::command]
+fn apply_feedback_multi(sh: State<'_, Arc<Shared>>, feedback: rules::MultiFeedback) -> Result<String, String> {
+    rules::apply_feedback_multi(&sh, feedback)
+}
+#[tauri::command]
 fn get_unclassified(sh: State<'_, Arc<Shared>>, days: i64) -> Vec<rules::Unclassified> {
     rules::get_unclassified(&sh, days)
 }
@@ -183,7 +187,7 @@ pub fn run() {
         .manage(shared)
         .invoke_handler(tauri::generate_handler![
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, test_rule,
-            export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback,
+            export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
             get_unclassified, get_settings, save_settings
         ])
         .on_window_event(|window, event| {

@@ -103,9 +103,9 @@ th.tw, td.tw { width: 130px; white-space: nowrap; }
 table.recent th:nth-child(1), table.recent td:nth-child(1) { width: 70px; }
 table.recent th:nth-child(2), table.recent td:nth-child(2) { width: 150px; }
 table.recent th:nth-child(4), table.recent td:nth-child(4) { width: 150px; }
-table.tl th:nth-child(2), table.tl td:nth-child(2) { width: 130px; }
-table.tl th:nth-child(3), table.tl td:nth-child(3) { width: 280px; }
-table.tl th:nth-child(5), table.tl td:nth-child(5) { width: 150px; }
+table.tl th:nth-child(3), table.tl td:nth-child(3) { width: 120px; }
+table.tl th:nth-child(4), table.tl td:nth-child(4) { width: 280px; }
+table.tl th:nth-child(6), table.tl td:nth-child(6) { width: 150px; }
 .row2.even { grid-template-columns: 1fr 1fr; }
 .now .url { color: var(--accent); font-size: 12px; overflow-wrap: anywhere; margin-top: 2px; }
 .sites { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -155,7 +155,6 @@ table.rules th.n, table.rules td.n { width: 80px; text-align: right; font-varian
 table.rules td { vertical-align: middle; }
 table.rules tr.off td { opacity: .5; }
 table.rules td.act { width: 120px; text-align: right; white-space: nowrap; }
-table.rules th:nth-child(1), table.rules td:nth-child(1) { width: auto; }
 .tag { font-size: 11px; color: var(--ink2); background: var(--bg); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--accent-soft); }
@@ -175,3 +174,10 @@ tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--accent-
 .scopes label { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; z-index: 60; max-width: 80vw; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 @media (max-width: 900px) { .grid-form { grid-template-columns: 1fr; } }
+
+.bulkbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--accent-soft); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
+.bulkbar span { color: var(--ink2); }
+.bulkbar .toggle { margin-right: 6px; }
+th.chk, td.chk { width: 34px !important; text-align: center; }
+tr.picked td { background: var(--accent-soft); }
+.cond textarea { flex: 1; min-width: 220px; }

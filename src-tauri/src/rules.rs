@@ -163,6 +163,118 @@ pub fn set_rule_enabled(sh: &Shared, id: &str, enabled: bool) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
+#[derive(Deserialize)]
+pub struct BulkInput {
+    pub ids: Vec<String>,
+    pub category_id: Option<String>,
+    pub priority: Option<i64>,
+    pub enabled: Option<bool>,
+    pub delete: Option<bool>,
+}
+
+/// Sửa nhiều quy tắc cùng lúc: đổi nhóm, đổi ưu tiên, bật/tắt hoặc xóa.
+pub fn bulk_update_rules(sh: &Shared, b: BulkInput) -> Result<String, String> {
+    if b.ids.is_empty() {
+        return Err("Chưa chọn quy tắc nào".into());
+    }
+    let conn = lock_db(sh);
+    if let Some(cat) = &b.category_id {
+        let ok: Option<i64> = conn
+            .query_row("SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0", [cat], |x| x.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if ok.is_none() {
+            return Err("Nhóm công việc không tồn tại".into());
+        }
+    }
+    let now = db::now_ms();
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for id in &b.ids {
+        n += if b.delete.unwrap_or(false) {
+            tx.execute("UPDATE classification_rules SET deleted=1, updated_at=?1 WHERE id=?2 AND deleted=0", params![now, id])
+        } else {
+            tx.execute(
+                "UPDATE classification_rules SET category_id=COALESCE(?1,category_id), priority=COALESCE(?2,priority),
+                 enabled=COALESCE(?3,enabled), updated_at=?4 WHERE id=?5 AND deleted=0",
+                params![b.category_id, b.priority, b.enabled.map(|e| e as i64), now, id],
+            )
+        }
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(if b.delete.unwrap_or(false) { format!("Đã xóa {n} quy tắc") } else { format!("Đã cập nhật {n} quy tắc") })
+}
+
+/// Gộp nhiều quy tắc cùng trường + kiểu khớp (không có điều kiện VÀ) thành một quy tắc nhiều giá trị.
+pub fn merge_rules(sh: &Shared, ids: Vec<String>, category_id: Option<String>) -> Result<String, String> {
+    if ids.len() < 2 {
+        return Err("Chọn ít nhất 2 quy tắc để gộp".into());
+    }
+    let conn = lock_db(sh);
+    type Row = (String, String, String, Option<String>, Option<String>, i64);
+    let mut rows: Vec<Row> = Vec::new();
+    for id in &ids {
+        let row: Option<Row> = conn
+            .query_row(
+                "SELECT match_field, match_type, pattern, match_field2, category_id, priority FROM classification_rules WHERE id=?1 AND deleted=0",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        rows.push(row.ok_or("Có quy tắc đã bị xóa, hãy tải lại danh sách")?);
+    }
+    let (field, mtype) = (rows[0].0.clone(), rows[0].1.clone());
+    if rows.iter().any(|r| r.0 != field || r.1 != mtype) {
+        return Err("Chỉ gộp được các quy tắc cùng trường và cùng kiểu khớp (ví dụ đều là “Tên miền bằng”)".into());
+    }
+    if rows.iter().any(|r| blank(&r.3).is_some()) {
+        return Err("Không gộp được quy tắc có điều kiện VÀ".into());
+    }
+    let cat = match category_id {
+        Some(c) => c,
+        None => {
+            let first = rows[0].4.clone().unwrap_or_default();
+            if rows.iter().any(|r| r.4.clone().unwrap_or_default() != first) {
+                return Err("Các quy tắc thuộc nhiều nhóm khác nhau: hãy chọn nhóm cho quy tắc gộp".into());
+            }
+            first
+        }
+    };
+    let ok: Option<i64> = conn
+        .query_row("SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0", [&cat], |x| x.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if ok.is_none() {
+        return Err("Nhóm công việc không tồn tại".into());
+    }
+    let mut values: Vec<String> = Vec::new();
+    for r in &rows {
+        for v in r.2.lines().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+            if !values.iter().any(|x| x.eq_ignore_ascii_case(v)) {
+                values.push(v.to_string());
+            }
+        }
+    }
+    let prio = rows.iter().map(|r| r.5).min().unwrap_or(50);
+    let pattern = values.join("\n");
+    let now = db::now_ms();
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,category_id,source,enabled,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'user',1,?9,?9)",
+        params![uuid::Uuid::new_v4().to_string(), sh.device_id, format!("{field}: {} giá trị", values.len()), prio, field, mtype, pattern, cat, now],
+    )
+    .map_err(|e| e.to_string())?;
+    for id in &ids {
+        tx.execute("UPDATE classification_rules SET deleted=1, updated_at=?1 WHERE id=?2", params![now, id])
+            .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(format!("Đã gộp {} quy tắc thành 1 quy tắc có {} giá trị", ids.len(), values.len()))
+}
+
 #[derive(Serialize)]
 pub struct Sample {
     pub app: String,

@@ -181,3 +181,9 @@ tr.clickable:hover td, tr.clickable:focus-visible td { background: var(--accent-
 th.chk, td.chk { width: 34px !important; text-align: center; }
 tr.picked td { background: var(--accent-soft); }
 .cond textarea { flex: 1; min-width: 220px; }
+
+.bulkbar select, .bulkbar input.prio { max-width: 150px; }
+.bulkbar input.prio { width: 90px; }
+button.danger-outline { color: var(--danger); border-color: var(--danger); }
+button.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }

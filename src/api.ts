@@ -88,6 +88,7 @@ export type Scope = "row" | "url" | "domain" | "app_title" | "app";
 export type Feedback = { ids: string[]; app: string; title: string; url: string | null; category_id: string; scope: Scope; old_category_id: string | null };
 export type FeedbackItem = { ids: string[]; app: string; url: string | null; old_category_id: string | null };
 export type MultiFeedback = { items: FeedbackItem[]; category_id: string; scope: "row" | "url" | "domain" | "app" };
+export type BulkInput = { ids: string[]; category_id?: string | null; priority?: number | null; enabled?: boolean | null; delete?: boolean | null };
 export type Settings = {
   idle_timeout_secs: number;
   heartbeat_secs: number;
@@ -110,6 +111,8 @@ export const api = {
   saveRule: (rule: RuleInput) => invoke<string>("save_rule", { rule }),
   deleteRule: (id: string) => invoke<void>("delete_rule", { id }),
   setRuleEnabled: (id: string, enabled: boolean) => invoke<void>("set_rule_enabled", { id, enabled }),
+  bulkRules: (bulk: BulkInput) => invoke<string>("bulk_update_rules", { bulk }),
+  mergeRules: (ids: string[], categoryId: string | null) => invoke<string>("merge_rules", { ids, categoryId }),
   testRule: (rule: RuleInput, days: number) => invoke<TestResult>("test_rule", { rule, days }),
   exportRules: () => invoke<string>("export_rules"),
   importRules: (json: string) => invoke<string>("import_rules", { json }),

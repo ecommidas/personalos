@@ -83,6 +83,14 @@ fn set_rule_enabled(sh: State<'_, Arc<Shared>>, id: String, enabled: bool) -> Re
     rules::set_rule_enabled(&sh, &id, enabled)
 }
 #[tauri::command]
+fn bulk_update_rules(sh: State<'_, Arc<Shared>>, bulk: rules::BulkInput) -> Result<String, String> {
+    rules::bulk_update_rules(&sh, bulk)
+}
+#[tauri::command]
+fn merge_rules(sh: State<'_, Arc<Shared>>, ids: Vec<String>, category_id: Option<String>) -> Result<String, String> {
+    rules::merge_rules(&sh, ids, category_id)
+}
+#[tauri::command]
 fn test_rule(sh: State<'_, Arc<Shared>>, rule: rules::RuleInput, days: i64) -> Result<rules::TestResult, String> {
     rules::test_rule(&sh, rule, days)
 }
@@ -186,7 +194,7 @@ pub fn run() {
         }))
         .manage(shared)
         .invoke_handler(tauri::generate_handler![
-            get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, test_rule,
+            get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
             get_unclassified, get_settings, save_settings
         ])

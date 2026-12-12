@@ -2,6 +2,10 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M4a.2 (sửa hàng loạt quy tắc có sẵn)
+- Tab Quy tắc: tích chọn nhiều quy tắc (giữ Shift để chọn cả khoảng, hoặc ô chọn tất cả cho các dòng đang hiển thị), lọc theo nhóm bằng ô "Mọi nhóm".
+- Thanh thao tác hàng loạt: Đổi nhóm, Đổi ưu tiên, Bật, Tắt, Xóa (bấm hai lần để xác nhận), và **Gộp thành 1**: gộp các quy tắc cùng trường và kiểu khớp (ví dụ 20 quy tắc "Tên miền bằng …") thành một quy tắc nhiều giá trị. Gộp các quy tắc khác nhóm thì cần chọn nhóm đích ở ô bên cạnh.
+
 ## M4a.1 (chọn nhiều cùng lúc)
 - **Quy tắc nhiều giá trị:** mỗi điều kiện nhận nhiều dòng, chỉ cần khớp một trong số đó (ví dụ Tên miền bằng: opensea.io / magiceden.io / blur.io → một quy tắc). Dán danh sách ngăn cách bằng dấu phẩy hoặc chấm phẩy sẽ tự tách dòng (trừ trường Tiêu đề và regex).
 - **Chưa phân loại:** tích chọn nhiều mục (hoặc Chọn tất cả), chọn nhóm một lần, bấm Gán: tạo 1 quy tắc cho các website và 1 quy tắc cho các ứng dụng.

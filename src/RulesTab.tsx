@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, errText, FIELD_LABEL, TYPE_LABEL, type Category, type Rule, type RuleInput, type TestResult } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, errText, FIELD_LABEL, TYPE_LABEL, type BulkInput, type Category, type Rule, type RuleInput, type TestResult } from "./api";
 import { fmtDuration } from "./format";
 import { CatChip } from "./widgets";
 
@@ -46,6 +46,12 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
   const [test, setTest] = useState<TestResult | null>(null);
   const [q, setQ] = useState("");
   const [io, setIo] = useState<string | null>(null);
+  const [catFilter, setCatFilter] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [bulkCat, setBulkCat] = useState("");
+  const [bulkPrio, setBulkPrio] = useState("");
+  const [confirmDel, setConfirmDel] = useState(false);
+  const last = useRef<number | null>(null);
 
   const load = useCallback(async () => setRules(await api.rules()), []);
   useEffect(() => { load(); }, [load]);
@@ -56,12 +62,45 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
 
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (e) { notify(errText(e)); } };
 
-  const shown = rules.filter((r) => !q || `${condText(r)} ${r.category_name} ${r.name}`.toLowerCase().includes(q.toLowerCase()));
+  const shown = rules.filter(
+    (r) => (!catFilter || r.category_id === catFilter) && (!q || `${condText(r)} ${r.category_name} ${r.name}`.toLowerCase().includes(q.toLowerCase())),
+  );
+  const chosen = shown.filter((r) => sel.has(r.id));
+  const allOn = shown.length > 0 && chosen.length === shown.length;
+
+  // Tích chọn; giữ Shift để chọn cả khoảng từ dòng vừa chọn trước đó.
+  const toggle = (i: number, shift: boolean) => {
+    setSel((s) => {
+      const n = new Set(s);
+      if (shift && last.current !== null) {
+        const [x, y] = [Math.min(last.current, i), Math.max(last.current, i)];
+        const on = !n.has(shown[i].id);
+        for (let k = x; k <= y; k++) on ? n.add(shown[k].id) : n.delete(shown[k].id);
+      } else {
+        n.has(shown[i].id) ? n.delete(shown[i].id) : n.add(shown[i].id);
+      }
+      return n;
+    });
+    last.current = i;
+  };
+
+  const bulk = (b: Omit<BulkInput, "ids">, okMsg?: string) =>
+    run(async () => {
+      const msg = await api.bulkRules({ ids: chosen.map((r) => r.id), ...b });
+      notify(okMsg ?? msg);
+      if (b.delete) setSel(new Set());
+      setConfirmDel(false);
+      await changed();
+    });
 
   return (
     <div>
       <div className="toolbar">
         <input className="search" placeholder="Tìm quy tắc…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Lọc theo nhóm">
+          <option value="">Mọi nhóm</option>
+          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
         <button className="primary" onClick={() => { setDraft(empty(cats[0]?.id ?? "")); setTest(null); }}>+ Thêm quy tắc</button>
         <button onClick={() => run(async () => { await navigator.clipboard.writeText(await api.exportRules()); notify("Đã sao chép JSON quy tắc vào clipboard"); })}>Xuất (sao chép)</button>
         <button onClick={() => setIo("")}>Nhập JSON</button>
@@ -94,7 +133,7 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
                 {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
-            <label>Ưu tiên (số nhỏ xét trước)
+            <label title="Quy tắc đầu tiên khớp sẽ thắng. Cùng số thì quy tắc tạo hoặc sửa gần nhất thắng. Mặc định 50; dùng số nhỏ hơn (1-44) để một ngoại lệ thắng các quy tắc có sẵn.">Ưu tiên (số nhỏ xét trước)
               <input type="number" value={draft.priority} onChange={(e) => patch({ priority: Number(e.target.value) })} />
             </label>
             <label>Tên (tùy chọn)
@@ -116,11 +155,36 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
         </div>
       )}
 
+      {chosen.length > 0 && (
+        <div className="bulkbar" role="group" aria-label="Sửa hàng loạt">
+          <span><b>{chosen.length}</b> quy tắc đã chọn</span>
+          <select value={bulkCat} onChange={(e) => setBulkCat(e.target.value)} aria-label="Nhóm mới">
+            <option value="">Chọn nhóm…</option>
+            {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <button disabled={!bulkCat} onClick={() => bulk({ category_id: bulkCat })}>Đổi nhóm</button>
+          <input type="number" className="prio" placeholder="Ưu tiên" value={bulkPrio} onChange={(e) => setBulkPrio(e.target.value)} aria-label="Ưu tiên mới" />
+          <button disabled={bulkPrio === ""} onClick={() => bulk({ priority: Number(bulkPrio) })}>Đổi ưu tiên</button>
+          <button onClick={() => bulk({ enabled: true })}>Bật</button>
+          <button onClick={() => bulk({ enabled: false })}>Tắt</button>
+          <button title="Gộp các quy tắc cùng trường và kiểu khớp thành một quy tắc nhiều giá trị (dùng nhóm đã chọn ở ô bên trái nếu có)"
+            disabled={chosen.length < 2}
+            onClick={() => run(async () => { notify(await api.mergeRules(chosen.map((r) => r.id), bulkCat || null)); setSel(new Set()); await changed(); })}>
+            Gộp thành 1
+          </button>
+          {confirmDel
+            ? <button className="danger-solid" onClick={() => bulk({ delete: true })}>Bấm lần nữa để xóa {chosen.length} quy tắc</button>
+            : <button className="danger-outline" onClick={() => setConfirmDel(true)}>Xóa</button>}
+          <button className="link" onClick={() => { setSel(new Set()); setConfirmDel(false); }}>Bỏ chọn</button>
+        </div>
+      )}
+
       <table className="rules">
-        <thead><tr><th className="n">Ưu tiên</th><th>Điều kiện</th><th>Nhóm</th><th>Nguồn</th><th>Bật</th><th /></tr></thead>
+        <thead><tr><th className="chk"><input type="checkbox" aria-label="Chọn tất cả quy tắc đang hiển thị" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(shown.map((r) => r.id)))} /></th><th className="n">Ưu tiên</th><th>Điều kiện</th><th>Nhóm</th><th>Nguồn</th><th>Bật</th><th /></tr></thead>
         <tbody>
-          {shown.map((r) => (
-            <tr key={r.id} className={r.enabled ? "" : "off"}>
+          {shown.map((r, i) => (
+            <tr key={r.id} className={`${r.enabled ? "" : "off"}${sel.has(r.id) ? " picked" : ""}`}>
+              <td className="chk"><input type="checkbox" aria-label={`Chọn quy tắc ${r.name}`} checked={sel.has(r.id)} onChange={() => undefined} onClick={(e) => toggle(i, e.shiftKey)} /></td>
               <td className="n">{r.priority}</td>
               <td className="ellipsis" title={condText(r)}>{condText(r)}</td>
               <td><CatChip name={r.category_name} color={r.category_color} /></td>

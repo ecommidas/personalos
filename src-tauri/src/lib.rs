@@ -6,6 +6,7 @@ mod logger;
 mod paths;
 mod platform;
 mod report;
+mod rules;
 mod settings;
 mod urlutil;
 
@@ -66,6 +67,63 @@ fn get_day(sh: State<'_, Arc<Shared>>, day_offset: i32) -> report::Day {
 }
 
 #[tauri::command]
+fn list_rules(sh: State<'_, Arc<Shared>>) -> Vec<rules::RuleDto> {
+    rules::list_rules(&sh)
+}
+#[tauri::command]
+fn save_rule(sh: State<'_, Arc<Shared>>, rule: rules::RuleInput) -> Result<String, String> {
+    rules::save_rule(&sh, rule)
+}
+#[tauri::command]
+fn delete_rule(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    rules::delete_rule(&sh, &id)
+}
+#[tauri::command]
+fn set_rule_enabled(sh: State<'_, Arc<Shared>>, id: String, enabled: bool) -> Result<(), String> {
+    rules::set_rule_enabled(&sh, &id, enabled)
+}
+#[tauri::command]
+fn test_rule(sh: State<'_, Arc<Shared>>, rule: rules::RuleInput, days: i64) -> Result<rules::TestResult, String> {
+    rules::test_rule(&sh, rule, days)
+}
+#[tauri::command]
+fn export_rules(sh: State<'_, Arc<Shared>>) -> String {
+    rules::export_rules(&sh)
+}
+#[tauri::command]
+fn import_rules(sh: State<'_, Arc<Shared>>, json: String) -> Result<String, String> {
+    rules::import_rules(&sh, &json)
+}
+#[tauri::command]
+fn list_categories(sh: State<'_, Arc<Shared>>) -> Vec<rules::CategoryDto> {
+    rules::list_categories(&sh)
+}
+#[tauri::command]
+fn save_category(sh: State<'_, Arc<Shared>>, category: rules::CategoryInput) -> Result<String, String> {
+    rules::save_category(&sh, category)
+}
+#[tauri::command]
+fn delete_category(sh: State<'_, Arc<Shared>>, id: String, reassign_to: Option<String>) -> Result<(), String> {
+    rules::delete_category(&sh, &id, reassign_to)
+}
+#[tauri::command]
+fn apply_feedback(sh: State<'_, Arc<Shared>>, feedback: rules::FeedbackInput) -> Result<String, String> {
+    rules::apply_feedback(&sh, feedback)
+}
+#[tauri::command]
+fn get_unclassified(sh: State<'_, Arc<Shared>>, days: i64) -> Vec<rules::Unclassified> {
+    rules::get_unclassified(&sh, days)
+}
+#[tauri::command]
+fn get_settings(sh: State<'_, Arc<Shared>>) -> settings::Settings {
+    sh.settings.clone()
+}
+#[tauri::command]
+fn save_settings(sh: State<'_, Arc<Shared>>, settings: settings::Settings) -> Result<(), String> {
+    settings::save(std::path::Path::new(&sh.config_dir), &settings)
+}
+
+#[tauri::command]
 fn set_tracking(sh: State<'_, Arc<Shared>>, action: String) -> Result<(), String> {
     agent::apply(&sh, &action)
 }
@@ -113,6 +171,7 @@ pub fn run() {
         url_fail: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         started_at_ms: db::now_ms(),
         data_dir: paths.root.display().to_string(),
+        config_dir: paths.config.display().to_string(),
         handle: Mutex::new(None),
     });
     agent::spawn(shared.clone(), settings.idle_timeout_secs, settings.heartbeat_secs);
@@ -122,7 +181,11 @@ pub fn run() {
             show_main(app); // chạy lần 2 thì mở Dashboard của bản đang chạy
         }))
         .manage(shared)
-        .invoke_handler(tauri::generate_handler![get_status, get_day, set_tracking])
+        .invoke_handler(tauri::generate_handler![
+            get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, test_rule,
+            export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback,
+            get_unclassified, get_settings, save_settings
+        ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide(); // đóng Dashboard chỉ ẩn, không thoát

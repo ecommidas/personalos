@@ -1,8 +1,8 @@
-//! Rule Engine: đọc quy tắc từ SQLite và phân loại (ứng dụng, tiêu đề) vào nhóm công việc.
+//! Rule Engine: quy tắc đọc từ SQLite, mỗi quy tắc có 1 hoặc 2 điều kiện (VÀ).
 //! Quy tắc có độ ưu tiên nhỏ hơn được xét trước; quy tắc đầu tiên khớp sẽ thắng.
+use crate::urlutil;
 use regex::{Regex, RegexBuilder};
 use rusqlite::Connection;
-use crate::urlutil;
 use serde::Serialize;
 
 #[derive(Clone, Serialize)]
@@ -13,27 +13,146 @@ pub struct Category {
     pub kind: String,
 }
 
+pub const FIELDS: [&str; 4] = ["app", "title", "domain", "url"];
+pub const TYPES: [&str; 4] = ["contains", "equals", "starts_with", "regex"];
+
 enum Matcher {
     Contains(String),
     Equals(String),
+    StartsWith(String),
     Re(Regex),
 }
 
-struct Rule {
+pub struct Cond {
     field: String,
     matcher: Matcher,
-    category_id: String,
+}
+
+/// Dữ liệu của một hoạt động, chuẩn bị sẵn để so khớp.
+pub struct Ctx {
+    app: String,
+    title: String,
+    url: Option<String>,
+    domain: Option<String>,
+}
+
+impl Ctx {
+    pub fn new(app: &str, title: &str, url: Option<&str>) -> Self {
+        Ctx {
+            app: app.to_lowercase(),
+            title: title.to_lowercase(),
+            url: url.map(|u| u.to_lowercase()),
+            domain: url.and_then(urlutil::domain_of),
+        }
+    }
+}
+
+/// Người dùng hay dán nguyên URL: bỏ scheme, "www." và dấu "/" cuối cho nhất quán với dữ liệu đã lưu.
+fn clean_url_pattern(p: &str) -> String {
+    let p = p.trim().to_lowercase();
+    let p = p.strip_prefix("https://").or_else(|| p.strip_prefix("http://")).unwrap_or(&p);
+    let p = p.strip_prefix("www.").unwrap_or(p);
+    p.trim_end_matches('/').to_string()
+}
+
+pub fn compile_cond(field: &str, mtype: &str, pattern: &str) -> Result<Cond, String> {
+    if !FIELDS.contains(&field) {
+        return Err(format!("Trường không hợp lệ: {field}"));
+    }
+    if !TYPES.contains(&mtype) {
+        return Err(format!("Kiểu khớp không hợp lệ: {mtype}"));
+    }
+    let pattern = pattern.trim();
+    if pattern.is_empty() {
+        return Err("Mẫu khớp không được để trống".into());
+    }
+    let norm = match field {
+        "url" => clean_url_pattern(pattern),
+        "domain" => clean_url_pattern(pattern).split('/').next().unwrap_or("").to_string(),
+        _ => pattern.to_lowercase(),
+    };
+    let matcher = match mtype {
+        "equals" => Matcher::Equals(norm),
+        "starts_with" => Matcher::StartsWith(norm),
+        "regex" => Matcher::Re(
+            RegexBuilder::new(pattern)
+                .case_insensitive(true)
+                .build()
+                .map_err(|e| format!("Regex không hợp lệ: {e}"))?,
+        ),
+        _ => Matcher::Contains(norm),
+    };
+    Ok(Cond { field: field.to_string(), matcher })
+}
+
+impl Cond {
+    fn hit(&self, ctx: &Ctx) -> bool {
+        let hay: &str = match self.field.as_str() {
+            "app" => &ctx.app,
+            "title" => &ctx.title,
+            "domain" => match &ctx.domain {
+                Some(d) => d,
+                None => return false,
+            },
+            "url" => match &ctx.url {
+                Some(u) => u,
+                None => return false,
+            },
+            _ => return false,
+        };
+        match &self.matcher {
+            Matcher::Contains(p) => hay.contains(p.as_str()),
+            // Với tên miền, "equals" khớp cả tên miền con (app.opensea.io khớp opensea.io).
+            Matcher::Equals(p) if self.field == "domain" => hay == p.as_str() || hay.ends_with(&format!(".{p}")),
+            Matcher::Equals(p) => hay == p.as_str(),
+            Matcher::StartsWith(p) => hay.starts_with(p.as_str()),
+            Matcher::Re(re) => re.is_match(hay),
+        }
+    }
+}
+
+pub struct CompiledRule {
+    c1: Cond,
+    c2: Option<Cond>,
+}
+
+impl CompiledRule {
+    pub fn matches(&self, ctx: &Ctx) -> bool {
+        self.c1.hit(ctx) && self.c2.as_ref().map(|c| c.hit(ctx)).unwrap_or(true)
+    }
+}
+
+pub fn compile_rule(
+    f1: &str,
+    t1: &str,
+    p1: &str,
+    f2: Option<&str>,
+    t2: Option<&str>,
+    p2: Option<&str>,
+) -> Result<CompiledRule, String> {
+    let c1 = compile_cond(f1, t1, p1)?;
+    let present = |s: Option<&str>| s.map(|x| !x.trim().is_empty()).unwrap_or(false);
+    let c2 = if present(f2) || present(t2) || present(p2) {
+        if !(present(f2) && present(t2) && present(p2)) {
+            return Err("Điều kiện thứ hai chưa đủ trường, kiểu khớp và mẫu".into());
+        }
+        Some(compile_cond(f2.unwrap(), t2.unwrap(), p2.unwrap())?)
+    } else {
+        None
+    };
+    Ok(CompiledRule { c1, c2 })
 }
 
 pub struct Classifier {
-    rules: Vec<Rule>,
+    rules: Vec<(CompiledRule, String)>,
 }
 
 impl Classifier {
     pub fn load(conn: &Connection) -> Self {
         let mut rules = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
-            "SELECT match_field, match_type, pattern, category_id FROM classification_rules
+            "SELECT match_field, match_type, pattern, match_field2, match_type2, pattern2, category_id
+             FROM classification_rules
              WHERE enabled=1 AND deleted=0 AND category_id IS NOT NULL
              ORDER BY priority ASC, created_at ASC, id ASC",
         ) {
@@ -42,20 +161,17 @@ impl Classifier {
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, String>(6)?,
                 ))
             });
             if let Ok(rows) = rows {
-                for (field, kind, pattern, category_id) in rows.flatten() {
-                    let matcher = match kind.as_str() {
-                        "equals" => Matcher::Equals(pattern.to_lowercase()),
-                        "regex" => match RegexBuilder::new(&pattern).case_insensitive(true).build() {
-                            Ok(re) => Matcher::Re(re),
-                            Err(_) => continue,
-                        },
-                        _ => Matcher::Contains(pattern.to_lowercase()),
-                    };
-                    rules.push(Rule { field, matcher, category_id });
+                for (f1, t1, p1, f2, t2, p2, cat) in rows.flatten() {
+                    if let Ok(rule) = compile_rule(&f1, &t1, &p1, f2.as_deref(), t2.as_deref(), p2.as_deref()) {
+                        rules.push((rule, cat));
+                    }
                 }
             }
         }
@@ -64,31 +180,8 @@ impl Classifier {
 
     /// Trả về id nhóm công việc, hoặc None nếu chưa có quy tắc nào khớp.
     pub fn classify(&self, app: &str, title: &str, url: Option<&str>) -> Option<String> {
-        let app_l = app.to_lowercase();
-        let title_l = title.to_lowercase();
-        let domain = url.and_then(urlutil::domain_of);
-        for r in &self.rules {
-            let hay: &str = match r.field.as_str() {
-                "app" => &app_l,
-                "title" => &title_l,
-                "domain" => match &domain {
-                    Some(d) => d,
-                    None => continue,
-                },
-                _ => continue,
-            };
-            let hit = match &r.matcher {
-                Matcher::Contains(p) => hay.contains(p.as_str()),
-                // Với tên miền, "equals" khớp cả tên miền con (app.opensea.io khớp opensea.io).
-                Matcher::Equals(p) if r.field == "domain" => hay == p.as_str() || hay.ends_with(&format!(".{p}")),
-                Matcher::Equals(p) => hay == p.as_str(),
-                Matcher::Re(re) => re.is_match(hay),
-            };
-            if hit {
-                return Some(r.category_id.clone());
-            }
-        }
-        None
+        let ctx = Ctx::new(app, title, url);
+        self.rules.iter().find(|(r, _)| r.matches(&ctx)).map(|(_, c)| c.clone())
     }
 }
 
@@ -98,12 +191,7 @@ pub fn load_categories(conn: &Connection) -> Vec<Category> {
         "SELECT id, name, COALESCE(color,'#9aa7a3'), kind FROM work_categories WHERE deleted=0 ORDER BY sort_order, name",
     ) {
         let rows = stmt.query_map([], |r| {
-            Ok(Category {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                color: r.get(2)?,
-                kind: r.get(3)?,
-            })
+            Ok(Category { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, kind: r.get(3)? })
         });
         if let Ok(rows) = rows {
             out.extend(rows.flatten());

@@ -35,6 +35,7 @@ pub struct Shared {
     pub url_fail: Arc<AtomicU64>,
     pub started_at_ms: i64,
     pub data_dir: String,
+    pub config_dir: String,
     pub handle: Mutex<Option<JoinHandle<()>>>,
 }
 

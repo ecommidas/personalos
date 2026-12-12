@@ -1,0 +1,129 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, errText, FIELD_LABEL, TYPE_LABEL, type Category, type Rule, type RuleInput, type TestResult } from "./api";
+import { fmtDuration } from "./format";
+import { CatChip } from "./widgets";
+
+const empty = (cat: string): RuleInput => ({ priority: 50, field: "domain", mtype: "equals", pattern: "", category_id: cat, enabled: true });
+
+function condText(r: Rule) {
+  const c1 = `${FIELD_LABEL[r.field] ?? r.field} ${TYPE_LABEL[r.mtype] ?? r.mtype} “${r.pattern}”`;
+  return r.field2 ? `${c1} VÀ ${FIELD_LABEL[r.field2] ?? r.field2} ${TYPE_LABEL[r.mtype2 ?? ""] ?? r.mtype2} “${r.pattern2}”` : c1;
+}
+
+function Cond({ prefix, v, set }: { prefix: "" | "2"; v: RuleInput; set: (p: Partial<RuleInput>) => void }) {
+  const f = (prefix ? v.field2 : v.field) ?? "title";
+  const t = (prefix ? v.mtype2 : v.mtype) ?? "contains";
+  const p = (prefix ? v.pattern2 : v.pattern) ?? "";
+  const upd = (k: "field" | "mtype" | "pattern", val: string) =>
+    set(prefix ? ({ [`${k}2`]: val } as Partial<RuleInput>) : ({ [k]: val } as Partial<RuleInput>));
+  return (
+    <div className="cond">
+      <select value={f} onChange={(e) => upd("field", e.target.value)}>
+        {Object.entries(FIELD_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <select value={t} onChange={(e) => upd("mtype", e.target.value)}>
+        {Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <input value={p} placeholder={f === "url" ? "x.com/abcxyz" : f === "domain" ? "x.com" : f === "app" ? "chrome" : "từ khóa"} onChange={(e) => upd("pattern", e.target.value)} />
+    </div>
+  );
+}
+
+export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]; onChanged: () => void; notify: (m: string) => void }) {
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [draft, setDraft] = useState<RuleInput | null>(null);
+  const [test, setTest] = useState<TestResult | null>(null);
+  const [q, setQ] = useState("");
+  const [io, setIo] = useState<string | null>(null);
+
+  const load = useCallback(async () => setRules(await api.rules()), []);
+  useEffect(() => { load(); }, [load]);
+
+  const changed = async () => { await load(); onChanged(); };
+  const patch = (p: Partial<RuleInput>) => { setDraft((d) => (d ? { ...d, ...p } : d)); setTest(null); };
+  const second = !!draft?.field2;
+
+  const run = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (e) { notify(errText(e)); } };
+
+  const shown = rules.filter((r) => !q || `${condText(r)} ${r.category_name} ${r.name}`.toLowerCase().includes(q.toLowerCase()));
+
+  return (
+    <div>
+      <div className="toolbar">
+        <input className="search" placeholder="Tìm quy tắc…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="primary" onClick={() => { setDraft(empty(cats[0]?.id ?? "")); setTest(null); }}>+ Thêm quy tắc</button>
+        <button onClick={() => run(async () => { await navigator.clipboard.writeText(await api.exportRules()); notify("Đã sao chép JSON quy tắc vào clipboard"); })}>Xuất (sao chép)</button>
+        <button onClick={() => setIo("")}>Nhập JSON</button>
+      </div>
+
+      {io !== null && (
+        <div className="form">
+          <label>Dán JSON đã xuất:</label>
+          <textarea rows={5} value={io} onChange={(e) => setIo(e.target.value)} />
+          <div className="actions">
+            <button className="primary" onClick={() => run(async () => { notify(await api.importRules(io)); setIo(null); await changed(); })}>Nhập</button>
+            <button onClick={() => setIo(null)}>Hủy</button>
+          </div>
+        </div>
+      )}
+
+      {draft && (
+        <div className="form">
+          <h3>{draft.id ? "Sửa quy tắc" : "Quy tắc mới"}</h3>
+          <Cond prefix="" v={draft} set={patch} />
+          {second ? (
+            <div className="and"><span>VÀ</span><Cond prefix="2" v={draft} set={patch} />
+              <button className="link" onClick={() => patch({ field2: null, mtype2: null, pattern2: null })}>Bỏ điều kiện này</button></div>
+          ) : (
+            <button className="link" onClick={() => patch({ field2: "title", mtype2: "contains", pattern2: "" })}>+ Thêm điều kiện VÀ</button>
+          )}
+          <div className="row-inline">
+            <label>Nhóm
+              <select value={draft.category_id} onChange={(e) => patch({ category_id: e.target.value })}>
+                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label>Ưu tiên (số nhỏ xét trước)
+              <input type="number" value={draft.priority} onChange={(e) => patch({ priority: Number(e.target.value) })} />
+            </label>
+            <label>Tên (tùy chọn)
+              <input value={draft.name ?? ""} onChange={(e) => patch({ name: e.target.value })} />
+            </label>
+          </div>
+          <p className="hint">Tên miền “bằng” khớp cả tên miền con. Với URL, dán nguyên địa chỉ cũng được (tự bỏ https://, www. và dấu / cuối); “bắt đầu bằng” khớp cả các trang con.</p>
+          {test && (
+            <div className="testres">
+              Khớp <b>{test.matches}</b> lần ghi nhận trong 30 ngày qua, tổng <b>{fmtDuration(test.total_ms)}</b>.
+              {test.samples.map((s, i) => <div key={i} className="sample">{s.app} · {s.url ?? s.title}</div>)}
+            </div>
+          )}
+          <div className="actions">
+            <button onClick={() => run(async () => setTest(await api.testRule(draft, 30)))}>Thử (30 ngày)</button>
+            <button className="primary" onClick={() => run(async () => { await api.saveRule(draft); setDraft(null); notify("Đã lưu quy tắc, lịch sử đã được phân loại lại"); await changed(); })}>Lưu</button>
+            <button onClick={() => setDraft(null)}>Hủy</button>
+          </div>
+        </div>
+      )}
+
+      <table className="rules">
+        <thead><tr><th className="n">Ưu tiên</th><th>Điều kiện</th><th>Nhóm</th><th>Nguồn</th><th>Bật</th><th /></tr></thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr key={r.id} className={r.enabled ? "" : "off"}>
+              <td className="n">{r.priority}</td>
+              <td className="ellipsis" title={condText(r)}>{condText(r)}</td>
+              <td><CatChip name={r.category_name} color={r.category_color} /></td>
+              <td>{r.source === "feedback" ? "từ sửa tay" : "quy tắc"}</td>
+              <td><input type="checkbox" checked={r.enabled} aria-label="Bật quy tắc" onChange={(e) => run(async () => { await api.setRuleEnabled(r.id, e.target.checked); await changed(); })} /></td>
+              <td className="act">
+                <button className="link" onClick={() => { setDraft({ id: r.id, name: r.name, priority: r.priority, field: r.field, mtype: r.mtype, pattern: r.pattern, field2: r.field2, mtype2: r.mtype2, pattern2: r.pattern2, category_id: r.category_id, enabled: r.enabled }); setTest(null); }}>Sửa</button>
+                <button className="link danger" onClick={() => run(async () => { await api.deleteRule(r.id); await changed(); })}>Xóa</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {shown.length === 0 && <p className="empty">Không có quy tắc nào.</p>}
+    </div>
+  );
+}

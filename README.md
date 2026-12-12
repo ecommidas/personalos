@@ -1,6 +1,17 @@
-# PersonalOS – M3 (đọc URL trình duyệt + phân loại theo tên miền)
+# PersonalOS – M4a (Quy tắc & Danh mục, sửa phân loại, Cài đặt)
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
+
+## M4a bổ sung (so với M3)
+- Trang **Quy tắc & Danh mục** gồm 3 tab:
+  - **Quy tắc:** thêm/sửa/xóa, bật/tắt, đổi ưu tiên (số nhỏ xét trước), tìm kiếm; khớp theo Ứng dụng, Tiêu đề, Tên miền, URL; kiểu chứa / bằng / bắt đầu bằng / regex; **điều kiện VÀ** thứ hai (ví dụ youtube.com VÀ tiêu đề chứa IELTS); nút **Thử (30 ngày)** cho biết quy tắc khớp bao nhiêu lần và bao nhiêu thời gian trước khi lưu; xuất/nhập JSON qua clipboard.
+  - **Danh mục:** đổi tên, màu, loại (Có giá trị / Trung tính / Xao nhãng), thêm nhóm mới, xóa nhóm (chuyển quy tắc sang nhóm khác hoặc xóa luôn).
+  - **Chưa phân loại:** website/ứng dụng chưa khớp quy tắc trong 7 ngày qua, xếp theo thời gian; chọn nhóm rồi bấm Gán để tạo quy tắc.
+- **Dòng thời gian:** bấm vào một dòng để đổi nhóm, chọn phạm vi: chỉ lần này / mọi lần truy cập URL đó / cả website / ứng dụng + tiêu đề / cả ứng dụng. Phạm vi rộng tạo quy tắc (đánh dấu "từ sửa tay") và dùng lại về sau.
+- Phân loại được tính lúc đọc: đổi quy tắc là toàn bộ lịch sử, biểu đồ và tổng thời gian tự tính lại ngay. Thứ tự ưu tiên: nhóm chọn tay cho từng lần > quy tắc (ưu tiên nhỏ trước) > "Chưa phân loại".
+- `x.com` (cả site) và `x.com/abcxyz` (một trang) có thể có nhóm khác nhau: quy tắc cụ thể (URL, ưu tiên nhỏ) thắng quy tắc tên miền.
+- Trang **Cài đặt**: idle, nối đoạn, chu kỳ đọc URL, cách lưu URL, ứng dụng bỏ qua, trình duyệt đã biết. Áp dụng sau khi thoát và mở lại.
+- Chưa có: AI phân loại (M4b). Luồng hybrid dự kiến: quy tắc trước, chỉ mục chưa khớp mới hỏi AI một lần rồi lưu cache.
 
 ## M3.2 (mỗi URL một lần ghi nhận)
 - Dòng thời gian không còn gộp theo nhóm hay "nhiễu": mỗi URL là một dòng riêng (x.com và x.com/abcxyz là hai dòng). Chỉ nối các đoạn liên tiếp của cùng ứng dụng + cùng URL (cách nhau ≤15s, `merge_gap_secs`), nên đổi tiêu đề trong lúc URL chưa đổi không tạo thêm dòng.
@@ -88,3 +99,13 @@ File: `src-tauri/target/release/personalos.exe`. Copy exe sang thư mục bất 
 4. Mở nhiều cửa sổ Chrome, chuyển qua lại: URL khớp đúng cửa sổ.
 5. Dùng 30 phút rồi xem chân trang: tỉ lệ đọc URL nên từ 95% trở lên. Nếu thấp, gửi `logs/personalos.log`.
 6. Thử trình duyệt GPM: log sẽ ghi "Nhận diện thêm trình duyệt" nếu đọc được.
+
+## Kiểm thử thủ công M4a
+1. Quy tắc → Thêm: Tên miền bằng `x.com` → Giao tiếp; bấm Thử thấy số lần khớp; Lưu thì Dòng thời gian đổi màu nhóm ngay.
+2. Thêm quy tắc URL "bắt đầu bằng" `x.com/<một tài khoản>` → Công việc, ưu tiên 5: trang đó đổi nhóm, các trang x.com khác giữ nhóm cũ.
+3. Thêm quy tắc có điều kiện VÀ: tên miền youtube.com VÀ tiêu đề chứa từ khóa bạn chọn.
+4. Dòng thời gian: bấm một dòng → đổi nhóm → thử từng phạm vi.
+5. Danh mục: tạo nhóm "NFT WL", đổi màu; xóa một nhóm và chuyển quy tắc sang nhóm khác.
+6. Chưa phân loại: gán nhóm cho GPMLogin, SnippingTool... và xem danh sách rỗng dần.
+7. Xuất JSON, xóa một quy tắc, nhập lại: quy tắc trở lại, không bị nhân đôi.
+8. Cài đặt: đổi một giá trị, Exit rồi mở lại, giá trị được giữ.

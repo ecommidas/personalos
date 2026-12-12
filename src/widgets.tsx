@@ -134,3 +134,17 @@ export function TopSites({ sites }: { sites: SiteTotal[] }) {
     </ul>
   );
 }
+
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="overlay" onMouseDown={onClose}>
+      <div className="modal" role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="x" aria-label="Đóng" onClick={onClose}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

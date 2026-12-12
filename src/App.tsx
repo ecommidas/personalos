@@ -3,8 +3,10 @@ import { api, type Day, type Status } from "./api";
 import { fmtLongDate, fmtTime, greeting } from "./format";
 import Today from "./Today";
 import Timeline from "./Timeline";
+import RulesPage from "./RulesPage";
+import SettingsPage from "./SettingsPage";
 
-type Page = "today" | "timeline";
+type Page = "today" | "timeline" | "rules" | "settings";
 
 const NAV: { id: Page | null; label: string }[] = [
   { id: "today", label: "Hôm nay" },
@@ -12,8 +14,8 @@ const NAV: { id: Page | null; label: string }[] = [
   { id: null, label: "Kế hoạch" },
   { id: null, label: "Mục tiêu" },
   { id: null, label: "Báo cáo" },
-  { id: null, label: "Quy tắc & Danh mục" },
-  { id: null, label: "Cài đặt" },
+  { id: "rules", label: "Quy tắc & Danh mục" },
+  { id: "settings", label: "Cài đặt" },
 ];
 
 export default function App() {
@@ -22,6 +24,8 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [day, setDay] = useState<Day | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const notify = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast((t) => (t === m ? null : t)), 5000); }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -98,15 +102,17 @@ export default function App() {
         <div className="content">
           <header className="top">
             <div>
-              <h1>{isToday ? greeting() : page === "today" ? "Tổng quan ngày" : "Dòng thời gian"}</h1>
-              <p>{fmtLongDate(dateMs)}</p>
+              <h1>{page === "rules" ? "Quy tắc & Danh mục" : page === "settings" ? "Cài đặt" : isToday ? greeting() : page === "today" ? "Tổng quan ngày" : "Dòng thời gian"}</h1>
+              <p>{page === "rules" || page === "settings" ? "Phân loại hoạt động tự động theo quy tắc của bạn" : fmtLongDate(dateMs)}</p>
             </div>
             <div className="controls">
+              {(page === "today" || page === "timeline") && (
               <div className="daynav">
                 <button aria-label="Ngày trước" onClick={() => setOffset((o) => o - 1)}>‹</button>
                 <button onClick={() => setOffset(0)} disabled={isToday}>Hôm nay</button>
                 <button aria-label="Ngày sau" onClick={() => setOffset((o) => Math.min(0, o + 1))} disabled={isToday}>›</button>
               </div>
+              )}
               {state === "running" ? (
                 <button onClick={() => act("pause")}>Tạm dừng</button>
               ) : (
@@ -118,7 +124,10 @@ export default function App() {
 
           {error && <div className="error">Không đọc được dữ liệu từ agent: {error}</div>}
 
-          {page === "today" ? <Today status={status} day={day} isToday={isToday} /> : <Timeline day={day} />}
+          {page === "today" && <Today status={status} day={day} isToday={isToday} />}
+          {page === "timeline" && <Timeline day={day} onChanged={refreshDay} notify={notify} />}
+          {page === "rules" && <RulesPage onChanged={refreshDay} notify={notify} />}
+          {page === "settings" && <SettingsPage notify={notify} />}
 
           {status && (
             <footer className="foot">
@@ -129,6 +138,7 @@ export default function App() {
           )}
         </div>
       </main>
+      {toast && <div className="toast" role="status" onClick={() => setToast(null)}>{toast}</div>}
     </div>
   );
 }

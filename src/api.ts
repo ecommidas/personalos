@@ -22,6 +22,7 @@ export type Block = {
   title: string;
   url: string | null;
   domain: string | null;
+  ids: string[];
   category_id: string | null;
   category_name: string;
   color: string;
@@ -48,8 +49,75 @@ export type Day = {
   blocks: Block[];
 };
 
+export type Rule = {
+  id: string;
+  name: string;
+  priority: number;
+  field: string;
+  mtype: string;
+  pattern: string;
+  field2: string | null;
+  mtype2: string | null;
+  pattern2: string | null;
+  category_id: string;
+  category_name: string;
+  category_color: string;
+  source: string;
+  enabled: boolean;
+};
+
+export type RuleInput = {
+  id?: string | null;
+  name?: string | null;
+  priority: number;
+  field: string;
+  mtype: string;
+  pattern: string;
+  field2?: string | null;
+  mtype2?: string | null;
+  pattern2?: string | null;
+  category_id: string;
+  enabled?: boolean;
+};
+
+export type Category = { id: string; name: string; color: string; kind: string; sort_order: number; rule_count: number };
+export type CategoryInput = { id?: string | null; name: string; color: string; kind: string; sort_order?: number | null };
+export type TestResult = { matches: number; total_ms: number; samples: { app: string; title: string; url: string | null }[] };
+export type Unclassified = { kind: "domain" | "app"; key: string; app: string; ms: number; count: number; sample_title: string; sample_url: string | null };
+export type Scope = "row" | "url" | "domain" | "app_title" | "app";
+export type Feedback = { ids: string[]; app: string; title: string; url: string | null; category_id: string; scope: Scope; old_category_id: string | null };
+export type Settings = {
+  idle_timeout_secs: number;
+  heartbeat_secs: number;
+  ignore_apps: string[];
+  merge_gap_secs: number;
+  url_mode: string;
+  browser_apps: string[];
+  url_refresh_secs: number;
+};
+
+export const FIELD_LABEL: Record<string, string> = { app: "Ứng dụng", title: "Tiêu đề", domain: "Tên miền", url: "URL" };
+export const TYPE_LABEL: Record<string, string> = { contains: "chứa", equals: "bằng", starts_with: "bắt đầu bằng", regex: "regex" };
+export const KIND_LABEL: Record<string, string> = { valuable: "Có giá trị", neutral: "Trung tính", distracting: "Xao nhãng" };
+
 export const api = {
   status: () => invoke<Status>("get_status"),
   day: (offset: number) => invoke<Day>("get_day", { dayOffset: offset }),
   setTracking: (action: "pause" | "resume" | "stop") => invoke<void>("set_tracking", { action }),
+  rules: () => invoke<Rule[]>("list_rules"),
+  saveRule: (rule: RuleInput) => invoke<string>("save_rule", { rule }),
+  deleteRule: (id: string) => invoke<void>("delete_rule", { id }),
+  setRuleEnabled: (id: string, enabled: boolean) => invoke<void>("set_rule_enabled", { id, enabled }),
+  testRule: (rule: RuleInput, days: number) => invoke<TestResult>("test_rule", { rule, days }),
+  exportRules: () => invoke<string>("export_rules"),
+  importRules: (json: string) => invoke<string>("import_rules", { json }),
+  categories: () => invoke<Category[]>("list_categories"),
+  saveCategory: (category: CategoryInput) => invoke<string>("save_category", { category }),
+  deleteCategory: (id: string, reassignTo: string | null) => invoke<void>("delete_category", { id, reassignTo }),
+  feedback: (feedback: Feedback) => invoke<string>("apply_feedback", { feedback }),
+  unclassified: (days: number) => invoke<Unclassified[]>("get_unclassified", { days }),
+  settings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
 };
+
+export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e));

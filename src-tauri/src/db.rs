@@ -104,6 +104,17 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.execute_batch("PRAGMA user_version = 3;")?;
         tx.commit()?;
     }
+    if version < 4 {
+        // Điều kiện thứ hai (VÀ) cho quy tắc.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE classification_rules ADD COLUMN match_field2 TEXT;
+             ALTER TABLE classification_rules ADD COLUMN match_type2 TEXT;
+             ALTER TABLE classification_rules ADD COLUMN pattern2 TEXT;
+             PRAGMA user_version = 4;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

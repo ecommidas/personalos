@@ -31,6 +31,8 @@ pub struct Block {
     pub title: String,
     pub url: Option<String>,
     pub domain: Option<String>,
+    /// Id các đoạn thô tạo nên dòng này (dùng khi sửa phân loại tay).
+    pub ids: Vec<String>,
     pub category_id: Option<String>,
     pub category_name: String,
     pub color: String,
@@ -56,12 +58,15 @@ pub struct Day {
 }
 
 pub struct Seg {
+    pub id: String,
     pub app: String,
     pub title: String,
     pub url: Option<String>,
     pub start: i64,
     pub end: i64,
     pub cat: Option<String>,
+    /// Nhóm do người dùng chọn tay cho riêng hoạt động này (ưu tiên cao nhất).
+    pub forced: bool,
 }
 
 /// Mốc 00:00 theo giờ máy của ngày (hôm nay + offset) và của ngày kế tiếp.
@@ -81,11 +86,14 @@ fn is_ignored(ignore: &[String], app: &str) -> bool {
     ignore.iter().any(|a| a.eq_ignore_ascii_case(app))
 }
 
-fn load_segments(conn: &Connection, from: i64, to: i64, ignore: &[String], clf: &Classifier) -> Vec<Seg> {
+/// Đọc các đoạn thô trong khoảng thời gian (chưa phân loại), có kèm nhóm chọn tay nếu có.
+pub fn load_raw(conn: &Connection, from: i64, to: i64, ignore: &[String]) -> Vec<Seg> {
     let mut out = Vec::new();
     let Ok(mut stmt) = conn.prepare(
-        "SELECT app_name, window_title, url, start_ms, end_ms FROM activity_logs
-         WHERE end_ms > ?1 AND start_ms < ?2 ORDER BY start_ms ASC",
+        "SELECT l.id, l.app_name, l.window_title, l.url, l.start_ms, l.end_ms, c.category_id
+         FROM activity_logs l
+         LEFT JOIN activity_classifications c ON c.activity_id = l.id AND c.source = 'user'
+         WHERE l.end_ms > ?1 AND l.start_ms < ?2 ORDER BY l.start_ms ASC",
     ) else {
         return out;
     };
@@ -93,14 +101,16 @@ fn load_segments(conn: &Connection, from: i64, to: i64, ignore: &[String], clf: 
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
-            r.get::<_, Option<String>>(2)?,
-            r.get::<_, i64>(3)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?,
             r.get::<_, i64>(4)?,
+            r.get::<_, i64>(5)?,
+            r.get::<_, Option<String>>(6)?,
         ))
     }) else {
         return out;
     };
-    for (app, title, url, s, e) in rows.flatten() {
+    for (id, app, title, url, s, e, forced_cat) in rows.flatten() {
         if is_ignored(ignore, &app) {
             continue;
         }
@@ -108,10 +118,21 @@ fn load_segments(conn: &Connection, from: i64, to: i64, ignore: &[String], clf: 
         if end <= start {
             continue;
         }
-        let cat = clf.classify(&app, &title, url.as_deref());
-        out.push(Seg { app, title, url, start, end, cat });
+        let forced = forced_cat.is_some();
+        out.push(Seg { id, app, title, url, start, end, cat: forced_cat, forced });
     }
     out
+}
+
+/// Đọc và phân loại: nhóm chọn tay > quy tắc.
+pub fn load_segments(conn: &Connection, from: i64, to: i64, ignore: &[String], clf: &Classifier) -> Vec<Seg> {
+    let mut segs = load_raw(conn, from, to, ignore);
+    for s in segs.iter_mut() {
+        if !s.forced {
+            s.cat = clf.classify(&s.app, &s.title, s.url.as_deref());
+        }
+    }
+    segs
 }
 
 pub fn total_ms(conn: &Connection, from: i64, to: i64, ignore: &[String]) -> i64 {
@@ -153,6 +174,7 @@ struct B {
     cat: Option<String>,
     titles: HashMap<String, i64>,
     url: Option<String>,
+    ids: Vec<String>,
 }
 
 /// Mỗi URL là một lần ghi nhận riêng: chỉ nối các đoạn liên tiếp (cách nhau <= merge_gap)
@@ -172,6 +194,7 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Cate
                 p.end = p.end.max(s.end);
                 p.active += dur;
                 *p.titles.entry(s.title.clone()).or_insert(0) += dur;
+                p.ids.push(s.id.clone());
                 merged = true;
             }
         }
@@ -187,6 +210,7 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Cate
                 cat: s.cat.clone(),
                 titles,
                 url: s.url.clone(),
+                ids: vec![s.id.clone()],
             });
         }
     }
@@ -208,6 +232,7 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Cate
                 title,
                 url: b.url,
                 domain,
+                ids: b.ids,
                 category_id: b.cat,
                 category_name: name,
                 color,

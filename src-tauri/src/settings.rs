@@ -52,3 +52,8 @@ pub fn load(config_dir: &Path) -> Settings {
     }
     s
 }
+
+pub fn save(config_dir: &Path, s: &Settings) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    fs::write(config_dir.join("settings.json"), text).map_err(|e| e.to_string())
+}

@@ -1,6 +1,13 @@
-# PersonalOS – M4a (Quy tắc & Danh mục, sửa phân loại, Cài đặt)
+# PersonalOS – M4 (Quy tắc & Danh mục, sửa phân loại, Cài đặt, AI phân loại)
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
+
+## M4b: AI phân loại (tùy chọn, tắt mặc định)
+Luồng hybrid: **quy tắc chạy trước**; chỉ website/ứng dụng chưa khớp quy tắc nào (dùng từ 10 giây trở lên, chưa từng hỏi) mới có thể được hỏi AI, mỗi mục **một lần** rồi lưu cache (`ai_suggestions`). Kết quả chỉ là **gợi ý**: bạn duyệt ở tab "Chưa phân loại" (Nhận / Bỏ / Chấp nhận tất cả), chấp nhận sẽ tạo quy tắc thật (nguồn "ai"), nên lần sau không cần hỏi lại.
+- **Cài đặt → AI phân loại:** bật cho phép gửi dữ liệu; địa chỉ API tương thích OpenAI + tên model + khóa (mẫu nhanh: Google Gemini, Groq, Ollama); giới hạn yêu cầu mỗi ngày (mặc định 20, mỗi yêu cầu tối đa 25 mục); tùy chọn tự hỏi nền mỗi ~30 phút; nút Lưu và kiểm tra kết nối. Phần AI áp dụng ngay, không cần khởi động lại.
+- **Dữ liệu gửi đi tối thiểu:** tên ứng dụng, tên miền, tối đa 3 tiêu đề đã ẩn danh hóa (bỏ URL, email, địa chỉ ví 0x…, mã dài, số dài, số thông báo; cắt 80 ký tự). Không gửi đường dẫn, query hay token. Nút "Xem trước & hỏi AI…" hiện danh sách mục và nguyên văn nội dung gửi đi trước khi bạn bấm Gửi.
+- Lỗi 401/403 (sai khóa), 404 (sai địa chỉ hoặc model), 429 (chạm giới hạn) được báo rõ; mục chưa được trả lời sẽ được hỏi lại lần sau.
+- Khóa API lưu dạng chữ thường trong `config/settings.json` trên máy bạn.
 
 ## M4a.2 (sửa hàng loạt quy tắc có sẵn)
 - Tab Quy tắc: tích chọn nhiều quy tắc (giữ Shift để chọn cả khoảng, hoặc ô chọn tất cả cho các dòng đang hiển thị), lọc theo nhóm bằng ô "Mọi nhóm".
@@ -21,7 +28,6 @@ Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 - Phân loại được tính lúc đọc: đổi quy tắc là toàn bộ lịch sử, biểu đồ và tổng thời gian tự tính lại ngay. Thứ tự ưu tiên: nhóm chọn tay cho từng lần > quy tắc (ưu tiên nhỏ trước) > "Chưa phân loại".
 - `x.com` (cả site) và `x.com/abcxyz` (một trang) có thể có nhóm khác nhau: quy tắc cụ thể (URL, ưu tiên nhỏ) thắng quy tắc tên miền.
 - Trang **Cài đặt**: idle, nối đoạn, chu kỳ đọc URL, cách lưu URL, ứng dụng bỏ qua, trình duyệt đã biết. Áp dụng sau khi thoát và mở lại.
-- Chưa có: AI phân loại (M4b). Luồng hybrid dự kiến: quy tắc trước, chỉ mục chưa khớp mới hỏi AI một lần rồi lưu cache.
 
 ## M3.2 (mỗi URL một lần ghi nhận)
 - Dòng thời gian không còn gộp theo nhóm hay "nhiễu": mỗi URL là một dòng riêng (x.com và x.com/abcxyz là hai dòng). Chỉ nối các đoạn liên tiếp của cùng ứng dụng + cùng URL (cách nhau ≤15s, `merge_gap_secs`), nên đổi tiêu đề trong lúc URL chưa đổi không tạo thêm dòng.
@@ -119,3 +125,10 @@ File: `src-tauri/target/release/personalos.exe`. Copy exe sang thư mục bất 
 6. Chưa phân loại: gán nhóm cho GPMLogin, SnippingTool... và xem danh sách rỗng dần.
 7. Xuất JSON, xóa một quy tắc, nhập lại: quy tắc trở lại, không bị nhân đôi.
 8. Cài đặt: đổi một giá trị, Exit rồi mở lại, giá trị được giữ.
+
+## Kiểm thử thủ công M4b
+1. Cài đặt: chọn mẫu Gemini (hoặc Groq/Ollama), dán khóa, tích cho phép gửi, "Lưu và kiểm tra kết nối": phải báo thành công.
+2. Quy tắc → Chưa phân loại → "Xem trước & hỏi AI…": kiểm tra danh sách mục và nguyên văn nội dung gửi (không có URL đầy đủ, mã ví, email).
+3. Bấm Gửi tới AI: các mục có cột "Gợi ý AI" kèm phần trăm. Nhận một gợi ý: tạo quy tắc mới (tab Quy tắc, nguồn "quy tắc", tên có "(AI)"), Dòng thời gian đổi nhóm ngay.
+4. Bấm lại "Hỏi AI": các mục đã hỏi không bị hỏi lại.
+5. Thử khóa sai: báo lỗi rõ ràng. Đặt giới hạn mỗi ngày = 1 và hỏi hai lần: lần hai báo đạt giới hạn.

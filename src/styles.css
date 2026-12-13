@@ -187,3 +187,16 @@ tr.picked td { background: var(--accent-soft); }
 button.danger-outline { color: var(--danger); border-color: var(--danger); }
 button.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 button:disabled { opacity: .5; cursor: default; }
+
+.sec { margin: 26px 0 6px; font-size: 16px; }
+.check { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; }
+.presets { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 12px; color: var(--ink2); }
+.warn { background: #fff4e0; color: #7a4a00; border-radius: 10px; padding: 8px 12px; margin: 0; }
+.prevtable { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.prevtable table { table-layout: auto; }
+.raw { background: var(--bg); border-radius: 10px; padding: 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 11px; }
+.aibar { background: var(--bg); }
+td.sugg { white-space: nowrap; }
+td.sugg small { color: var(--ink2); margin: 0 4px; }
+code { background: var(--bg); padding: 1px 5px; border-radius: 5px; }
+@media (prefers-color-scheme: dark) { .warn { background: #3a2c10; color: #f0c070; } }

@@ -6,6 +6,7 @@ export type Status = {
   current_app: string | null;
   current_title: string | null;
   current_category: string | null;
+  version: string;
   current_url: string | null;
   url_ok: number;
   url_fail: number;
@@ -83,7 +84,11 @@ export type RuleInput = {
 export type Category = { id: string; name: string; color: string; kind: string; sort_order: number; rule_count: number };
 export type CategoryInput = { id?: string | null; name: string; color: string; kind: string; sort_order?: number | null };
 export type TestResult = { matches: number; total_ms: number; samples: { app: string; title: string; url: string | null }[] };
-export type Unclassified = { kind: "domain" | "app"; key: string; app: string; ms: number; count: number; sample_title: string; sample_url: string | null };
+export type AiSuggestion = { category_id: string; category_name: string; color: string; confidence: number };
+export type AiItem = { key: string; kind: string; app: string; domain: string | null; titles: string[]; ms: number };
+export type AiPreview = { enabled: boolean; configured: boolean; endpoint: string; model: string; items: AiItem[]; requests_needed: number; used_today: number; daily_limit: number; system: string; user: string };
+export type AiRun = { asked: number; suggested: number; unsure: number; requests: number; message: string };
+export type Unclassified = { suggestion: AiSuggestion | null; kind: "domain" | "app"; key: string; app: string; ms: number; count: number; sample_title: string; sample_url: string | null };
 export type Scope = "row" | "url" | "domain" | "app_title" | "app";
 export type Feedback = { ids: string[]; app: string; title: string; url: string | null; category_id: string; scope: Scope; old_category_id: string | null };
 export type FeedbackItem = { ids: string[]; app: string; url: string | null; old_category_id: string | null };
@@ -97,6 +102,12 @@ export type Settings = {
   url_mode: string;
   browser_apps: string[];
   url_refresh_secs: number;
+  ai_enabled: boolean;
+  ai_base_url: string;
+  ai_api_key: string;
+  ai_model: string;
+  ai_daily_limit: number;
+  ai_auto_run: boolean;
 };
 
 export const FIELD_LABEL: Record<string, string> = { app: "Ứng dụng", title: "Tiêu đề", domain: "Tên miền", url: "URL" };
@@ -122,6 +133,11 @@ export const api = {
   feedback: (feedback: Feedback) => invoke<string>("apply_feedback", { feedback }),
   feedbackMulti: (feedback: MultiFeedback) => invoke<string>("apply_feedback_multi", { feedback }),
   unclassified: (days: number) => invoke<Unclassified[]>("get_unclassified", { days }),
+  aiPreview: (days: number) => invoke<AiPreview>("ai_preview", { days }),
+  aiClassify: (days: number) => invoke<AiRun>("ai_classify", { days }),
+  aiTest: () => invoke<string>("ai_test"),
+  aiAccept: (items: { key: string; category_id: string }[]) => invoke<string>("ai_accept", { items }),
+  aiReject: (keys: string[]) => invoke<string>("ai_reject", { keys }),
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
 };

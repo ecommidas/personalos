@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, errText, type Settings } from "./api";
 
+type Tab = "general" | "ai";
 const lines = (s: string) => s.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
 
 export default function SettingsPage({ notify }: { notify: (m: string) => void }) {
   const [s, setS] = useState<Settings | null>(null);
   const [ignore, setIgnore] = useState("");
   const [browsers, setBrowsers] = useState("");
+  const [tab, setTab] = useState<Tab>("general");
 
   useEffect(() => {
     api.settings().then((v) => { setS(v); setIgnore(v.ignore_apps.join("\n")); setBrowsers(v.browser_apps.join("\n")); });
@@ -15,18 +17,38 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
   if (!s) return <section className="panel"><p className="empty">…</p></section>;
   const num = (k: keyof Settings) => (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: Math.max(1, Number(e.target.value) || 1) });
 
-  const save = async () => {
+  const save = async (silent = false) => {
     try {
       await api.saveSettings({ ...s, ignore_apps: lines(ignore), browser_apps: lines(browsers) });
-      notify("Đã lưu cài đặt. Thoát PersonalOS (Exit ở khay) rồi mở lại để áp dụng.");
+      if (!silent) notify("Đã lưu. Phần AI áp dụng ngay; các mục khác cần thoát (Exit ở khay) và mở lại PersonalOS.");
+      return true;
+    } catch (e) {
+      notify(errText(e));
+      return false;
+    }
+  };
+
+  const test = async () => {
+    if (!(await save(true))) return;
+    try {
+      notify(await api.aiTest());
     } catch (e) {
       notify(errText(e));
     }
   };
 
+  const preset = (base: string, model: string, key = s.ai_api_key) => setS({ ...s, ai_base_url: base, ai_model: model, ai_api_key: key });
+
   return (
     <section className="panel">
       <h2>Cài đặt</h2>
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "general"} className={tab === "general" ? "tab on" : "tab"} onClick={() => setTab("general")}>Chung</button>
+        <button role="tab" aria-selected={tab === "ai"} className={tab === "ai" ? "tab on" : "tab"} onClick={() => setTab("ai")}>
+          AI phân loại{s.ai_enabled ? " (đang bật)" : ""}
+        </button>
+      </div>
+      {tab === "general" && (<>
       <p className="hint">Các thay đổi áp dụng sau khi thoát (Exit ở khay hệ thống) và mở lại PersonalOS.</p>
       <div className="grid-form">
         <label>Thời gian không thao tác coi là idle (giây)
@@ -51,7 +73,50 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
           <textarea rows={4} value={browsers} onChange={(e) => setBrowsers(e.target.value)} />
         </label>
       </div>
-      <div className="actions"><button className="primary" onClick={save}>Lưu cài đặt</button></div>
+      <div className="actions"><button className="primary" onClick={() => save()}>Lưu cài đặt</button></div>
+      </>)}
+
+      {tab === "ai" && (<>
+      <h2 className="sec">AI phân loại (tùy chọn)</h2>
+      <p className="hint">
+        Quy tắc luôn chạy trước. Chỉ các website/ứng dụng <b>chưa khớp quy tắc nào</b> mới có thể được hỏi AI, mỗi mục hỏi một lần rồi lưu lại.
+        Kết quả chỉ là <b>gợi ý</b>: bạn duyệt ở tab “Chưa phân loại” rồi mới thành quy tắc. Chỉ gửi tên ứng dụng, tên miền và tối đa 3 tiêu đề đã ẩn danh hóa
+        (bỏ URL, email, địa chỉ ví, mã dài, số dài); không gửi đường dẫn hay query. Có thể xem trước chính xác nội dung trước khi gửi.
+      </p>
+      <label className="check">
+        <input type="checkbox" checked={s.ai_enabled} onChange={(e) => setS({ ...s, ai_enabled: e.target.checked })} />
+        Cho phép gửi dữ liệu tối thiểu nói trên tới nhà cung cấp AI bên dưới
+      </label>
+      <div className="presets">
+        Mẫu nhanh:
+        <button onClick={() => preset("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash-lite")}>Google Gemini</button>
+        <button onClick={() => preset("https://api.groq.com/openai/v1", "llama-3.1-8b-instant")}>Groq</button>
+        <button onClick={() => preset("http://localhost:11434/v1", "qwen2.5:3b", "")}>Ollama (máy bạn)</button>
+      </div>
+      <div className="grid-form">
+        <label>Địa chỉ API (tương thích OpenAI)
+          <input value={s.ai_base_url} placeholder="https://…/v1" onChange={(e) => setS({ ...s, ai_base_url: e.target.value })} />
+        </label>
+        <label>Tên model
+          <input value={s.ai_model} placeholder="ví dụ gemini-2.5-flash-lite" onChange={(e) => setS({ ...s, ai_model: e.target.value })} />
+        </label>
+        <label>Khóa API (để trống với Ollama)
+          <input type="password" autoComplete="off" value={s.ai_api_key} onChange={(e) => setS({ ...s, ai_api_key: e.target.value })} />
+        </label>
+        <label>Số yêu cầu tối đa mỗi ngày (mỗi yêu cầu gồm tối đa 25 mục)
+          <input type="number" min={1} value={s.ai_daily_limit} onChange={num("ai_daily_limit")} />
+        </label>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={s.ai_auto_run} onChange={(e) => setS({ ...s, ai_auto_run: e.target.checked })} />
+        Tự động hỏi AI nền mỗi khoảng 30 phút cho các mục mới (không bật thì chỉ hỏi khi bạn bấm nút)
+      </label>
+      <p className="hint">Khóa API được lưu dạng chữ thường trong <code>config/settings.json</code> trên máy bạn. Tên model đổi theo thời gian: xem tên hiện hành trong trang của nhà cung cấp (ví dụ Google AI Studio).</p>
+      <div className="actions">
+        <button className="primary" onClick={() => save()}>Lưu</button>
+        <button onClick={test}>Lưu và kiểm tra kết nối</button>
+      </div>
+      </>)}
     </section>
   );
 }

@@ -93,7 +93,7 @@ export default function App() {
           <span className={`dot ${state}`} />
           <div>
             <b>{state === "running" ? "Đang chạy nền" : state === "paused" ? "Đã tạm dừng" : "Đã dừng"}</b>
-            <small>{status ? `Từ ${fmtTime(status.started_at_ms)}` : "…"}</small>
+            <small>{status ? `Từ ${fmtTime(status.started_at_ms)} · v${status.version}` : "…"}</small>
           </div>
         </div>
       </aside>

@@ -129,6 +129,32 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 6 {
+        // Kế hoạch (việc cần làm theo ngày) và mục tiêu thời gian theo nhóm.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE tasks (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, title TEXT NOT NULL,
+               category_id TEXT REFERENCES work_categories(id),
+               est_minutes INTEGER NOT NULL DEFAULT 30,
+               planned_date TEXT NOT NULL,                 -- YYYY-MM-DD theo giờ máy
+               done INTEGER NOT NULL DEFAULT 0, done_at INTEGER,
+               sort_order INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_tasks_date ON tasks(planned_date);
+             CREATE TABLE goals (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+               category_id TEXT NOT NULL REFERENCES work_categories(id),
+               period TEXT NOT NULL,                        -- day | week
+               target_minutes INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE UNIQUE INDEX idx_goals_cat_period ON goals(category_id, period) WHERE deleted=0;
+             PRAGMA user_version = 6;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

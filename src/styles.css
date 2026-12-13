@@ -200,3 +200,61 @@ td.sugg { white-space: nowrap; }
 td.sugg small { color: var(--ink2); margin: 0 4px; }
 code { background: var(--bg); padding: 1px 5px; border-radius: 5px; }
 @media (prefers-color-scheme: dark) { .warn { background: #3a2c10; color: #f0c070; } }
+
+/* ---- M5: chỉ số, kế hoạch, mục tiêu, báo cáo ---- */
+.row3 { display: grid; grid-template-columns: 1.2fr 1.2fr 1fr; gap: 14px; }
+@media (max-width: 1200px) { .row3 { grid-template-columns: 1fr; } }
+.progress { display: block; height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+.progress i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.progress i.over { background: var(--danger); }
+.card .link.left { text-align: left; padding: 4px 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+@media (max-width: 1100px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+.tile { background: var(--bg); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.tile b { font-size: 22px; letter-spacing: -.01em; }
+.tile .label { font-size: 12px; }
+
+.pva { display: flex; gap: 14px; align-items: flex-end; height: 170px; padding-top: 6px; }
+.pva-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; height: 100%; }
+.pva-bars { flex: 1; display: flex; gap: 4px; align-items: flex-end; width: 100%; justify-content: center; }
+.pva-bar { width: 42%; max-width: 34px; border-radius: 6px 6px 0 0; position: relative; min-height: 0; }
+.pva-bar.plan { background: color-mix(in srgb, var(--accent) 28%, var(--bg)); }
+.pva-bar span { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--ink2); white-space: nowrap; }
+.pva-name { font-size: 11px; color: var(--ink2); margin-top: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-dot { background: color-mix(in srgb, var(--accent) 28%, var(--bg)) !important; }
+
+.insights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.insights li { display: flex; gap: 8px; align-items: flex-start; }
+.insights li span { flex: none; width: 16px; text-align: center; }
+.insights li.good span { color: var(--accent); }
+.insights li.warn span { color: var(--warn); }
+.suggest { margin-top: 12px; background: var(--accent-soft); border-radius: 10px; padding: 10px 12px; }
+.panel.insight { background: color-mix(in srgb, var(--accent-soft) 45%, var(--panel)); }
+
+.tasklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tasklist li { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.tasklist li:last-child { border-bottom: 0; }
+.tasklist label { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; cursor: pointer; }
+.tasklist .ttl { overflow: hidden; text-overflow: ellipsis; }
+.tasklist li.done .ttl { text-decoration: line-through; color: var(--ink2); }
+.tasklist small { color: var(--ink2); white-space: nowrap; }
+.tasklist.big li { padding: 11px 0; }
+.tasklist .acts { white-space: nowrap; }
+.grow { flex: 1; min-width: 180px; }
+.addtask .presets { margin: 4px 0 0; }
+.inl { display: inline-flex; flex-direction: row !important; align-items: center; gap: 6px !important; }
+.inl input { width: 70px; }
+
+.gbar small { display: block; margin-top: 4px; color: var(--ink2); }
+.gbar small.down { color: var(--danger); }
+table.goals input { width: 90px; }
+table.goals td { vertical-align: top; padding-top: 12px; }
+table.goals td.act { width: 80px; }
+
+.seg-btns { display: flex; gap: 6px; }
+.rchart { display: flex; gap: 6px; align-items: flex-end; height: 190px; padding: 6px 4px 0; }
+.rcol { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.rstack { width: 100%; max-width: 46px; display: flex; flex-direction: column-reverse; border-radius: 6px 6px 0 0; overflow: hidden; min-height: 0; }
+.rlabel { font-size: 10px; color: var(--ink2); margin-top: 6px; white-space: nowrap; }
+table.report th.n, table.report td.n { width: auto; text-align: right; font-variant-numeric: tabular-nums; }
+table.report tr.avg td { border-top: 2px solid var(--line); background: var(--bg); }

@@ -4,6 +4,8 @@ mod browser;
 mod classifier;
 mod db;
 mod logger;
+mod metrics;
+mod planner;
 mod paths;
 mod platform;
 mod report;
@@ -156,6 +158,30 @@ fn ai_reject(sh: State<'_, Arc<Shared>>, keys: Vec<String>) -> Result<String, St
     ai::reject(&sh, keys)
 }
 #[tauri::command]
+fn get_report(sh: State<'_, Arc<Shared>>, days: i32) -> Vec<report::ReportDay> {
+    report::build_report(&sh, days)
+}
+#[tauri::command]
+fn save_task(sh: State<'_, Arc<Shared>>, task: planner::TaskInput) -> Result<String, String> {
+    planner::save_task(&sh, task)
+}
+#[tauri::command]
+fn set_task_done(sh: State<'_, Arc<Shared>>, id: String, done: bool) -> Result<(), String> {
+    planner::set_task_done(&sh, &id, done)
+}
+#[tauri::command]
+fn delete_task(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    planner::delete_task(&sh, &id)
+}
+#[tauri::command]
+fn carry_over_tasks(sh: State<'_, Arc<Shared>>, to_offset: i32) -> Result<String, String> {
+    planner::carry_over(&sh, to_offset)
+}
+#[tauri::command]
+fn set_goal(sh: State<'_, Arc<Shared>>, goal: planner::GoalInput) -> Result<String, String> {
+    planner::set_goal(&sh, goal)
+}
+#[tauri::command]
 fn get_settings(sh: State<'_, Arc<Shared>>) -> settings::Settings {
     settings::load(std::path::Path::new(&sh.config_dir))
 }
@@ -246,7 +272,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
-            get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject
+            get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject,
+            get_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

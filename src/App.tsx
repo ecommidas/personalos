@@ -5,18 +5,35 @@ import Today from "./Today";
 import Timeline from "./Timeline";
 import RulesPage from "./RulesPage";
 import SettingsPage from "./SettingsPage";
+import PlannerPage from "./PlannerPage";
+import GoalsPage from "./GoalsPage";
+import ReportsPage from "./ReportsPage";
 
-type Page = "today" | "timeline" | "rules" | "settings";
+type Page = "today" | "timeline" | "planner" | "goals" | "reports" | "rules" | "settings";
 
 const NAV: { id: Page | null; label: string }[] = [
   { id: "today", label: "Hôm nay" },
   { id: "timeline", label: "Dòng thời gian" },
-  { id: null, label: "Kế hoạch" },
-  { id: null, label: "Mục tiêu" },
-  { id: null, label: "Báo cáo" },
+  { id: "planner", label: "Kế hoạch" },
+  { id: "goals", label: "Mục tiêu" },
+  { id: "reports", label: "Báo cáo" },
   { id: "rules", label: "Quy tắc & Danh mục" },
   { id: "settings", label: "Cài đặt" },
 ];
+
+const TITLES: Partial<Record<Page, string>> = {
+  rules: "Quy tắc & Danh mục",
+  settings: "Cài đặt",
+  timeline: "Dòng thời gian",
+  planner: "Kế hoạch",
+  goals: "Mục tiêu",
+  reports: "Báo cáo",
+};
+const SUBTITLES: Partial<Record<Page, string>> = {
+  rules: "Phân loại hoạt động tự động theo quy tắc của bạn",
+  settings: "Cấu hình theo dõi, URL và AI",
+  reports: "So sánh hiệu quả làm việc giữa các ngày",
+};
 
 export default function App() {
   const [page, setPage] = useState<Page>("today");
@@ -102,11 +119,11 @@ export default function App() {
         <div className="content">
           <header className="top">
             <div>
-              <h1>{page === "rules" ? "Quy tắc & Danh mục" : page === "settings" ? "Cài đặt" : isToday ? greeting() : page === "today" ? "Tổng quan ngày" : "Dòng thời gian"}</h1>
-              <p>{page === "rules" || page === "settings" ? "Phân loại hoạt động tự động theo quy tắc của bạn" : fmtLongDate(dateMs)}</p>
+              <h1>{TITLES[page] ?? (isToday ? greeting() : "Tổng quan ngày")}</h1>
+              <p>{page === "rules" || page === "settings" || page === "reports" ? SUBTITLES[page] : fmtLongDate(dateMs)}</p>
             </div>
             <div className="controls">
-              {(page === "today" || page === "timeline") && (
+              {(page === "today" || page === "timeline" || page === "planner" || page === "goals") && (
               <div className="daynav">
                 <button aria-label="Ngày trước" onClick={() => setOffset((o) => o - 1)}>‹</button>
                 <button onClick={() => setOffset(0)} disabled={isToday}>Hôm nay</button>
@@ -124,7 +141,10 @@ export default function App() {
 
           {error && <div className="error">Không đọc được dữ liệu từ agent: {error}</div>}
 
-          {page === "today" && <Today status={status} day={day} isToday={isToday} />}
+          {page === "today" && <Today status={status} day={day} isToday={isToday} onChanged={refreshDay} goto={setPage} notify={notify} />}
+          {page === "planner" && <PlannerPage day={day} offset={offset} onChanged={refreshDay} notify={notify} />}
+          {page === "goals" && <GoalsPage day={day} onChanged={refreshDay} notify={notify} />}
+          {page === "reports" && <ReportsPage notify={notify} />}
           {page === "timeline" && <Timeline day={day} onChanged={refreshDay} notify={notify} />}
           {page === "rules" && <RulesPage onChanged={refreshDay} notify={notify} />}
           {page === "settings" && <SettingsPage notify={notify} />}

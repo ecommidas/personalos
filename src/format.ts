@@ -20,3 +20,11 @@ export function greeting() {
   if (h < 18) return "Chào buổi chiều!";
   return "Chào buổi tối!";
 }
+
+export const fmtHours = (ms: number) => `${(ms / 3600000).toFixed(1)}h`;
+
+/** "2026-12-12" -> "T7 12/12" (thứ + ngày/tháng). */
+export function fmtShortDay(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("vi-VN", { weekday: "short", day: "2-digit", month: "2-digit" });
+}

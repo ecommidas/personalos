@@ -1,6 +1,19 @@
-# PersonalOS – M4 (Quy tắc & Danh mục, sửa phân loại, Cài đặt, AI phân loại)
+# PersonalOS – M5 (Kế hoạch, Mục tiêu, chỉ số hiệu quả, Báo cáo)
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
+
+## M5: Kế hoạch, Mục tiêu, chỉ số hiệu quả, Báo cáo
+- **Kế hoạch:** danh sách việc cần làm theo ngày (tên, nhóm, thời gian ước lượng), tích hoàn thành, sửa/xóa, "Chuyển việc chưa xong từ ngày trước". Dùng nút ‹ › để chọn ngày.
+- **Mục tiêu:** số giờ mong muốn cho từng nhóm mỗi ngày hoặc mỗi tuần (thứ Hai–Chủ nhật), kèm thanh tiến độ. Nhóm loại "Xao nhãng" là giới hạn tối đa (đỏ khi vượt), các nhóm khác là mức tối thiểu.
+- **Trang Hôm nay:** thẻ Thời gian tập trung, Kế hoạch (x/y việc xong), Tiến độ mục tiêu; panel Chỉ số hiệu quả; biểu đồ Kế hoạch so với thực tế theo nhóm; Nhận xét trong ngày (tính bằng quy tắc, không dùng AI); Ưu tiên trong ngày (tích hoàn thành ngay tại đây).
+- **Báo cáo:** 7/14/30 ngày gần nhất: biểu đồ cột chồng theo nhóm, bảng chỉ số từng ngày và trung bình.
+- **Định nghĩa chỉ số** (đổi được trong `config/settings.json`):
+  - *Thời gian tập trung (Focus Time)* = tổng thời gian ở các nhóm loại "Có giá trị".
+  - *Deep Work* = phần Focus Time nằm trong các phiên liên tục từ `deep_work_min_minutes` (25) phút trở lên; chen ngang không có giá trị ngắn hơn `deep_work_tolerance_secs` (60s) được bỏ qua; khoảng trống dài hơn `deep_work_gap_secs` (120s) kết thúc phiên.
+  - *Xao nhãng* = tổng thời gian ở các nhóm loại "Xao nhãng".
+  - *Đổi nhóm việc* = số lần chuyển sang nhóm khác giữa hai lần ghi nhận liên tiếp; bỏ qua đoạn dưới `switch_noise_secs` (5s), mục chưa phân loại, và khoảng trống dài hơn `switch_gap_secs` (600s). Lần/giờ = số lần ÷ số giờ hoạt động (cần ít nhất 10 phút dữ liệu).
+  - *Tiến độ mục tiêu ngày* = tổng min(thực tế, mục tiêu) ÷ tổng mục tiêu của các nhóm có mục tiêu tối thiểu theo ngày.
+- Phụ thuộc vào việc phân loại: nhóm chưa đặt loại ("Có giá trị"/"Xao nhãng") thì mặc định là Trung tính. Kiểm tra loại của từng nhóm ở Quy tắc & Danh mục → Danh mục.
 
 ## M4b: AI phân loại (tùy chọn, tắt mặc định)
 Luồng hybrid: **quy tắc chạy trước**; chỉ website/ứng dụng chưa khớp quy tắc nào (dùng từ 10 giây trở lên, chưa từng hỏi) mới có thể được hỏi AI, mỗi mục **một lần** rồi lưu cache (`ai_suggestions`). Kết quả chỉ là **gợi ý**: bạn duyệt ở tab "Chưa phân loại" (Nhận / Bỏ / Chấp nhận tất cả), chấp nhận sẽ tạo quy tắc thật (nguồn "ai"), nên lần sau không cần hỏi lại.
@@ -132,3 +145,10 @@ File: `src-tauri/target/release/personalos.exe`. Copy exe sang thư mục bất 
 3. Bấm Gửi tới AI: các mục có cột "Gợi ý AI" kèm phần trăm. Nhận một gợi ý: tạo quy tắc mới (tab Quy tắc, nguồn "quy tắc", tên có "(AI)"), Dòng thời gian đổi nhóm ngay.
 4. Bấm lại "Hỏi AI": các mục đã hỏi không bị hỏi lại.
 5. Thử khóa sai: báo lỗi rõ ràng. Đặt giới hạn mỗi ngày = 1 và hỏi hai lần: lần hai báo đạt giới hạn.
+
+## Kiểm thử thủ công M5
+1. Danh mục: đặt loại cho từng nhóm (ví dụ Công việc, Học tập = Có giá trị; Giải trí = Xao nhãng).
+2. Mục tiêu: đặt Công việc 3 giờ/ngày, Giải trí tối đa 0,5 giờ/ngày; Lưu. Dùng máy một lúc: thanh tiến độ tăng dần.
+3. Kế hoạch: thêm 3 việc có nhóm và thời gian ước lượng; tích xong một việc; trang Hôm nay hiện "1/3 việc đã xong" và tổng Kế hoạch đúng.
+4. Hôm nay: Thời gian tập trung ≈ tổng thời gian ở các nhóm có giá trị; làm liên tục 25+ phút trong nhóm có giá trị thì Deep Work tăng; mở YouTube thì Xao nhãng tăng và Nhận xét hiện cảnh báo nếu vượt giới hạn.
+5. Báo cáo: chọn 7 ngày; hôm nay khớp với trang Hôm nay.

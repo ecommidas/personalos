@@ -40,6 +40,36 @@ export type CatTotal = {
 
 export type SiteTotal = { domain: string; ms: number; color: string };
 
+export type Win = { start_ms: number; end_ms: number; ms: number };
+export type Metrics = {
+  total_ms: number;
+  focus_ms: number;
+  deep_ms: number;
+  distraction_ms: number;
+  switches: number;
+  switches_per_hour: number | null;
+  deep_sessions: Win[];
+  best_window: Win | null;
+};
+export type Task = { id: string; title: string; category_id: string | null; category_name: string | null; color: string | null; est_minutes: number; planned_date: string; done: boolean };
+export type PlanRow = { category_id: string | null; name: string; color: string; planned_ms: number; actual_ms: number };
+export type GoalRow = { id: string; category_id: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
+export type ReportDay = {
+  date: string;
+  day_start_ms: number;
+  total_ms: number;
+  focus_ms: number;
+  deep_ms: number;
+  distraction_ms: number;
+  switches: number;
+  switches_per_hour: number | null;
+  goal_percent: number | null;
+  planned_ms: number;
+  tasks_done: number;
+  tasks_total: number;
+  by_category: CatTotal[];
+};
+
 export type Day = {
   day_start_ms: number;
   day_end_ms: number;
@@ -48,6 +78,14 @@ export type Day = {
   by_category: CatTotal[];
   top_sites: SiteTotal[];
   blocks: Block[];
+  date: string;
+  metrics: Metrics;
+  prev_metrics: Metrics;
+  tasks: Task[];
+  planned_ms: number;
+  plan_vs_actual: PlanRow[];
+  goals: GoalRow[];
+  goal_percent: number | null;
 };
 
 export type Rule = {
@@ -108,6 +146,11 @@ export type Settings = {
   ai_model: string;
   ai_daily_limit: number;
   ai_auto_run: boolean;
+  deep_work_min_minutes: number;
+  deep_work_tolerance_secs: number;
+  deep_work_gap_secs: number;
+  switch_gap_secs: number;
+  switch_noise_secs: number;
 };
 
 export const FIELD_LABEL: Record<string, string> = { app: "Ứng dụng", title: "Tiêu đề", domain: "Tên miền", url: "URL" };
@@ -133,6 +176,12 @@ export const api = {
   feedback: (feedback: Feedback) => invoke<string>("apply_feedback", { feedback }),
   feedbackMulti: (feedback: MultiFeedback) => invoke<string>("apply_feedback_multi", { feedback }),
   unclassified: (days: number) => invoke<Unclassified[]>("get_unclassified", { days }),
+  report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
+  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string }) => invoke<string>("save_task", { task }),
+  setTaskDone: (id: string, done: boolean) => invoke<void>("set_task_done", { id, done }),
+  deleteTask: (id: string) => invoke<void>("delete_task", { id }),
+  carryOver: (toOffset: number) => invoke<string>("carry_over_tasks", { toOffset }),
+  setGoal: (goal: { category_id: string; period: "day" | "week"; target_minutes: number }) => invoke<string>("set_goal", { goal }),
   aiPreview: (days: number) => invoke<AiPreview>("ai_preview", { days }),
   aiClassify: (days: number) => invoke<AiRun>("ai_classify", { days }),
   aiTest: () => invoke<string>("ai_test"),

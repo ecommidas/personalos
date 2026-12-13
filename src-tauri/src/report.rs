@@ -3,9 +3,9 @@
 use crate::{
     agent::{lock_db, Shared},
     classifier::{load_categories, Category, Classifier},
-    db, urlutil,
+    db, metrics, planner, settings::Settings, urlutil,
 };
-use chrono::{Duration, Local, NaiveTime};
+use chrono::{Datelike, Duration, Local, NaiveTime};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -55,6 +55,106 @@ pub struct Day {
     pub by_category: Vec<CatTotal>,
     pub top_sites: Vec<SiteTotal>,
     pub blocks: Vec<Block>,
+    /// Ngày đang xem, YYYY-MM-DD theo giờ máy.
+    pub date: String,
+    pub metrics: metrics::Metrics,
+    pub prev_metrics: metrics::Metrics,
+    pub tasks: Vec<planner::TaskDto>,
+    pub planned_ms: i64,
+    pub plan_vs_actual: Vec<PlanRow>,
+    pub goals: Vec<planner::GoalRow>,
+    pub goal_percent: Option<f64>,
+}
+
+#[derive(Serialize)]
+pub struct PlanRow {
+    pub category_id: Option<String>,
+    pub name: String,
+    pub color: String,
+    pub planned_ms: i64,
+    pub actual_ms: i64,
+}
+
+#[derive(Serialize)]
+pub struct ReportDay {
+    pub date: String,
+    pub day_start_ms: i64,
+    pub total_ms: i64,
+    pub focus_ms: i64,
+    pub deep_ms: i64,
+    pub distraction_ms: i64,
+    pub switches: i64,
+    pub switches_per_hour: Option<f64>,
+    pub goal_percent: Option<f64>,
+    pub planned_ms: i64,
+    pub tasks_done: i64,
+    pub tasks_total: i64,
+    pub by_category: Vec<CatTotal>,
+}
+
+pub fn metric_params(s: &Settings) -> metrics::Params {
+    metrics::Params {
+        deep_min_ms: (s.deep_work_min_minutes * 60_000) as i64,
+        tolerance_ms: (s.deep_work_tolerance_secs * 1000) as i64,
+        gap_ms: (s.deep_work_gap_secs * 1000) as i64,
+        switch_gap_ms: (s.switch_gap_secs * 1000) as i64,
+        noise_ms: (s.switch_noise_secs * 1000) as i64,
+    }
+}
+
+fn totals_map(segs: &[Seg]) -> HashMap<Option<String>, i64> {
+    let mut m = HashMap::new();
+    for s in segs {
+        *m.entry(s.cat.clone()).or_insert(0) += s.end - s.start;
+    }
+    m
+}
+
+fn cat_totals(map: &HashMap<Option<String>, i64>, cats: &HashMap<String, Category>) -> Vec<CatTotal> {
+    let mut v: Vec<CatTotal> = map
+        .iter()
+        .filter(|(_, ms)| **ms > 0)
+        .map(|(cid, ms)| {
+            let (name, color, kind) = cat_info(cid, cats);
+            CatTotal { category_id: cid.clone(), name, color, kind, ms: *ms }
+        })
+        .collect();
+    v.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.name.cmp(&b.name)));
+    v
+}
+
+/// "Kế hoạch so với thực tế": thời gian ước lượng của các việc đã lên kế hoạch và thời gian thực tế, theo nhóm.
+fn plan_rows(tasks: &[planner::TaskDto], actual: &HashMap<Option<String>, i64>, cats: &HashMap<String, Category>) -> Vec<PlanRow> {
+    let mut planned: HashMap<Option<String>, i64> = HashMap::new();
+    for t in tasks {
+        *planned.entry(t.category_id.clone()).or_insert(0) += t.est_minutes * 60_000;
+    }
+    let mut keys: Vec<Option<String>> = planned.keys().cloned().collect();
+    for k in actual.keys() {
+        if !keys.contains(k) {
+            keys.push(k.clone());
+        }
+    }
+    let mut rows: Vec<PlanRow> = keys
+        .into_iter()
+        .map(|k| {
+            let (name, color, _) = cat_info(&k, cats);
+            PlanRow { planned_ms: planned.get(&k).copied().unwrap_or(0), actual_ms: actual.get(&k).copied().unwrap_or(0), category_id: k, name, color }
+        })
+        .filter(|r| r.planned_ms > 0 || r.actual_ms > 0)
+        .collect();
+    rows.sort_by(|a, b| b.planned_ms.max(b.actual_ms).cmp(&a.planned_ms.max(a.actual_ms)).then_with(|| a.name.cmp(&b.name)));
+    rows.truncate(6);
+    rows
+}
+
+/// Tổng thời gian theo nhóm trong tuần (thứ Hai đến Chủ nhật) chứa ngày (hôm nay + offset).
+fn week_totals(conn: &Connection, clf: &Classifier, ignore: &[String], offset: i32) -> HashMap<Option<String>, i64> {
+    let date = Local::now().date_naive() + Duration::days(offset as i64);
+    let monday = offset - date.weekday().num_days_from_monday() as i32;
+    let (from, _) = day_bounds(monday);
+    let (to, _) = day_bounds(monday + 7);
+    totals_map(&load_segments(conn, from, to, ignore, clf))
 }
 
 pub struct Seg {
@@ -305,9 +405,77 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
     };
     let prev_total_ms = total_ms(&conn, prev_from, prev_to, ignore);
 
-    let blocks = build_blocks(&segs, (sh.settings.merge_gap_secs * 1000) as i64, &cats);
+    let gap = (sh.settings.merge_gap_secs * 1000) as i64;
+    let blocks = build_blocks(&segs, gap, &cats);
+    let params = metric_params(&sh.settings);
+    let metrics = metrics::compute(&blocks, from, &params);
+    let prev_blocks = build_blocks(&load_segments(&conn, prev_from, prev_to, ignore, &clf), gap, &cats);
+    let prev_metrics = metrics::compute(&prev_blocks, prev_from, &params);
 
-    Day { day_start_ms: from, day_end_ms: to, total_ms: total, prev_total_ms, by_category, top_sites, blocks }
+    let date = planner::date_string(offset);
+    let tasks = planner::list_tasks(&conn, &date);
+    let planned_ms = tasks.iter().map(|t| t.est_minutes * 60_000).sum();
+    let day_actual: HashMap<Option<String>, i64> = by_category.iter().map(|c| (c.category_id.clone(), c.ms)).collect();
+    let week_actual = if planner::has_weekly(&conn) { week_totals(&conn, &clf, ignore, offset) } else { HashMap::new() };
+    let plan_vs_actual = plan_rows(&tasks, &day_actual, &cats);
+    let goals = planner::goal_rows(&conn, &day_actual, &week_actual);
+    let goal_percent = planner::goal_percent(&goals);
+
+    Day {
+        day_start_ms: from,
+        day_end_ms: to,
+        total_ms: total,
+        prev_total_ms,
+        by_category,
+        top_sites,
+        blocks,
+        date,
+        metrics,
+        prev_metrics,
+        tasks,
+        planned_ms,
+        plan_vs_actual,
+        goals,
+        goal_percent,
+    }
+}
+
+/// Báo cáo nhiều ngày liên tiếp (kết thúc ở hôm nay), dùng cho trang Báo cáo.
+pub fn build_report(sh: &Shared, days: i32) -> Vec<ReportDay> {
+    let days = days.clamp(1, 90);
+    let conn = lock_db(sh);
+    let clf = Classifier::load(&conn);
+    let cats: HashMap<String, Category> = load_categories(&conn).into_iter().map(|c| (c.id.clone(), c)).collect();
+    let ignore = &sh.settings.ignore_apps;
+    let params = metric_params(&sh.settings);
+    let gap = (sh.settings.merge_gap_secs * 1000) as i64;
+    let mut out = Vec::new();
+    for offset in (-(days - 1)..=0) {
+        let (from, to) = day_bounds(offset);
+        let segs = load_segments(&conn, from, to, ignore, &clf);
+        let actual = totals_map(&segs);
+        let blocks = build_blocks(&segs, gap, &cats);
+        let m = metrics::compute(&blocks, from, &params);
+        let date = planner::date_string(offset);
+        let tasks = planner::list_tasks(&conn, &date);
+        let rows = planner::goal_rows(&conn, &actual, &HashMap::new());
+        out.push(ReportDay {
+            date,
+            day_start_ms: from,
+            total_ms: m.total_ms,
+            focus_ms: m.focus_ms,
+            deep_ms: m.deep_ms,
+            distraction_ms: m.distraction_ms,
+            switches: m.switches,
+            switches_per_hour: m.switches_per_hour,
+            goal_percent: planner::goal_percent(&rows),
+            planned_ms: tasks.iter().map(|t| t.est_minutes * 60_000).sum(),
+            tasks_done: tasks.iter().filter(|t| t.done).count() as i64,
+            tasks_total: tasks.len() as i64,
+            by_category: cat_totals(&actual, &cats),
+        });
+    }
+    out
 }
 
 /// Nhóm hiện tại của cửa sổ đang mở (cho thẻ "Đang làm").

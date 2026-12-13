@@ -3,7 +3,7 @@ name: Build portable exe
 on:
   workflow_dispatch: {}
   push:
-    branches: [main, master]
+    branches: [main]
 
 jobs:
   build:

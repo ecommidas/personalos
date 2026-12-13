@@ -29,6 +29,16 @@ pub struct Settings {
     pub ai_daily_limit: u64,
     /// Tự động hỏi AI nền mỗi ~30 phút cho các mục mới chưa khớp quy tắc.
     pub ai_auto_run: bool,
+    /// Deep Work: một phiên liên tục có giá trị từ ngần này phút trở lên.
+    pub deep_work_min_minutes: u64,
+    /// Chen ngang không có giá trị ngắn hơn ngần này giây không làm đứt phiên Deep Work.
+    pub deep_work_tolerance_secs: u64,
+    /// Khoảng trống (idle, rời máy) dài hơn ngần này giây thì phiên Deep Work kết thúc.
+    pub deep_work_gap_secs: u64,
+    /// Đổi nhóm việc: khoảng trống dài hơn ngần này giây không tính là một lần đổi.
+    pub switch_gap_secs: u64,
+    /// Đổi nhóm việc: đoạn ngắn hơn ngần này giây (bấm nhầm khi chuyển cửa sổ) bị bỏ qua.
+    pub switch_noise_secs: u64,
 }
 
 impl Default for Settings {
@@ -50,6 +60,11 @@ impl Default for Settings {
             ai_model: String::new(),
             ai_daily_limit: 20,
             ai_auto_run: false,
+            deep_work_min_minutes: 25,
+            deep_work_tolerance_secs: 60,
+            deep_work_gap_secs: 120,
+            switch_gap_secs: 600,
+            switch_noise_secs: 5,
         }
     }
 }

@@ -1,6 +1,8 @@
 import type { Day, Status } from "./api";
 import { fmtDuration, fmtTime } from "./format";
-import { ActivityBar, CatChip, Donut, TopSites } from "./widgets";
+import { api, errText } from "./api";
+import { dailyInsights } from "./insights";
+import { ActivityBar, CatChip, Donut, PlanVsActual, TopSites } from "./widgets";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
 
@@ -15,9 +17,31 @@ function Delta({ cur, prev, label }: { cur: number; prev: number; label: string 
   );
 }
 
-export default function Today({ status, day, isToday }: { status: Status | null; day: Day | null; isToday: boolean }) {
+export default function Today({
+  status,
+  day,
+  isToday,
+  onChanged,
+  goto,
+  notify,
+}: {
+  status: Status | null;
+  day: Day | null;
+  isToday: boolean;
+  onChanged: () => void;
+  goto: (p: "planner" | "goals") => void;
+  notify: (m: string) => void;
+}) {
   const state = status?.state ?? "running";
   const recent = day ? [...day.blocks].reverse().slice(0, 8) : [];
+  const m = day?.metrics;
+  const ins = day ? dailyInsights(day, isToday) : null;
+  const done = day ? day.tasks.filter((t) => t.done).length : 0;
+  const cmp = isToday ? "so với hôm qua (cùng giờ)" : "so với ngày trước";
+
+  const toggle = async (id: string, v: boolean) => {
+    try { await api.setTaskDone(id, v); onChanged(); } catch (e) { notify(errText(e)); }
+  };
 
   return (
     <>
@@ -25,22 +49,52 @@ export default function Today({ status, day, isToday }: { status: Status | null;
         <div className="card">
           <span className="label">Thời gian hoạt động</span>
           <span className="big">{day ? fmtDuration(day.total_ms) : "…"}</span>
-          {day && <Delta cur={day.total_ms} prev={day.prev_total_ms} label={isToday ? "so với hôm qua (cùng giờ)" : "so với ngày trước"} />}
+          {day && <Delta cur={day.total_ms} prev={day.prev_total_ms} label={cmp} />}
         </div>
-        <div className="card muted">
+        <div className="card" title="Tổng thời gian ở các nhóm loại “Có giá trị”">
           <span className="label">Thời gian tập trung</span>
-          <span className="big">—</span>
-          <span className="sub">Có ở bước chỉ số hiệu quả (M5)</span>
+          <span className="big">{m ? fmtDuration(m.focus_ms) : "…"}</span>
+          {day && m && <Delta cur={m.focus_ms} prev={day.prev_metrics.focus_ms} label={cmp} />}
         </div>
-        <div className="card muted">
+        <div className="card">
           <span className="label">Kế hoạch</span>
-          <span className="big">—</span>
-          <span className="sub">Có ở bước Kế hoạch (M5)</span>
+          <span className="big">{day ? fmtDuration(day.planned_ms) : "…"}</span>
+          <span className="sub">{day && day.tasks.length > 0 ? `${done}/${day.tasks.length} việc đã xong` : "Chưa có việc nào"}</span>
         </div>
-        <div className="card muted">
+        <div className="card">
           <span className="label">Tiến độ mục tiêu</span>
-          <span className="big">—</span>
-          <span className="sub">Có ở bước Mục tiêu (M5)</span>
+          <span className="big">{day?.goal_percent != null ? `${Math.round(day.goal_percent)}%` : "—"}</span>
+          {day?.goal_percent != null ? (
+            <span className="progress" aria-hidden><i style={{ width: `${Math.min(100, day.goal_percent)}%` }} /></span>
+          ) : (
+            <button className="link left" onClick={() => goto("goals")}>Đặt mục tiêu giờ cho từng nhóm</button>
+          )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>Chỉ số hiệu quả</h2>
+        <div className="tiles">
+          <div className="tile" title="Phần thời gian tập trung nằm trong các phiên liên tục từ 25 phút trở lên (chen ngang dưới 1 phút được bỏ qua)">
+            <span className="label">Deep Work</span>
+            <b>{m ? fmtDuration(m.deep_ms) : "…"}</b>
+            <span className="sub">{m ? `${m.deep_sessions.length} phiên` : ""}</span>
+          </div>
+          <div className="tile" title="Tổng thời gian ở các nhóm loại “Xao nhãng”">
+            <span className="label">Xao nhãng</span>
+            <b>{m ? fmtDuration(m.distraction_ms) : "…"}</b>
+            <span className="sub">{m && m.total_ms > 0 ? `${Math.round((m.distraction_ms / m.total_ms) * 100)}% thời gian hoạt động` : ""}</span>
+          </div>
+          <div className="tile" title="Số lần chuyển sang nhóm việc khác giữa hai lần ghi nhận liên tiếp">
+            <span className="label">Đổi nhóm việc</span>
+            <b>{m ? `${m.switches} lần` : "…"}</b>
+            <span className="sub">{m?.switches_per_hour != null ? `${m.switches_per_hour.toFixed(1)} lần/giờ` : "Chưa đủ dữ liệu"}</span>
+          </div>
+          <div className="tile">
+            <span className="label">Khung giờ tập trung nhất</span>
+            <b>{m?.best_window ? `${fmtTime(m.best_window.start_ms)} – ${fmtTime(m.best_window.end_ms)}` : "—"}</b>
+            <span className="sub">{m?.best_window ? `${fmtDuration(m.best_window.ms)} có giá trị` : "Chưa đủ dữ liệu"}</span>
+          </div>
         </div>
       </section>
 
@@ -52,6 +106,44 @@ export default function Today({ status, day, isToday }: { status: Status | null;
         <div className="panel">
           <h2>Phân bổ thời gian</h2>
           {day && day.total_ms > 0 ? <Donut items={day.by_category} total={day.total_ms} /> : <p className="empty">Chưa có dữ liệu.</p>}
+        </div>
+      </section>
+
+      <section className="row3">
+        <div className="panel">
+          <h2>Kế hoạch so với thực tế</h2>
+          {day ? <PlanVsActual rows={day.plan_vs_actual} /> : <p className="empty">…</p>}
+        </div>
+        <div className="panel insight">
+          <h2>Nhận xét trong ngày</h2>
+          {ins && (
+            <>
+              <ul className="insights">
+                {ins.items.map((i, k) => (
+                  <li key={k} className={i.tone}><span aria-hidden>{i.tone === "warn" ? "⚠" : i.tone === "good" ? "✓" : "•"}</span>{i.text}</li>
+                ))}
+              </ul>
+              {ins.suggestion && <div className="suggest"><b>Gợi ý</b><br />{ins.suggestion}</div>}
+            </>
+          )}
+        </div>
+        <div className="panel">
+          <div className="panel-head">
+            <h2>Ưu tiên trong ngày</h2>
+            <button className="link" onClick={() => goto("planner")}>Xem tất cả →</button>
+          </div>
+          {day && day.tasks.length === 0 && <p className="empty">Chưa có việc nào. Thêm ở mục Kế hoạch.</p>}
+          <ul className="tasklist">
+            {day?.tasks.slice(0, 5).map((t) => (
+              <li key={t.id} className={t.done ? "done" : ""}>
+                <label>
+                  <input type="checkbox" checked={t.done} onChange={(e) => toggle(t.id, e.target.checked)} />
+                  <span className="ttl">{t.title}</span>
+                </label>
+                <small>≈ {fmtDuration(t.est_minutes * 60000)}</small>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 

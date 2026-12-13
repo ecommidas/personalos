@@ -1,4 +1,5 @@
 mod agent;
+mod ai;
 mod browser;
 mod classifier;
 mod db;
@@ -26,6 +27,7 @@ struct StatusDto {
     current_app: Option<String>,
     current_title: Option<String>,
     current_category: Option<String>,
+    version: &'static str,
     current_url: Option<String>,
     url_ok: u64,
     url_fail: u64,
@@ -52,6 +54,7 @@ fn get_status(sh: State<'_, Arc<Shared>>) -> StatusDto {
         current_app: live.current_app,
         current_title: live.current_title,
         current_category,
+        version: env!("CARGO_PKG_VERSION"),
         current_url: live.current_url,
         url_ok: sh.url_ok.load(Ordering::Relaxed),
         url_fail: sh.url_fail.load(Ordering::Relaxed),
@@ -127,8 +130,34 @@ fn get_unclassified(sh: State<'_, Arc<Shared>>, days: i64) -> Vec<rules::Unclass
     rules::get_unclassified(&sh, days)
 }
 #[tauri::command]
+fn ai_preview(sh: State<'_, Arc<Shared>>, days: i64) -> ai::Preview {
+    ai::preview(&sh, days)
+}
+#[tauri::command]
+async fn ai_classify(sh: State<'_, Arc<Shared>>, days: i64) -> Result<ai::AiRun, String> {
+    let sh = sh.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ai::run(&sh, days))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn ai_test(sh: State<'_, Arc<Shared>>) -> Result<String, String> {
+    let sh = sh.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ai::test_connection(&sh))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn ai_accept(sh: State<'_, Arc<Shared>>, items: Vec<ai::AcceptItem>) -> Result<String, String> {
+    ai::accept(&sh, items)
+}
+#[tauri::command]
+fn ai_reject(sh: State<'_, Arc<Shared>>, keys: Vec<String>) -> Result<String, String> {
+    ai::reject(&sh, keys)
+}
+#[tauri::command]
 fn get_settings(sh: State<'_, Arc<Shared>>) -> settings::Settings {
-    sh.settings.clone()
+    settings::load(std::path::Path::new(&sh.config_dir))
 }
 #[tauri::command]
 fn save_settings(sh: State<'_, Arc<Shared>>, settings: settings::Settings) -> Result<(), String> {
@@ -188,6 +217,27 @@ pub fn run() {
     });
     agent::spawn(shared.clone(), settings.idle_timeout_secs, settings.heartbeat_secs);
 
+    // AI chạy nền (nếu bật "tự động"): mỗi ~30 phút hỏi các mục mới chưa khớp quy tắc.
+    {
+        let sh = shared.clone();
+        std::thread::Builder::new()
+            .name("ai-auto".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(30 * 60));
+                if sh.shutdown.load(Ordering::SeqCst) {
+                    return;
+                }
+                let cfg = settings::load(std::path::Path::new(&sh.config_dir));
+                if cfg.ai_enabled && cfg.ai_auto_run {
+                    match ai::run(&sh, 1) {
+                        Ok(r) => logger::info(&format!("AI tự chạy: {}", r.message)),
+                        Err(e) => logger::error(&format!("AI tự chạy lỗi: {e}")),
+                    }
+                }
+            })
+            .ok();
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app); // chạy lần 2 thì mở Dashboard của bản đang chạy
@@ -196,7 +246,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
-            get_unclassified, get_settings, save_settings
+            get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

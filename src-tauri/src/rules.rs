@@ -747,7 +747,16 @@ pub fn apply_feedback_multi(sh: &Shared, m: MultiFeedback) -> Result<String, Str
 // ---------------------------------------------------- Hàng chờ "Chưa phân loại"
 
 #[derive(Serialize)]
+pub struct AiSuggestion {
+    pub category_id: String,
+    pub category_name: String,
+    pub color: String,
+    pub confidence: f64,
+}
+
+#[derive(Serialize)]
 pub struct Unclassified {
+    pub suggestion: Option<AiSuggestion>,
     /// "domain" hoặc "app"
     pub kind: String,
     pub key: String,
@@ -771,6 +780,7 @@ pub fn get_unclassified(sh: &Shared, days: i64) -> Vec<Unclassified> {
             None => ("app".to_string(), s.app.clone()),
         };
         let e = map.entry((kind.clone(), key.clone())).or_insert_with(|| Unclassified {
+            suggestion: None,
             kind,
             key,
             app: s.app.clone(),
@@ -785,5 +795,23 @@ pub fn get_unclassified(sh: &Shared, days: i64) -> Vec<Unclassified> {
     let mut v: Vec<Unclassified> = map.into_values().collect();
     v.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.key.cmp(&b.key)));
     v.truncate(40);
+    // Gắn gợi ý của AI (đang chờ duyệt) nếu có.
+    let pending = crate::ai::pending(&conn);
+    if !pending.is_empty() {
+        let cats: HashMap<String, classifier::Category> =
+            classifier::load_categories(&conn).into_iter().map(|c| (c.id.clone(), c)).collect();
+        for it in v.iter_mut() {
+            if let Some((cid, conf)) = pending.get(&format!("{}:{}", it.kind, it.key)) {
+                if let Some(c) = cats.get(cid) {
+                    it.suggestion = Some(AiSuggestion {
+                        category_id: c.id.clone(),
+                        category_name: c.name.clone(),
+                        color: c.color.clone(),
+                        confidence: *conf,
+                    });
+                }
+            }
+        }
+    }
     v
 }

@@ -115,6 +115,20 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 5 {
+        // Gợi ý của AI (cache): mỗi website/ứng dụng chỉ hỏi một lần.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE ai_suggestions (
+               key TEXT PRIMARY KEY,               -- 'domain:northbound.cc' | 'app:GPMLogin'
+               kind TEXT NOT NULL, category_id TEXT, confidence REAL, model TEXT,
+               status TEXT NOT NULL,               -- pending | accepted | rejected | unsure
+               sample TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             PRAGMA user_version = 5;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

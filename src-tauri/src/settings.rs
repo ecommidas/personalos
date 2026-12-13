@@ -20,6 +20,15 @@ pub struct Settings {
     pub browser_apps: Vec<String>,
     /// Chu kỳ đọc lại URL của tab đang mở (bắt trường hợp đổi URL mà tiêu đề không đổi).
     pub url_refresh_secs: u64,
+    /// AI phân loại (tắt mặc định). API tương thích OpenAI: Gemini, Groq, Ollama...
+    pub ai_enabled: bool,
+    pub ai_base_url: String,
+    pub ai_api_key: String,
+    pub ai_model: String,
+    /// Số yêu cầu tối đa mỗi ngày (mỗi yêu cầu chứa tối đa 25 mục).
+    pub ai_daily_limit: u64,
+    /// Tự động hỏi AI nền mỗi ~30 phút cho các mục mới chưa khớp quy tắc.
+    pub ai_auto_run: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +44,12 @@ impl Default for Settings {
                 .map(|s| s.to_string())
                 .collect(),
             url_refresh_secs: 2,
+            ai_enabled: false,
+            ai_base_url: String::new(),
+            ai_api_key: String::new(),
+            ai_model: String::new(),
+            ai_daily_limit: 20,
+            ai_auto_run: false,
         }
     }
 }

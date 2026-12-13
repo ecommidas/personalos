@@ -4,7 +4,7 @@ Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
 ## M4b: AI phân loại (tùy chọn, tắt mặc định)
 Luồng hybrid: **quy tắc chạy trước**; chỉ website/ứng dụng chưa khớp quy tắc nào (dùng từ 10 giây trở lên, chưa từng hỏi) mới có thể được hỏi AI, mỗi mục **một lần** rồi lưu cache (`ai_suggestions`). Kết quả chỉ là **gợi ý**: bạn duyệt ở tab "Chưa phân loại" (Nhận / Bỏ / Chấp nhận tất cả), chấp nhận sẽ tạo quy tắc thật (nguồn "ai"), nên lần sau không cần hỏi lại.
-- **Cài đặt → AI phân loại:** bật cho phép gửi dữ liệu; địa chỉ API tương thích OpenAI + tên model + khóa (mẫu nhanh: Google Gemini, Groq, Ollama); giới hạn yêu cầu mỗi ngày (mặc định 20, mỗi yêu cầu tối đa 25 mục); tùy chọn tự hỏi nền mỗi ~30 phút; nút Lưu và kiểm tra kết nối. Phần AI áp dụng ngay, không cần khởi động lại.
+- **Cài đặt → tab "AI phân loại"** (số phiên bản hiện ở góc dưới thanh bên, dòng "Từ … · v0.5.1"): bật cho phép gửi dữ liệu; địa chỉ API tương thích OpenAI + tên model + khóa (mẫu nhanh: Google Gemini, Groq, Ollama); giới hạn yêu cầu mỗi ngày (mặc định 20, mỗi yêu cầu tối đa 25 mục); tùy chọn tự hỏi nền mỗi ~30 phút; nút Lưu và kiểm tra kết nối. Phần AI áp dụng ngay, không cần khởi động lại.
 - **Dữ liệu gửi đi tối thiểu:** tên ứng dụng, tên miền, tối đa 3 tiêu đề đã ẩn danh hóa (bỏ URL, email, địa chỉ ví 0x…, mã dài, số dài, số thông báo; cắt 80 ký tự). Không gửi đường dẫn, query hay token. Nút "Xem trước & hỏi AI…" hiện danh sách mục và nguyên văn nội dung gửi đi trước khi bạn bấm Gửi.
 - Lỗi 401/403 (sai khóa), 404 (sai địa chỉ hoặc model), 429 (chạm giới hạn) được báo rõ; mục chưa được trả lời sẽ được hỏi lại lần sau.
 - Khóa API lưu dạng chữ thường trong `config/settings.json` trên máy bạn.

@@ -2,7 +2,8 @@ import type { Day, Status } from "./api";
 import { fmtDuration, fmtTime } from "./format";
 import { api, errText } from "./api";
 import { dailyInsights } from "./insights";
-import { ActivityBar, CatChip, Donut, PlanVsActual, TopSites } from "./widgets";
+import GoalChart from "./GoalChart";
+import { ActivityBar, Donut, TopSites } from "./widgets";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
 
@@ -33,7 +34,6 @@ export default function Today({
   notify: (m: string) => void;
 }) {
   const state = status?.state ?? "running";
-  const recent = day ? [...day.blocks].reverse().slice(0, 8) : [];
   const m = day?.metrics;
   const ins = day ? dailyInsights(day, isToday) : null;
   const done = day ? day.tasks.filter((t) => t.done).length : 0;
@@ -111,8 +111,8 @@ export default function Today({
 
       <section className="row3">
         <div className="panel">
-          <h2>Kế hoạch so với thực tế</h2>
-          {day ? <PlanVsActual rows={day.plan_vs_actual} /> : <p className="empty">…</p>}
+          <h2>Mục tiêu so với thực tế</h2>
+          {day ? <GoalChart goals={day.goals} goGoals={() => goto("goals")} /> : <p className="empty">…</p>}
         </div>
         <div className="panel insight">
           <h2>Nhận xét trong ngày</h2>
@@ -173,29 +173,6 @@ export default function Today({
         </div>
       </section>
 
-      <section className="panel">
-        <h2>Hoạt động gần đây</h2>
-        {recent.length === 0 ? (
-          <p className="empty">Chưa có hoạt động nào.</p>
-        ) : (
-          <table className="recent">
-            <thead>
-              <tr><th>Giờ</th><th>Ứng dụng</th><th>Tiêu đề cửa sổ</th><th>Nhóm</th><th className="r">Thời lượng</th></tr>
-            </thead>
-            <tbody>
-              {recent.map((b) => (
-                <tr key={b.start_ms}>
-                  <td>{fmtTime(b.start_ms)}</td>
-                  <td>{b.app_name}</td>
-                  <td className="ellipsis">{b.title || "—"}</td>
-                  <td><CatChip name={b.category_name} color={b.color} /></td>
-                  <td className="r">{fmtDuration(b.active_ms)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
     </>
   );
 }

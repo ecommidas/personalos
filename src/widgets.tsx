@@ -1,5 +1,5 @@
-import type { Block, CatTotal, GoalRow, PlanRow, SiteTotal } from "./api";
-import { fmtDuration, fmtHours } from "./format";
+import type { Block, CatTotal, GoalRow, SiteTotal } from "./api";
+import { fmtDuration } from "./format";
 
 export function CatChip({ name, color }: { name: string; color: string }) {
   return (
@@ -46,7 +46,7 @@ export function Donut({ items, total }: { items: CatTotal[]; total: number }) {
           <li key={it.category_id ?? "none"}>
             <i style={{ background: it.color }} />
             <span>{it.name}</span>
-            <b>{total > 0 ? Math.round((it.ms / total) * 100) : 0}%</b>
+            <b>{fmtDuration(it.ms)} <small>({total > 0 ? Math.round((it.ms / total) * 100) : 0}%)</small></b>
           </li>
         ))}
       </ul>
@@ -145,34 +145,6 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         </div>
         {children}
       </div>
-    </div>
-  );
-}
-
-export function PlanVsActual({ rows }: { rows: PlanRow[] }) {
-  if (rows.length === 0) return <p className="empty">Chưa có kế hoạch hay hoạt động nào. Thêm việc ở mục Kế hoạch.</p>;
-  const max = Math.max(...rows.flatMap((r) => [r.planned_ms, r.actual_ms]), 1);
-  return (
-    <div>
-      <div className="pva" role="img" aria-label="Kế hoạch so với thực tế theo nhóm">
-        {rows.map((r) => (
-          <div key={r.category_id ?? "none"} className="pva-col">
-            <div className="pva-bars">
-              <div className="pva-bar plan" style={{ height: `${(r.planned_ms / max) * 100}%` }} title={`Kế hoạch ${fmtDuration(r.planned_ms)}`}>
-                {r.planned_ms > 0 && <span>{fmtHours(r.planned_ms)}</span>}
-              </div>
-              <div className="pva-bar actual" style={{ height: `${(r.actual_ms / max) * 100}%`, background: r.color }} title={`Thực tế ${fmtDuration(r.actual_ms)}`}>
-                {r.actual_ms > 0 && <span>{fmtHours(r.actual_ms)}</span>}
-              </div>
-            </div>
-            <div className="pva-name" title={r.name}>{r.name}</div>
-          </div>
-        ))}
-      </div>
-      <ul className="legend row">
-        <li><i className="plan-dot" /><span>Kế hoạch</span></li>
-        <li><i style={{ background: "var(--accent)" }} /><span>Thực tế (màu theo nhóm)</span></li>
-      </ul>
     </div>
   );
 }

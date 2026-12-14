@@ -288,3 +288,21 @@ table.importtbl input { width: 100%; }
 table.importtbl th:nth-child(1), table.importtbl td:nth-child(1) { width: 45%; }
 table.importtbl th:nth-child(2), table.importtbl td:nth-child(2) { width: 30%; }
 table.importtbl tr.badrow input { border-color: var(--danger); }
+
+/* ---- Mục tiêu so với thực tế: cột = mục tiêu, phần tô = thực tế ---- */
+.gva-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.pick { position: relative; }
+.pickmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 200px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.pickmenu label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.gva { display: flex; gap: 12px; align-items: flex-end; overflow-x: auto; padding-top: 4px; }
+.gva-col { flex: 1; min-width: 76px; display: flex; flex-direction: column; align-items: center; }
+.gva-pct { font-weight: 650; font-size: 13px; height: 20px; }
+.gva-pct.over { color: var(--danger); }
+.gva-plot { position: relative; width: 100%; }
+.gva-track { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 58%; max-width: 46px; border: 2px solid var(--line); border-radius: 8px 8px 0 0; background: var(--bg); overflow: hidden; box-sizing: border-box; }
+.gva-fill { position: absolute; bottom: 0; left: 0; right: 0; }
+.gva-extra { position: absolute; left: 50%; transform: translateX(-50%); width: 58%; max-width: 46px; border-radius: 8px 8px 0 0; border: 2px dashed var(--accent); border-bottom: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); box-sizing: border-box; }
+.gva-extra.over { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 25%, transparent); }
+.gva-name { font-size: 12px; margin-top: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gva-val { color: var(--ink2); font-size: 11px; white-space: nowrap; }
+.legend li small { color: var(--ink2); }

@@ -2,6 +2,11 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M6a.1: chỉnh trang Hôm nay (Windows)
+- **Mục tiêu so với thực tế** thay cho "Kế hoạch so với thực tế": mỗi cột là mục tiêu của một nhóm (viền cột), thời gian thực tế tô bên trong cột. Vượt mục tiêu tối thiểu hiện phần nhạt phía trên cột; vượt giới hạn tối đa (nhóm xao nhãng) hiện màu đỏ. Chuyển **Ngày | Tuần**; nút **Chọn cột** chọn các nhóm được hiển thị (lựa chọn được nhớ). Chỉ các nhóm đã đặt mục tiêu mới có cột.
+- **Phân bổ thời gian:** chú giải hiện số giờ và phần trăm bên cạnh từng nhóm.
+- Bỏ bảng "Hoạt động gần đây" (đã có ở Dòng thời gian).
+
 ## M6a: iOS (nhập từ ảnh Screen Time) và giao diện Windows | iOS
 iOS không cho app theo dõi hay xuất dữ liệu Screen Time, nên dữ liệu iPhone được **nhập mỗi ngày** (từ ảnh chụp hoặc nhập tay), rồi phân loại, tổng hợp và đánh giá như phía Windows.
 - **Thanh chuyển Windows | iOS** ở thanh bên (nhớ lựa chọn lần trước). Quy tắc, danh mục, Kế hoạch và Cài đặt dùng chung; Hôm nay, Mục tiêu, Báo cáo hiển thị theo thiết bị đang chọn. Mục tiêu của Windows và iPhone được đặt riêng.

@@ -3,7 +3,9 @@ name: Build portable exe
 on:
   workflow_dispatch: {}
   push:
-    branches: [main]
+    branches: 
+      - main
+      - thaymenu
 
 jobs:
   build:

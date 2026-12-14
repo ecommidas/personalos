@@ -1,4 +1,4 @@
-import type { Block, CatTotal, PlanRow, SiteTotal } from "./api";
+import type { Block, CatTotal, GoalRow, PlanRow, SiteTotal } from "./api";
 import { fmtDuration, fmtHours } from "./format";
 
 export function CatChip({ name, color }: { name: string; color: string }) {
@@ -174,5 +174,24 @@ export function PlanVsActual({ rows }: { rows: PlanRow[] }) {
         <li><i style={{ background: "var(--accent)" }} /><span>Thực tế (màu theo nhóm)</span></li>
       </ul>
     </div>
+  );
+}
+
+export function GoalBars({ goals }: { goals: GoalRow[] }) {
+  if (goals.length === 0) return <p className="empty">Chưa đặt mục tiêu nào. Đặt ở mục Mục tiêu.</p>;
+  return (
+    <ul className="goalbars">
+      {goals.map((g) => {
+        const pct = g.target_ms > 0 ? (g.actual_ms / g.target_ms) * 100 : 0;
+        const over = g.limit && g.actual_ms > g.target_ms;
+        return (
+          <li key={g.id}>
+            <div className="g-head"><span className="catchip"><i style={{ background: g.color }} />{g.name}</span><small>{g.period === "day" ? "ngày" : "tuần"} · {g.limit ? "tối đa" : "tối thiểu"} {fmtDuration(g.target_ms)}</small></div>
+            <span className="progress"><i className={over ? "over" : ""} style={{ width: `${Math.min(100, pct)}%` }} /></span>
+            <small className={over ? "down" : ""}>{fmtDuration(g.actual_ms)} ({Math.round(pct)}%){over ? " · vượt giới hạn" : ""}</small>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

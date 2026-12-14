@@ -155,10 +155,12 @@ pub struct GoalRow {
     pub actual_ms: i64,
     /// Nhóm xao nhãng: mục tiêu là giới hạn tối đa, không phải mức tối thiểu.
     pub limit: bool,
+    /// "windows" | "ios"
+    pub scope: String,
 }
 
-pub fn has_weekly(conn: &Connection) -> bool {
-    conn.query_row("SELECT 1 FROM goals WHERE period='week' AND deleted=0 LIMIT 1", [], |r| r.get::<_, i64>(0))
+pub fn has_weekly(conn: &Connection, scope: &str) -> bool {
+    conn.query_row("SELECT 1 FROM goals WHERE period='week' AND scope=?1 AND deleted=0 LIMIT 1", [scope], |r| r.get::<_, i64>(0))
         .optional()
         .ok()
         .flatten()
@@ -169,23 +171,24 @@ pub fn goal_rows(
     conn: &Connection,
     day_actual: &HashMap<Option<String>, i64>,
     week_actual: &HashMap<Option<String>, i64>,
+    scope: &str,
 ) -> Vec<GoalRow> {
     let mut out = Vec::new();
     let Ok(mut st) = conn.prepare(
         "SELECT g.id, g.category_id, c.name, COALESCE(c.color,'#9aa7a3'), c.kind, g.period, g.target_minutes
          FROM goals g JOIN work_categories c ON c.id = g.category_id AND c.deleted = 0
-         WHERE g.deleted = 0 ORDER BY g.period ASC, c.sort_order ASC, c.name ASC",
+         WHERE g.deleted = 0 AND g.scope = ?1 ORDER BY g.period ASC, c.sort_order ASC, c.name ASC",
     ) else {
         return out;
     };
-    let rows = st.query_map([], |r| {
+    let rows = st.query_map([scope], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, i64>(6)?))
     });
     if let Ok(rows) = rows {
         for (id, cid, name, color, kind, period, target) in rows.flatten() {
             let src = if period == "week" { week_actual } else { day_actual };
             let actual_ms = src.get(&Some(cid.clone())).copied().unwrap_or(0);
-            out.push(GoalRow { id, category_id: cid, name, color, limit: kind == "distracting", kind, period, target_ms: target * 60_000, actual_ms });
+            out.push(GoalRow { id, category_id: cid, name, color, limit: kind == "distracting", kind, period, target_ms: target * 60_000, actual_ms, scope: scope.to_string() });
         }
     }
     out
@@ -208,6 +211,8 @@ pub struct GoalInput {
     pub period: String,
     /// 0 = xóa mục tiêu
     pub target_minutes: i64,
+    /// "windows" (mặc định) | "ios"
+    pub scope: Option<String>,
 }
 
 pub fn set_goal(sh: &Shared, g: GoalInput) -> Result<String, String> {
@@ -219,6 +224,10 @@ pub fn set_goal(sh: &Shared, g: GoalInput) -> Result<String, String> {
     if g.target_minutes < 0 || g.target_minutes > max {
         return Err(format!("Mục tiêu phải từ 0 đến {max} phút"));
     }
+    let scope = g.scope.clone().unwrap_or_else(|| "windows".to_string());
+    if scope != "windows" && scope != "ios" {
+        return Err("Phạm vi phải là windows hoặc ios".into());
+    }
     let conn = lock_db(sh);
     let ok: Option<i64> = conn
         .query_row("SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0", [&g.category_id], |x| x.get(0))
@@ -229,20 +238,20 @@ pub fn set_goal(sh: &Shared, g: GoalInput) -> Result<String, String> {
     }
     let now = db::now_ms();
     if g.target_minutes == 0 {
-        conn.execute("UPDATE goals SET deleted=1, updated_at=?1 WHERE category_id=?2 AND period=?3 AND deleted=0", params![now, g.category_id, g.period])
+        conn.execute("UPDATE goals SET deleted=1, updated_at=?1 WHERE category_id=?2 AND period=?3 AND scope=?4 AND deleted=0", params![now, g.category_id, g.period, scope])
             .map_err(|e| e.to_string())?;
         return Ok("Đã xóa mục tiêu".into());
     }
     let n = conn
         .execute(
-            "UPDATE goals SET target_minutes=?1, updated_at=?2 WHERE category_id=?3 AND period=?4 AND deleted=0",
-            params![g.target_minutes, now, g.category_id, g.period],
+            "UPDATE goals SET target_minutes=?1, updated_at=?2 WHERE category_id=?3 AND period=?4 AND scope=?5 AND deleted=0",
+            params![g.target_minutes, now, g.category_id, g.period, scope],
         )
         .map_err(|e| e.to_string())?;
     if n == 0 {
         conn.execute(
-            "INSERT INTO goals(id,device_id,category_id,period,target_minutes,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
-            params![uuid::Uuid::new_v4().to_string(), sh.device_id, g.category_id, g.period, g.target_minutes, now],
+            "INSERT INTO goals(id,device_id,category_id,period,target_minutes,scope,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
+            params![uuid::Uuid::new_v4().to_string(), sh.device_id, g.category_id, g.period, g.target_minutes, scope, now],
         )
         .map_err(|e| e.to_string())?;
     }

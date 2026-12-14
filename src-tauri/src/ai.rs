@@ -113,6 +113,22 @@ fn collect_items(conn: &Connection, sh: &Shared, days: i64) -> Vec<AiItem> {
             e.titles.push(t);
         }
     }
+    // Ứng dụng iOS chưa có quy tắc cũng được gợi ý (tên ứng dụng, không có tiêu đề hay URL).
+    for (name, ms, _) in crate::ios::unclassified_apps(conn, &clf, days) {
+        let key = format!("app:{name}");
+        if known.contains(&key) {
+            continue;
+        }
+        let e = map.entry(key.clone()).or_insert_with(|| AiItem {
+            key,
+            kind: "app".to_string(),
+            app: name.clone(),
+            domain: None,
+            titles: vec!["iPhone app".to_string()],
+            ms: 0,
+        });
+        e.ms += ms;
+    }
     let mut v: Vec<AiItem> = map.into_values().filter(|i| i.ms >= MIN_MS).collect();
     v.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.key.cmp(&b.key)));
     v.truncate(MAX_ITEMS_PER_RUN);
@@ -203,7 +219,6 @@ pub fn preview(sh: &Shared, days: i64) -> Preview {
 // ------------------------------------------------------------ Gọi API (tương thích OpenAI)
 
 fn call_api(cfg: &Settings, system: &str, user: &str) -> Result<String, String> {
-    let url = format!("{}/chat/completions", cfg.ai_base_url.trim().trim_end_matches('/'));
     let body = json!({
         "model": cfg.ai_model.trim(),
         "temperature": 0,
@@ -212,6 +227,11 @@ fn call_api(cfg: &Settings, system: &str, user: &str) -> Result<String, String> 
             {"role": "user", "content": user}
         ]
     });
+    call_api_body(cfg, body)
+}
+
+fn call_api_body(cfg: &Settings, body: Value) -> Result<String, String> {
+    let url = format!("{}/chat/completions", cfg.ai_base_url.trim().trim_end_matches('/'));
     let mut req = ureq::post(&url).timeout(Duration::from_secs(60));
     if !cfg.ai_api_key.trim().is_empty() {
         req = req.set("Authorization", &format!("Bearer {}", cfg.ai_api_key.trim()));
@@ -341,6 +361,103 @@ pub fn test_connection(sh: &Shared) -> Result<String, String> {
     let text = call_api(&cfg, "You are a connectivity test.", "Reply with the single word OK.")?;
     let short: String = text.trim().chars().take(40).collect();
     Ok(format!("Kết nối thành công với {} (phản hồi: {short})", cfg.ai_model.trim()))
+}
+
+// ------------------------------------------------------------ Đọc ảnh Screen Time (iPhone)
+
+#[derive(Deserialize)]
+pub struct ImageIn {
+    /// image/jpeg | image/png | image/webp
+    pub mime: String,
+    /// Base64, không kèm tiền tố "data:..."
+    pub data: String,
+}
+
+#[derive(Serialize)]
+pub struct ScreenRead {
+    /// YYYY-MM-DD nếu suy ra được từ nhãn trên màn hình, ngược lại để người dùng chọn.
+    pub day: Option<String>,
+    pub total_minutes: Option<i64>,
+    pub apps: Vec<crate::ios::IosAppIn>,
+}
+
+fn minutes_of(v: &Value) -> Option<i64> {
+    let n = v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))?;
+    (0..=1440).contains(&n).then_some(n)
+}
+
+const SCREEN_SYSTEM: &str = "You read screenshots of the iPhone Screen Time screen (the UI may be Vietnamese or English).\n\
+All images belong to the SAME day. Extract:\n\
+- the date label shown near the top (for example \"Hôm qua, 13 tháng 12\" or \"Today, 14 December\"): day number, month number, and relative = \"today\" or \"yesterday\" when the label says so\n\
+- the total screen time of that day in minutes\n\
+- every APP row of the \"most used\" list with its duration in minutes. Ignore Apple category rows (Entertainment, Social, Productivity...) and ignore rows that are cut off or unreadable.\n\
+Duration formats: \"7g 39ph\" or \"7h 39m\" = 7 hours 39 minutes; \"35ph\" = 35 minutes; \"4gi\" or \"4s\" means 4 SECONDS (that is 0 minutes); \"1 giờ\" = 60 minutes.\n\
+If the same app appears in several images, report it once. Do not invent apps or numbers; use null when unsure.\n\
+Reply with ONLY this JSON: {\"day\":<number|null>,\"month\":<number|null>,\"relative\":<\"today\"|\"yesterday\"|null>,\"total_minutes\":<number|null>,\"apps\":[{\"name\":\"<app name as shown>\",\"minutes\":<number>}]}";
+
+pub fn read_screen_time(sh: &Shared, images: Vec<ImageIn>) -> Result<ScreenRead, String> {
+    let cfg = cfg_of(sh);
+    if !cfg.ai_enabled {
+        return Err("AI đang tắt. Bật trong Cài đặt → AI phân loại, hoặc nhập tay.".into());
+    }
+    if cfg.ai_base_url.trim().is_empty() || cfg.ai_model.trim().is_empty() {
+        return Err("Chưa nhập địa chỉ API và tên model trong Cài đặt.".into());
+    }
+    if images.is_empty() || images.len() > 4 {
+        return Err("Chọn từ 1 đến 4 ảnh".into());
+    }
+    let mut content = vec![json!({"type": "text", "text": "Extract the Screen Time data from these screenshots."})];
+    for im in &images {
+        if !["image/jpeg", "image/png", "image/webp"].contains(&im.mime.as_str()) {
+            return Err("Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP".into());
+        }
+        if im.data.len() > 8_000_000 {
+            return Err("Ảnh quá lớn (tối đa khoảng 6 MB mỗi ảnh)".into());
+        }
+        content.push(json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", im.mime, im.data)}}));
+    }
+    {
+        let conn = lock_db(sh);
+        if used_today(&conn) >= cfg.ai_daily_limit {
+            return Err(format!("Đã đạt giới hạn {} yêu cầu/ngày (đổi trong Cài đặt).", cfg.ai_daily_limit));
+        }
+        add_usage(&conn);
+    }
+    let body = json!({
+        "model": cfg.ai_model.trim(),
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": SCREEN_SYSTEM},
+            {"role": "user", "content": content}
+        ]
+    });
+    let text = call_api_body(&cfg, body)?;
+    let start = text.find('{').ok_or("AI không trả về JSON")?;
+    let end = text.rfind('}').ok_or("AI không trả về JSON")?;
+    let v: Value = serde_json::from_str(&text[start..=end]).map_err(|e| format!("JSON của AI không hợp lệ: {e}"))?;
+
+    let day = crate::ios::resolve_day(
+        v["day"].as_u64().map(|x| x as u32),
+        v["month"].as_u64().map(|x| x as u32),
+        v["relative"].as_str(),
+        chrono::Local::now().date_naive(),
+    )
+    .map(|d| d.format("%Y-%m-%d").to_string());
+
+    let mut apps: Vec<crate::ios::IosAppIn> = Vec::new();
+    for a in v["apps"].as_array().ok_or("JSON của AI thiếu danh sách ứng dụng")?.iter().take(60) {
+        let name = a["name"].as_str().unwrap_or("").trim().to_string();
+        let Some(minutes) = minutes_of(&a["minutes"]) else { continue };
+        if name.is_empty() || minutes == 0 {
+            continue;
+        }
+        match apps.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&name)) {
+            Some(x) => x.minutes = x.minutes.max(minutes),
+            None => apps.push(crate::ios::IosAppIn { name, minutes }),
+        }
+    }
+    apps.sort_by(|a, b| b.minutes.cmp(&a.minutes));
+    Ok(ScreenRead { day, total_minutes: minutes_of(&v["total_minutes"]), apps })
 }
 
 // ------------------------------------------------------------ Duyệt gợi ý

@@ -2,6 +2,7 @@ mod agent;
 mod ai;
 mod browser;
 mod classifier;
+mod ios;
 mod db;
 mod logger;
 mod metrics;
@@ -143,6 +144,13 @@ async fn ai_classify(sh: State<'_, Arc<Shared>>, days: i64) -> Result<ai::AiRun,
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
+async fn ai_read_screentime(sh: State<'_, Arc<Shared>>, images: Vec<ai::ImageIn>) -> Result<ai::ScreenRead, String> {
+    let sh = sh.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ai::read_screen_time(&sh, images))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
 async fn ai_test(sh: State<'_, Arc<Shared>>) -> Result<String, String> {
     let sh = sh.inner().clone();
     tauri::async_runtime::spawn_blocking(move || ai::test_connection(&sh))
@@ -180,6 +188,26 @@ fn carry_over_tasks(sh: State<'_, Arc<Shared>>, to_offset: i32) -> Result<String
 #[tauri::command]
 fn set_goal(sh: State<'_, Arc<Shared>>, goal: planner::GoalInput) -> Result<String, String> {
     planner::set_goal(&sh, goal)
+}
+#[tauri::command]
+fn get_ios_day(sh: State<'_, Arc<Shared>>, day_offset: i32) -> ios::IosDay {
+    ios::build_day(&sh, day_offset.clamp(-3650, 0))
+}
+#[tauri::command]
+fn get_ios_saved(sh: State<'_, Arc<Shared>>, day: String) -> Result<ios::IosSaved, String> {
+    ios::get_saved(&sh, &day)
+}
+#[tauri::command]
+fn save_ios_day(sh: State<'_, Arc<Shared>>, input: ios::IosDayInput) -> Result<String, String> {
+    ios::save_day(&sh, input)
+}
+#[tauri::command]
+fn delete_ios_day(sh: State<'_, Arc<Shared>>, day: String) -> Result<(), String> {
+    ios::delete_day(&sh, &day)
+}
+#[tauri::command]
+fn get_ios_report(sh: State<'_, Arc<Shared>>, days: i32) -> Vec<ios::IosReportDay> {
+    ios::build_report(&sh, days)
 }
 #[tauri::command]
 fn get_settings(sh: State<'_, Arc<Shared>>) -> settings::Settings {
@@ -272,8 +300,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
-            get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject,
-            get_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal
+            get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime,
+            get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

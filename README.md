@@ -1,6 +1,17 @@
-# PersonalOS – M5 (Kế hoạch, Mục tiêu, chỉ số hiệu quả, Báo cáo)
+# PersonalOS – M6a (iOS nhập từ ảnh Screen Time, giao diện Windows | iOS)
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
+
+## M6a: iOS (nhập từ ảnh Screen Time) và giao diện Windows | iOS
+iOS không cho app theo dõi hay xuất dữ liệu Screen Time, nên dữ liệu iPhone được **nhập mỗi ngày** (từ ảnh chụp hoặc nhập tay), rồi phân loại, tổng hợp và đánh giá như phía Windows.
+- **Thanh chuyển Windows | iOS** ở thanh bên (nhớ lựa chọn lần trước). Quy tắc, danh mục, Kế hoạch và Cài đặt dùng chung; Hôm nay, Mục tiêu, Báo cáo hiển thị theo thiết bị đang chọn. Mục tiêu của Windows và iPhone được đặt riêng.
+- **Nhập dữ liệu (iOS → Nhập dữ liệu):** chọn ngày, kéo thả hoặc dán (Ctrl+V) 1–4 ảnh Screen Time, bấm "Đọc bằng AI" (cần bật AI và dùng model có hỗ trợ ảnh, ví dụ dòng Gemini). AI điền ngày, tổng thời gian và từng ứng dụng; bạn **kiểm tra và sửa** trong bảng rồi bấm Lưu. Có thể nhập tay hoàn toàn; ô thời lượng hiểu các dạng `7g 39ph`, `35ph`, `1h20`, `1:20`, `90`.
+- **Lưu một ngày = thay thế dữ liệu cũ của ngày đó** (nhập lại không bị cộng trùng). Tổng ngày có thể lớn hơn tổng các ứng dụng liệt kê; phần chênh hiện là "Không rõ (chưa liệt kê)".
+- **Phân loại theo từng ứng dụng** bằng quy tắc "Ứng dụng bằng …" (danh mục của Apple bị bỏ qua). Đã thêm ~50 quy tắc mặc định cho app phổ biến (TikTok, Facebook, X, YouTube, Messenger, Zalo, Notion, ChatGPT, Cài đặt, Ảnh...) kể cả tên tiếng Việt. Ứng dụng chưa có quy tắc xuất hiện ở tab **Chưa phân loại** (cùng hàng chờ với Windows) và được AI gợi ý như bình thường.
+- **Hôm nay (iOS):** tổng thời gian màn hình, xao nhãng (nhóm loại Xao nhãng), ứng dụng nhiều nhất, tiến độ mục tiêu, danh sách ứng dụng, phân bổ theo nhóm, thanh giới hạn/mục tiêu. **Báo cáo (iOS):** 7/14/30 ngày, biểu đồ cột chồng, bảng kèm cột thời gian hoạt động Windows để so sánh (không nên cộng thẳng vì có lúc dùng song song).
+- Không có Deep Work và Đổi nhóm việc cho iOS vì ảnh Screen Time không có thời điểm từng lần dùng.
+- Mẹo chụp ảnh: chụp vào sáng hôm sau cho ngày hôm qua (iPhone đã cập nhật đầy đủ); chụp màn hình tổng quan và màn hình danh sách sau khi bấm "Hiển thị thêm".
+- Quyền riêng tư: chỉ ảnh bạn chọn được gửi tới nhà cung cấp AI đã cấu hình; ảnh không được lưu lại trong PersonalOS, chỉ lưu số liệu bạn đã duyệt.
 
 ## M5: Kế hoạch, Mục tiêu, chỉ số hiệu quả, Báo cáo
 - **Kế hoạch:** danh sách việc cần làm theo ngày (tên, nhóm, thời gian ước lượng), tích hoàn thành, sửa/xóa, "Chuyển việc chưa xong từ ngày trước". Dùng nút ‹ › để chọn ngày.
@@ -152,3 +163,12 @@ File: `src-tauri/target/release/personalos.exe`. Copy exe sang thư mục bất 
 3. Kế hoạch: thêm 3 việc có nhóm và thời gian ước lượng; tích xong một việc; trang Hôm nay hiện "1/3 việc đã xong" và tổng Kế hoạch đúng.
 4. Hôm nay: Thời gian tập trung ≈ tổng thời gian ở các nhóm có giá trị; làm liên tục 25+ phút trong nhóm có giá trị thì Deep Work tăng; mở YouTube thì Xao nhãng tăng và Nhận xét hiện cảnh báo nếu vượt giới hạn.
 5. Báo cáo: chọn 7 ngày; hôm nay khớp với trang Hôm nay.
+
+## Kiểm thử thủ công M6a
+1. Cài đặt → AI phân loại: bật AI, chọn Gemini (hoặc model hỗ trợ ảnh), dán khóa, "Lưu và kiểm tra kết nối".
+2. Chuyển sang iOS → Nhập dữ liệu: chọn ngày 13/12, dán ảnh Screen Time ngày đó, "Đọc bằng AI": đối chiếu tổng 7g 39ph và các ứng dụng TikTok, X, YouTube, Facebook; sửa nếu sai; Lưu.
+3. iOS → Hôm nay: tổng, xao nhãng (TikTok, YouTube, Facebook thuộc Giải trí), thanh ứng dụng, biểu đồ nhóm. Mục "Không rõ" bằng phần chênh giữa tổng ngày và tổng các ứng dụng.
+4. Nhập lại cùng ngày với ít ứng dụng hơn: số liệu được thay thế, không cộng dồn.
+5. Quy tắc & Danh mục → Chưa phân loại: có các ứng dụng iOS chưa phân loại; gán nhóm một lần.
+6. iOS → Mục tiêu: đặt Giải trí tối đa 1 giờ/ngày: thanh đỏ khi vượt. Chuyển sang Windows: mục tiêu Windows không bị ảnh hưởng.
+7. iOS → Báo cáo: biểu đồ nhiều ngày, bảng so sánh với Windows.

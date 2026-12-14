@@ -53,7 +53,7 @@ export type Metrics = {
 };
 export type Task = { id: string; title: string; category_id: string | null; category_name: string | null; color: string | null; est_minutes: number; planned_date: string; done: boolean };
 export type PlanRow = { category_id: string | null; name: string; color: string; planned_ms: number; actual_ms: number };
-export type GoalRow = { id: string; category_id: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
+export type GoalRow = { scope: string; id: string; category_id: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
 export type ReportDay = {
   date: string;
   day_start_ms: number;
@@ -69,6 +69,38 @@ export type ReportDay = {
   tasks_total: number;
   by_category: CatTotal[];
 };
+
+export type IosAppIn = { name: string; minutes: number };
+export type IosApp = { name: string; ms: number; category_id: string | null; category_name: string; color: string; kind: string };
+export type IosDay = {
+  date: string;
+  has_data: boolean;
+  total_ms: number;
+  apps_ms: number;
+  unknown_ms: number;
+  distraction_ms: number;
+  prev_has_data: boolean;
+  prev_total_ms: number;
+  by_category: CatTotal[];
+  apps: IosApp[];
+  goals: GoalRow[];
+  goal_percent: number | null;
+};
+export type IosSaved = { day: string; has_data: boolean; total_minutes: number; apps: IosAppIn[] };
+export type IosReportDay = {
+  date: string;
+  has_data: boolean;
+  total_ms: number;
+  apps_ms: number;
+  unknown_ms: number;
+  distraction_ms: number;
+  top_app: string | null;
+  top_app_ms: number;
+  by_category: CatTotal[];
+};
+export type ScreenRead = { day: string | null; total_minutes: number | null; apps: IosAppIn[] };
+export type ImageIn = { mime: string; data: string };
+export type Device = "windows" | "ios";
 
 export type Day = {
   day_start_ms: number;
@@ -176,12 +208,18 @@ export const api = {
   feedback: (feedback: Feedback) => invoke<string>("apply_feedback", { feedback }),
   feedbackMulti: (feedback: MultiFeedback) => invoke<string>("apply_feedback_multi", { feedback }),
   unclassified: (days: number) => invoke<Unclassified[]>("get_unclassified", { days }),
+  iosDay: (offset: number) => invoke<IosDay>("get_ios_day", { dayOffset: offset }),
+  iosSaved: (day: string) => invoke<IosSaved>("get_ios_saved", { day }),
+  saveIosDay: (input: { day: string; total_minutes: number | null; apps: IosAppIn[]; source: "manual" | "image" }) => invoke<string>("save_ios_day", { input }),
+  deleteIosDay: (day: string) => invoke<void>("delete_ios_day", { day }),
+  iosReport: (days: number) => invoke<IosReportDay[]>("get_ios_report", { days }),
+  readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
   saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string }) => invoke<string>("save_task", { task }),
   setTaskDone: (id: string, done: boolean) => invoke<void>("set_task_done", { id, done }),
   deleteTask: (id: string) => invoke<void>("delete_task", { id }),
   carryOver: (toOffset: number) => invoke<string>("carry_over_tasks", { toOffset }),
-  setGoal: (goal: { category_id: string; period: "day" | "week"; target_minutes: number }) => invoke<string>("set_goal", { goal }),
+  setGoal: (goal: { category_id: string; period: "day" | "week"; target_minutes: number; scope?: Device }) => invoke<string>("set_goal", { goal }),
   aiPreview: (days: number) => invoke<AiPreview>("ai_preview", { days }),
   aiClassify: (days: number) => invoke<AiRun>("ai_classify", { days }),
   aiTest: () => invoke<string>("ai_test"),

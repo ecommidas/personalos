@@ -792,6 +792,21 @@ pub fn get_unclassified(sh: &Shared, days: i64) -> Vec<Unclassified> {
         e.ms += s.end - s.start;
         e.count += 1;
     }
+    // Ứng dụng iOS chưa có quy tắc dùng chung hàng chờ này (quy tắc "ứng dụng bằng ..." áp dụng cho cả hai nền tảng).
+    for (name, ms, n) in crate::ios::unclassified_apps(&conn, &clf, days) {
+        let e = map.entry(("app".to_string(), name.clone())).or_insert_with(|| Unclassified {
+            suggestion: None,
+            kind: "app".to_string(),
+            key: name.clone(),
+            app: name.clone(),
+            ms: 0,
+            count: 0,
+            sample_title: "iOS".to_string(),
+            sample_url: None,
+        });
+        e.ms += ms;
+        e.count += n;
+    }
     let mut v: Vec<Unclassified> = map.into_values().collect();
     v.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.key.cmp(&b.key)));
     v.truncate(40);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errText, type Category, type Day, type GoalRow } from "./api";
+import { api, errText, type Category, type Device, type GoalRow } from "./api";
 import { fmtDuration } from "./format";
 
 type Draft = { day: string; week: string };
@@ -20,7 +20,7 @@ function Bar({ g }: { g: GoalRow | undefined }) {
   );
 }
 
-export default function GoalsPage({ day, onChanged, notify }: { day: Day | null; onChanged: () => void; notify: (m: string) => void }) {
+export default function GoalsPage({ day, scope, onChanged, notify }: { day: { goals: GoalRow[]; goal_percent: number | null } | null; scope: Device; onChanged: () => void; notify: (m: string) => void }) {
   const [cats, setCats] = useState<Category[]>([]);
   const [draft, setDraft] = useState<Record<string, Draft>>({});
   useEffect(() => { api.categories().then(setCats); }, []);
@@ -34,7 +34,7 @@ export default function GoalsPage({ day, onChanged, notify }: { day: Day | null;
     try {
       for (const period of ["day", "week"] as const) {
         if (draft[c.id]?.[period] === undefined) continue;
-        await api.setGoal({ category_id: c.id, period, target_minutes: toMinutes(draft[c.id][period]) });
+        await api.setGoal({ category_id: c.id, period, target_minutes: toMinutes(draft[c.id][period]), scope });
       }
       setDraft((d) => { const n = { ...d }; delete n[c.id]; return n; });
       notify(`Đã lưu mục tiêu ${c.name}`);
@@ -46,10 +46,10 @@ export default function GoalsPage({ day, onChanged, notify }: { day: Day | null;
 
   return (
     <section className="panel">
-      <h2>Mục tiêu thời gian</h2>
+      <h2>Mục tiêu thời gian {scope === "ios" ? "(iPhone)" : "(Windows)"}</h2>
       <p className="hint">
         Đặt số giờ mong muốn cho từng nhóm mỗi ngày hoặc mỗi tuần (thứ Hai đến Chủ nhật). Nhóm loại “Xao nhãng” là <b>giới hạn tối đa</b>, các nhóm khác là <b>mức tối thiểu</b>.
-        Để trống hoặc 0 để bỏ mục tiêu. Tiến độ bên dưới tính theo ngày đang chọn ở góc trên.
+        Để trống hoặc 0 để bỏ mục tiêu. Tiến độ bên dưới tính theo ngày đang chọn ở góc trên. Mục tiêu của Windows và iPhone được đặt riêng.
       </p>
       <table className="rules goals">
         <thead><tr><th>Nhóm</th><th>Mỗi ngày (giờ)</th><th>Tiến độ ngày</th><th>Mỗi tuần (giờ)</th><th>Tiến độ tuần</th><th /></tr></thead>

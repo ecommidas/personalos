@@ -155,6 +155,30 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 7 {
+        // iOS: thời gian dùng theo ngày + ứng dụng (nhập tay hoặc đọc từ ảnh Screen Time); mục tiêu có phạm vi windows/ios.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE ios_usage (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+               day TEXT NOT NULL,                          -- YYYY-MM-DD
+               app_name TEXT NOT NULL, minutes INTEGER NOT NULL,
+               source TEXT NOT NULL DEFAULT 'manual',      -- manual | image
+               deleted INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE UNIQUE INDEX idx_ios_day_app ON ios_usage(day, lower(app_name)) WHERE deleted=0;
+             CREATE TABLE ios_days (
+               day TEXT PRIMARY KEY, total_minutes INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             ALTER TABLE goals ADD COLUMN scope TEXT NOT NULL DEFAULT 'windows';
+             DROP INDEX idx_goals_cat_period;
+             CREATE UNIQUE INDEX idx_goals_cat_period ON goals(category_id, period, scope) WHERE deleted=0;",
+        )?;
+        seed_ios_rules(&tx)?;
+        tx.execute_batch("PRAGMA user_version = 7;")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -263,6 +287,33 @@ const SEED_RULES: [(&str, &str, &str, &str, i64); 40] = [
     ("app", "equals", "notepad", "cat-personal", 100),
     ("app", "equals", "mspaint", "cat-personal", 100),
 ];
+
+// Quy tắc ứng dụng iOS mặc định (tên hiển thị trên iPhone, kể cả bản tiếng Việt). Khớp "bằng", ưu tiên 100.
+const SEED_IOS_RULES: &[(&str, &str)] = &[
+    ("tiktok", "cat-ent"), ("facebook", "cat-ent"), ("instagram", "cat-ent"), ("youtube", "cat-ent"),
+    ("netflix", "cat-ent"), ("twitch", "cat-ent"), ("reddit", "cat-ent"), ("threads", "cat-ent"), ("snapchat", "cat-ent"),
+    ("x", "cat-comm"), ("twitter", "cat-comm"), ("messenger", "cat-comm"), ("whatsapp", "cat-comm"), ("tin nhắn", "cat-comm"),
+    ("messages", "cat-comm"), ("gmail", "cat-comm"), ("mail", "cat-comm"), ("thư", "cat-comm"), ("zoom", "cat-comm"), ("meet", "cat-comm"),
+    ("notion", "cat-work"), ("onenote", "cat-work"), ("word", "cat-work"), ("powerpoint", "cat-work"), ("chatgpt", "cat-work"),
+    ("claude", "cat-work"), ("gemini", "cat-work"), ("github", "cat-work"), ("trello", "cat-work"), ("asana", "cat-work"),
+    ("duolingo", "cat-learning"), ("coursera", "cat-learning"), ("udemy", "cat-learning"), ("anki", "cat-learning"), ("elsa speak", "cat-learning"),
+    ("cài đặt", "cat-personal"), ("settings", "cat-personal"), ("điện thoại", "cat-personal"), ("phone", "cat-personal"),
+    ("ảnh", "cat-personal"), ("photos", "cat-personal"), ("camera", "cat-personal"), ("bản đồ", "cat-personal"), ("maps", "cat-personal"),
+    ("đồng hồ", "cat-personal"), ("clock", "cat-personal"), ("ví", "cat-personal"), ("wallet", "cat-personal"), ("app store", "cat-personal"),
+    ("ghi chú", "cat-personal"), ("notes", "cat-personal"), ("lịch", "cat-personal"), ("calendar", "cat-personal"),
+];
+
+fn seed_ios_rules(conn: &Connection) -> Result<()> {
+    let now = now_ms();
+    for (i, (app, cat)) in SEED_IOS_RULES.iter().enumerate() {
+        conn.execute(
+            "INSERT OR IGNORE INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,category_id,source,created_at,updated_at)
+             VALUES(?1,'seed',?2,100,'app','equals',?3,?4,'user',?5,?5)",
+            params![format!("rule-seed-i-{:03}", i + 1), format!("app: {app}"), app, cat, now],
+        )?;
+    }
+    Ok(())
+}
 
 fn seed_defaults(conn: &Connection) -> Result<()> {
     let now = now_ms();

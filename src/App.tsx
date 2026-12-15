@@ -44,6 +44,7 @@ const SUBTITLES: Partial<Record<Page, string>> = {
   rules: "Chủ đề, thời gian mục tiêu và quy tắc phân loại (dùng chung Windows và iPhone)",
   settings: "Cấu hình theo dõi, URL và AI",
   reports: "So sánh hiệu quả giữa các ngày",
+  planner: "Lịch việc cần làm: xem theo ngày, tuần, tháng",
   "ios-import": "Nhập thời gian sử dụng từ ảnh chụp Screen Time",
 };
 
@@ -142,7 +143,7 @@ export default function App() {
   const isToday = offset === 0;
   const dateMs = day?.day_start_ms ?? Date.now() + offset * 86400000;
   const ios = device === "ios";
-  const showDayNav = page === "today" || page === "planner" || (page === "timeline" && !ios);
+  const showDayNav = page === "today" || (page === "timeline" && !ios);
 
   const title =
     page === "reports" ? (ios ? "Báo cáo iPhone" : "Báo cáo")
@@ -216,7 +217,7 @@ export default function App() {
               onSaved={(d) => { setOffset(offsetOf(d)); setImportDay(d); refreshIos(); }}
             />
           )}
-          {page === "planner" && <PlannerPage day={day} offset={offset} onChanged={refreshDay} notify={notify} />}
+          {page === "planner" && <PlannerPage onChanged={refreshDay} notify={notify} />}
           {page === "reports" && (ios ? <IosReportsPage notify={notify} /> : <ReportsPage notify={notify} />)}
           {page === "timeline" && !ios && <Timeline day={day} onChanged={refreshDay} notify={notify} />}
           {page === "rules" && <RulesPage key={device} scope={device} onChanged={changed} notify={notify} />}

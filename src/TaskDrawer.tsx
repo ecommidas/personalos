@@ -1,0 +1,119 @@
+import { useEffect, useState } from "react";
+import { api, errText, type Category, type TaskItem } from "./api";
+import { Modal } from "./widgets";
+
+/** Khung chi tiết một việc: tên, ngày, chủ đề, ước lượng, ghi chú, việc con. id = null: tạo mới. */
+export default function TaskDrawer({
+  id,
+  defaultDate,
+  cats,
+  onClose,
+  onChanged,
+  notify,
+}: {
+  id: string | null;
+  defaultDate: string;
+  cats: Category[];
+  onClose: () => void;
+  onChanged: () => void;
+  notify: (m: string) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(defaultDate);
+  const [cat, setCat] = useState("");
+  const [est, setEst] = useState(30);
+  const [notes, setNotes] = useState("");
+  const [items, setItems] = useState<TaskItem[]>([]);
+  const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
+  const [newItem, setNewItem] = useState("");
+  const [confirmDel, setConfirmDel] = useState(false);
+
+  const load = async (tid: string) => {
+    const d = await api.taskDetail(tid);
+    setTitle(d.card.title);
+    setDate(d.card.planned_date ?? "");
+    setCat(d.card.category_id ?? "");
+    setEst(d.card.est_minutes);
+    setNotes(d.card.notes ?? "");
+    setItems(d.items);
+  };
+  useEffect(() => { if (id) load(id).catch((e) => notify(errText(e))); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (e) { notify(errText(e)); } };
+
+  const save = () =>
+    run(async () => {
+      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes });
+      if (!id) for (const t of pending) await api.addItem(tid, t);
+      notify(id ? "Đã lưu việc" : "Đã thêm việc");
+      onChanged();
+      onClose();
+    });
+
+  const addItem = () =>
+    run(async () => {
+      const t = newItem.trim();
+      if (!t) return;
+      if (id) { await api.addItem(id, t); await load(id); onChanged(); } else setPending((p) => [...p, t]);
+      setNewItem("");
+    });
+
+  return (
+    <Modal title={id ? "Chi tiết việc" : "Việc mới"} onClose={onClose}>
+      <label className="fld">Tên việc
+        <input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
+      </label>
+      <div className="row-inline">
+        <label className="fld">Ngày
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label className="fld">Chủ đề
+          <select value={cat} onChange={(e) => setCat(e.target.value)}>
+            <option value="">Không chọn</option>
+            {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        <label className="fld">Ước lượng (phút)
+          <input type="number" min={1} max={1440} value={est} onChange={(e) => setEst(Math.max(1, Number(e.target.value) || 1))} />
+        </label>
+      </div>
+      <button className="link left" onClick={() => setDate("")} disabled={!date}>Bỏ ngày (chuyển về “Chưa lên lịch”)</button>
+      <label className="fld">Ghi chú
+        <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
+      </label>
+
+      <div className="fld">
+        <span>Việc con {id ? (items.length ? `(${items.filter((i) => i.done).length}/${items.length})` : "") : pending.length ? `(${pending.length})` : ""}</span>
+        <ul className="subitems">
+          {items.map((i) => (
+            <li key={i.id} className={i.done ? "done" : ""}>
+              <label>
+                <input type="checkbox" checked={i.done} onChange={(e) => run(async () => { await api.setItemDone(i.id, e.target.checked); await load(id!); onChanged(); })} />
+                <span>{i.title}</span>
+              </label>
+              <button className="link danger" onClick={() => run(async () => { await api.deleteItem(i.id); await load(id!); onChanged(); })}>Xóa</button>
+            </li>
+          ))}
+          {pending.map((t, k) => (
+            <li key={`p${k}`}>
+              <label><input type="checkbox" disabled /><span>{t}</span></label>
+              <button className="link danger" onClick={() => setPending((p) => p.filter((_, j) => j !== k))}>Xóa</button>
+            </li>
+          ))}
+        </ul>
+        <div className="row-inline">
+          <input className="grow" value={newItem} placeholder="Thêm việc con rồi Enter" onChange={(e) => setNewItem(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addItem()} />
+          <button onClick={addItem} disabled={!newItem.trim()}>Thêm</button>
+        </div>
+      </div>
+
+      <div className="actions">
+        <button className="primary" disabled={!title.trim()} onClick={save}>Lưu</button>
+        <button onClick={onClose}>Đóng</button>
+        {id && (confirmDel
+          ? <button className="danger-solid" onClick={() => run(async () => { await api.deleteTask(id); notify("Đã xóa việc"); onChanged(); onClose(); })}>Bấm lần nữa để xóa</button>
+          : <button className="danger-outline" onClick={() => setConfirmDel(true)}>Xóa việc</button>)}
+      </div>
+    </Modal>
+  );
+}

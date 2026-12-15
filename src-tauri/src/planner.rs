@@ -33,7 +33,11 @@ pub struct TaskInput {
     pub title: String,
     pub category_id: Option<String>,
     pub est_minutes: i64,
+    /// YYYY-MM-DD, hoặc rỗng = chưa lên lịch.
     pub planned_date: String,
+    /// None = giữ nguyên ghi chú cũ; chuỗi rỗng = xóa ghi chú.
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 pub fn list_tasks(conn: &Connection, date: &str) -> Vec<TaskDto> {
@@ -72,7 +76,12 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
     if !(1..=1440).contains(&t.est_minutes) {
         return Err("Thời gian ước lượng phải từ 1 đến 1440 phút".into());
     }
-    NaiveDate::parse_from_str(&t.planned_date, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
+    if !t.planned_date.is_empty() {
+        NaiveDate::parse_from_str(&t.planned_date, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
+    }
+    if t.notes.as_ref().map(|n| n.chars().count() > 4000).unwrap_or(false) {
+        return Err("Ghi chú tối đa 4000 ký tự".into());
+    }
     let conn = lock_db(sh);
     let cat = t.category_id.filter(|c| !c.is_empty());
     if let Some(c) = &cat {
@@ -88,8 +97,9 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
     match t.id {
         Some(id) => {
             conn.execute(
-                "UPDATE tasks SET title=?1, category_id=?2, est_minutes=?3, planned_date=?4, updated_at=?5 WHERE id=?6 AND deleted=0",
-                params![title, cat, t.est_minutes, t.planned_date, now, id],
+                "UPDATE tasks SET title=?1, category_id=?2, est_minutes=?3, planned_date=?4, updated_at=?5,
+                 notes = CASE WHEN ?7 IS NULL THEN notes ELSE NULLIF(?7,'') END WHERE id=?6 AND deleted=0",
+                params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes],
             )
             .map_err(|e| e.to_string())?;
             Ok(id)
@@ -100,9 +110,9 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
                 .query_row("SELECT COALESCE(MAX(sort_order),0)+1 FROM tasks WHERE planned_date=?1", [&t.planned_date], |r| r.get(0))
                 .unwrap_or(1);
             conn.execute(
-                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
-                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now],
+                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?8,?8)",
+                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default()],
             )
             .map_err(|e| e.to_string())?;
             Ok(id)
@@ -138,6 +148,163 @@ pub fn carry_over(sh: &Shared, to_offset: i32) -> Result<String, String> {
         )
         .map_err(|e| e.to_string())?;
     Ok(if n == 0 { "Không có việc chưa xong nào để chuyển".to_string() } else { format!("Đã chuyển {n} việc chưa xong sang ngày này") })
+}
+
+// ---------------------------------------------------------------- Kế hoạch dạng lịch
+
+#[derive(Serialize, Clone)]
+pub struct TaskCard {
+    pub id: String,
+    pub title: String,
+    pub category_id: Option<String>,
+    pub category_name: Option<String>,
+    pub color: Option<String>,
+    pub est_minutes: i64,
+    /// None = chưa lên lịch
+    pub planned_date: Option<String>,
+    pub done: bool,
+    pub notes: Option<String>,
+    pub items_total: i64,
+    pub items_done: i64,
+}
+
+#[derive(Serialize)]
+pub struct TaskItem {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
+#[derive(Serialize)]
+pub struct TaskDetail {
+    pub card: TaskCard,
+    pub items: Vec<TaskItem>,
+}
+
+const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.est_minutes, t.planned_date, t.done, t.notes,
+    (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0),
+    (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1)
+    FROM tasks t LEFT JOIN work_categories c ON c.id = t.category_id AND c.deleted = 0";
+
+fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
+    let date: String = r.get(6)?;
+    Ok(TaskCard {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        category_id: r.get(2)?,
+        category_name: r.get(3)?,
+        color: r.get(4)?,
+        est_minutes: r.get(5)?,
+        planned_date: if date.is_empty() { None } else { Some(date) },
+        done: r.get::<_, i64>(7)? != 0,
+        notes: r.get(8)?,
+        items_total: r.get(9)?,
+        items_done: r.get(10)?,
+    })
+}
+
+/// Việc trong khoảng ngày [from, to] (YYYY-MM-DD), kèm kho "chưa lên lịch" nếu `backlog`.
+pub fn range_cards(sh: &Shared, from: &str, to: &str, backlog: bool) -> Result<Vec<TaskCard>, String> {
+    NaiveDate::parse_from_str(from, "%Y-%m-%d").map_err(|_| "Ngày bắt đầu không hợp lệ")?;
+    NaiveDate::parse_from_str(to, "%Y-%m-%d").map_err(|_| "Ngày kết thúc không hợp lệ")?;
+    let conn = lock_db(sh);
+    let sql = format!(
+        "{CARD_SQL} WHERE t.deleted = 0 AND ((t.planned_date BETWEEN ?1 AND ?2 AND t.planned_date <> '') OR (?3 = 1 AND t.planned_date = ''))
+         ORDER BY t.planned_date ASC, t.done ASC, t.sort_order ASC, t.created_at ASC"
+    );
+    let mut st = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = st.query_map(params![from, to, backlog as i64], card_of).map_err(|e| e.to_string())?;
+    Ok(rows.flatten().collect())
+}
+
+/// Việc chưa xong ở các ngày trước hôm nay.
+pub fn overdue_cards(sh: &Shared) -> Vec<TaskCard> {
+    let conn = lock_db(sh);
+    let today = date_string(0);
+    let sql = format!("{CARD_SQL} WHERE t.deleted = 0 AND t.done = 0 AND t.planned_date <> '' AND t.planned_date < ?1 ORDER BY t.planned_date ASC, t.created_at ASC LIMIT 200");
+    let Ok(mut st) = conn.prepare(&sql) else { return Vec::new() };
+    let Ok(rows) = st.query_map([today], card_of) else { return Vec::new() };
+    rows.flatten().collect()
+}
+
+pub fn task_detail(sh: &Shared, id: &str) -> Result<TaskDetail, String> {
+    let conn = lock_db(sh);
+    let card = conn
+        .query_row(&format!("{CARD_SQL} WHERE t.id = ?1 AND t.deleted = 0"), [id], card_of)
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or("Không tìm thấy việc")?;
+    let mut items = Vec::new();
+    if let Ok(mut st) = conn.prepare("SELECT id, title, done FROM task_items WHERE task_id=?1 AND deleted=0 ORDER BY sort_order ASC, created_at ASC") {
+        if let Ok(rows) = st.query_map([id], |r| Ok(TaskItem { id: r.get(0)?, title: r.get(1)?, done: r.get::<_, i64>(2)? != 0 })) {
+            items.extend(rows.flatten());
+        }
+    }
+    Ok(TaskDetail { card, items })
+}
+
+/// Kéo thả: đổi ngày (None = đưa về "chưa lên lịch").
+pub fn move_task(sh: &Shared, id: &str, date: Option<String>) -> Result<(), String> {
+    let d = date.unwrap_or_default();
+    if !d.is_empty() {
+        NaiveDate::parse_from_str(&d, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
+    }
+    lock_db(sh)
+        .execute("UPDATE tasks SET planned_date=?1, updated_at=?2 WHERE id=?3 AND deleted=0", params![d, db::now_ms(), id])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Chuyển mọi việc quá hạn sang ngày `to`.
+pub fn move_overdue(sh: &Shared, to: &str) -> Result<String, String> {
+    NaiveDate::parse_from_str(to, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
+    let n = lock_db(sh)
+        .execute(
+            "UPDATE tasks SET planned_date=?1, updated_at=?2 WHERE done=0 AND deleted=0 AND planned_date <> '' AND planned_date < ?3",
+            params![to, db::now_ms(), date_string(0)],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(if n == 0 { "Không có việc quá hạn".to_string() } else { format!("Đã chuyển {n} việc quá hạn sang {to}") })
+}
+
+pub fn add_item(sh: &Shared, task_id: &str, title: &str) -> Result<String, String> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 200 {
+        return Err("Tên việc con phải có từ 1 đến 200 ký tự".into());
+    }
+    let conn = lock_db(sh);
+    let exists: Option<i64> = conn
+        .query_row("SELECT 1 FROM tasks WHERE id=?1 AND deleted=0", [task_id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if exists.is_none() {
+        return Err("Không tìm thấy việc".into());
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = db::now_ms();
+    let order: i64 = conn
+        .query_row("SELECT COALESCE(MAX(sort_order),0)+1 FROM task_items WHERE task_id=?1", [task_id], |r| r.get(0))
+        .unwrap_or(1);
+    conn.execute(
+        "INSERT INTO task_items(id,device_id,task_id,title,sort_order,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
+        params![id, sh.device_id, task_id, title, order, now],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+pub fn set_item_done(sh: &Shared, id: &str, done: bool) -> Result<(), String> {
+    lock_db(sh)
+        .execute("UPDATE task_items SET done=?1, updated_at=?2 WHERE id=?3 AND deleted=0", params![done as i64, db::now_ms(), id])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn delete_item(sh: &Shared, id: &str) -> Result<(), String> {
+    lock_db(sh)
+        .execute("UPDATE task_items SET deleted=1, updated_at=?1 WHERE id=?2", params![db::now_ms(), id])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------- Mục tiêu

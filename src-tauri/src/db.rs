@@ -179,6 +179,23 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.execute_batch("PRAGMA user_version = 7;")?;
         tx.commit()?;
     }
+    if version < 8 {
+        // Kế hoạch dạng lịch: ghi chú cho việc, việc con (checklist trong thẻ). planned_date = '' nghĩa là "chưa lên lịch".
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN notes TEXT;
+             CREATE TABLE task_items (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+               task_id TEXT NOT NULL REFERENCES tasks(id),
+               title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+               sort_order INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_task_items_task ON task_items(task_id);
+             PRAGMA user_version = 8;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

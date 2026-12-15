@@ -52,6 +52,21 @@ export type Metrics = {
   best_window: Win | null;
 };
 export type Task = { id: string; title: string; category_id: string | null; category_name: string | null; color: string | null; est_minutes: number; planned_date: string; done: boolean };
+export type TaskCard = {
+  id: string;
+  title: string;
+  category_id: string | null;
+  category_name: string | null;
+  color: string | null;
+  est_minutes: number;
+  planned_date: string | null;
+  done: boolean;
+  notes: string | null;
+  items_total: number;
+  items_done: number;
+};
+export type TaskItem = { id: string; title: string; done: boolean };
+export type TaskDetail = { card: TaskCard; items: TaskItem[] };
 export type PlanRow = { category_id: string | null; name: string; color: string; planned_ms: number; actual_ms: number };
 export type GoalRow = { scope: string; id: string; category_id: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
 export type ReportDay = {
@@ -215,7 +230,15 @@ export const api = {
   iosReport: (days: number) => invoke<IosReportDay[]>("get_ios_report", { days }),
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
-  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string }) => invoke<string>("save_task", { task }),
+  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null }) => invoke<string>("save_task", { task }),
+  taskRange: (from: string, to: string, backlog: boolean) => invoke<TaskCard[]>("get_task_range", { from, to, backlog }),
+  overdueTasks: () => invoke<TaskCard[]>("get_overdue_tasks"),
+  taskDetail: (id: string) => invoke<TaskDetail>("get_task_detail", { id }),
+  moveTask: (id: string, date: string | null) => invoke<void>("move_task", { id, date }),
+  moveOverdue: (to: string) => invoke<string>("move_overdue_tasks", { to }),
+  addItem: (taskId: string, title: string) => invoke<string>("add_task_item", { taskId, title }),
+  setItemDone: (id: string, done: boolean) => invoke<void>("set_task_item_done", { id, done }),
+  deleteItem: (id: string) => invoke<void>("delete_task_item", { id }),
   setTaskDone: (id: string, done: boolean) => invoke<void>("set_task_done", { id, done }),
   deleteTask: (id: string) => invoke<void>("delete_task", { id }),
   carryOver: (toOffset: number) => invoke<string>("carry_over_tasks", { toOffset }),

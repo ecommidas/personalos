@@ -2,6 +2,18 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M6a.3: Kế hoạch dạng lịch
+- **Kế hoạch** là lịch việc cần làm với ba chế độ xem **Ngày | Tuần | Tháng** (nút ‹ Hôm nay ›, nhãn kỳ đang xem).
+  - **Tháng:** lưới T2–CN, mỗi ô có ngày, tối đa 3 thẻ (màu theo chủ đề, gạch ngang khi xong), "+N nữa", tiến độ x/y; bấm số ngày để mở chế độ Ngày.
+  - **Tuần:** 7 cột theo ngày (tiêu đề có tiến độ và giờ ước lượng, ô thêm nhanh ở cuối cột) và cột **Chưa lên lịch**.
+  - **Ngày:** form thêm việc (chủ đề, ước lượng, nút nhanh 15m–2h, tùy chọn "Chưa lên lịch"), danh sách Cần làm / Đã xong, tiến độ ngày, kho Chưa lên lịch bên phải ("Đưa vào ngày này").
+- **Thẻ việc:** ô tích hoàn thành, tên, chủ đề, ước lượng, số việc con, ghi chú. **Kéo thả** thẻ sang ngày khác (tuần, tháng) hoặc vào/ra khỏi Chưa lên lịch. Bấm vào thẻ mở khung chi tiết: tên, ngày, chủ đề, ước lượng, **ghi chú**, **việc con** (checklist), xóa.
+- **Việc quá hạn** (chưa xong ở ngày đã qua) được tô đỏ; thanh cảnh báo có nút "Chuyển tất cả sang hôm nay".
+- **Lọc:** theo chủ đề, trạng thái (Tất cả / Chưa xong / Đã xong), tìm theo tên hoặc ghi chú. Dải tóm tắt cho kỳ đang xem: số việc xong và ước lượng.
+- Trang Hôm nay vẫn dùng danh sách việc của hôm nay (tích hoàn thành ngay tại đó).
+- Cửa sổ Tauri bật kéo thả HTML5 (`dragDropEnabled: false`), đồng thời giúp kéo thả ảnh vào trang Nhập dữ liệu iOS hoạt động.
+- Chưa có: việc lặp lại (làm ở đợt sau).
+
 ## M6a.2: menu và tên gọi
 - Menu Windows: **Hôm nay, Kế hoạch, Báo cáo, Chủ đề & Phân loại, LOG, Cài đặt** (Dòng thời gian đổi tên thành **LOG** và nằm ngay trên Cài đặt). Menu iOS: Hôm nay, Nhập dữ liệu, Kế hoạch, Báo cáo, Chủ đề & Phân loại, Cài đặt.
 - **Chủ đề & Phân loại** gộp Mục tiêu và Quy tắc & Danh mục, gồm 3 tab:
@@ -185,3 +197,11 @@ File: `src-tauri/target/release/personalos.exe`. Copy exe sang thư mục bất 
 5. Quy tắc & Danh mục → Chưa phân loại: có các ứng dụng iOS chưa phân loại; gán nhóm một lần.
 6. iOS → Mục tiêu: đặt Giải trí tối đa 1 giờ/ngày: thanh đỏ khi vượt. Chuyển sang Windows: mục tiêu Windows không bị ảnh hưởng.
 7. iOS → Báo cáo: biểu đồ nhiều ngày, bảng so sánh với Windows.
+
+## Kiểm thử thủ công: Kế hoạch dạng lịch
+1. Kế hoạch → Tuần: thêm vài việc bằng ô "+ Thêm việc, Enter" ở các cột ngày; kéo một thẻ sang cột ngày khác và vào cột Chưa lên lịch.
+2. Mở một thẻ: sửa ghi chú, thêm việc con, tích việc con; thẻ hiện "việc con 1/2".
+3. Tháng: kiểm tra mỗi ô hiện tối đa 3 thẻ và "+N nữa"; kéo thẻ giữa các ô.
+4. Ngày: tích xong một việc, kiểm tra tiến độ ngày; "Đưa vào ngày này" từ Chưa lên lịch.
+5. Tạo một việc ở ngày hôm qua và để chưa xong: thấy cảnh báo quá hạn, bấm "Chuyển tất cả sang hôm nay".
+6. Chuyển sang Hôm nay: "Ưu tiên trong ngày" khớp danh sách của hôm nay.

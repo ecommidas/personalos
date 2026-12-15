@@ -190,6 +190,38 @@ fn get_goals(sh: State<'_, Arc<Shared>>, scope: String) -> Vec<planner::GoalRow>
     planner::list_goals(&sh, &scope)
 }
 #[tauri::command]
+fn get_task_range(sh: State<'_, Arc<Shared>>, from: String, to: String, backlog: bool) -> Result<Vec<planner::TaskCard>, String> {
+    planner::range_cards(&sh, &from, &to, backlog)
+}
+#[tauri::command]
+fn get_overdue_tasks(sh: State<'_, Arc<Shared>>) -> Vec<planner::TaskCard> {
+    planner::overdue_cards(&sh)
+}
+#[tauri::command]
+fn get_task_detail(sh: State<'_, Arc<Shared>>, id: String) -> Result<planner::TaskDetail, String> {
+    planner::task_detail(&sh, &id)
+}
+#[tauri::command]
+fn move_task(sh: State<'_, Arc<Shared>>, id: String, date: Option<String>) -> Result<(), String> {
+    planner::move_task(&sh, &id, date)
+}
+#[tauri::command]
+fn move_overdue_tasks(sh: State<'_, Arc<Shared>>, to: String) -> Result<String, String> {
+    planner::move_overdue(&sh, &to)
+}
+#[tauri::command]
+fn add_task_item(sh: State<'_, Arc<Shared>>, task_id: String, title: String) -> Result<String, String> {
+    planner::add_item(&sh, &task_id, &title)
+}
+#[tauri::command]
+fn set_task_item_done(sh: State<'_, Arc<Shared>>, id: String, done: bool) -> Result<(), String> {
+    planner::set_item_done(&sh, &id, done)
+}
+#[tauri::command]
+fn delete_task_item(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    planner::delete_item(&sh, &id)
+}
+#[tauri::command]
 fn set_goal(sh: State<'_, Arc<Shared>>, goal: planner::GoalInput) -> Result<String, String> {
     planner::set_goal(&sh, goal)
 }
@@ -305,7 +337,8 @@ pub fn run() {
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
             get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime,
-            get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals
+            get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
+            get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

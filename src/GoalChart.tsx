@@ -84,7 +84,6 @@ export default function GoalChart({ goals, goGoals }: { goals: GoalRow[]; goGoal
               );
             })}
           </div>
-          <p className="hint">Viền cột = mục tiêu, phần tô = thực tế. Vượt mục tiêu tối thiểu hiện phần nhạt phía trên cột; vượt giới hạn tối đa (nhóm xao nhãng) hiện màu đỏ.</p>
         </>
       )}
     </div>

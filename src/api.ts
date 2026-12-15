@@ -219,6 +219,7 @@ export const api = {
   setTaskDone: (id: string, done: boolean) => invoke<void>("set_task_done", { id, done }),
   deleteTask: (id: string) => invoke<void>("delete_task", { id }),
   carryOver: (toOffset: number) => invoke<string>("carry_over_tasks", { toOffset }),
+  goals: (scope: Device) => invoke<GoalRow[]>("get_goals", { scope }),
   setGoal: (goal: { category_id: string; period: "day" | "week"; target_minutes: number; scope?: Device }) => invoke<string>("set_goal", { goal }),
   aiPreview: (days: number) => invoke<AiPreview>("ai_preview", { days }),
   aiClassify: (days: number) => invoke<AiRun>("ai_classify", { days }),

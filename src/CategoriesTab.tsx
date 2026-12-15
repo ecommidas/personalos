@@ -1,9 +1,26 @@
 import { useState } from "react";
-import { api, errText, KIND_LABEL, type Category } from "./api";
+import { api, errText, KIND_LABEL, type Category, type Device, type GoalRow } from "./api";
 import { Modal } from "./widgets";
 
-export default function CategoriesTab({ cats, reload, notify }: { cats: Category[]; reload: () => void; notify: (m: string) => void }) {
+type GoalDraft = { day?: string; week?: string };
+const toHours = (ms: number | undefined) => (ms ? String(Math.round((ms / 3600000) * 100) / 100) : "");
+const toMinutes = (h: string) => Math.round((Number(h.replace(",", ".")) || 0) * 60);
+
+export default function CategoriesTab({
+  cats,
+  goals,
+  scope,
+  reload,
+  notify,
+}: {
+  cats: Category[];
+  goals: GoalRow[];
+  scope: Device;
+  reload: () => void;
+  notify: (m: string) => void;
+}) {
   const [edits, setEdits] = useState<Record<string, Partial<Category>>>({});
+  const [gd, setGd] = useState<Record<string, GoalDraft>>({});
   const [adding, setAdding] = useState({ name: "", color: "#4f8cff", kind: "neutral" });
   const [del, setDel] = useState<Category | null>(null);
   const [target, setTarget] = useState<string>("");
@@ -11,61 +28,79 @@ export default function CategoriesTab({ cats, reload, notify }: { cats: Category
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (e) { notify(errText(e)); } };
   const val = <K extends keyof Category>(c: Category, k: K): Category[K] => (edits[c.id]?.[k] ?? c[k]) as Category[K];
   const set = (id: string, p: Partial<Category>) => setEdits((e) => ({ ...e, [id]: { ...e[id], ...p } }));
+  const goalMs = (cid: string, period: "day" | "week") => goals.find((g) => g.category_id === cid && g.period === period)?.target_ms;
+  const gval = (c: Category, period: "day" | "week") => gd[c.id]?.[period] ?? toHours(goalMs(c.id, period));
+  const gset = (id: string, p: GoalDraft) => setGd((d) => ({ ...d, [id]: { ...d[id], ...p } }));
+  const dirty = (c: Category) => !!edits[c.id] || !!gd[c.id];
+
+  const save = (c: Category) =>
+    run(async () => {
+      if (edits[c.id]) await api.saveCategory({ id: c.id, name: val(c, "name"), color: val(c, "color"), kind: val(c, "kind") });
+      for (const period of ["day", "week"] as const) {
+        const v = gd[c.id]?.[period];
+        if (v !== undefined) await api.setGoal({ category_id: c.id, period, target_minutes: toMinutes(v), scope });
+      }
+      setEdits((e) => { const n = { ...e }; delete n[c.id]; return n; });
+      setGd((d) => { const n = { ...d }; delete n[c.id]; return n; });
+      notify("Đã lưu chủ đề");
+      reload();
+    });
 
   return (
     <div>
-      <p className="hint">Loại nhóm dùng để tính chỉ số Focus Time và Distraction ở bước sau: <b>Có giá trị</b> (làm việc, học), <b>Trung tính</b>, <b>Xao nhãng</b>.</p>
-      <table className="rules">
-        <thead><tr><th>Màu</th><th>Tên nhóm</th><th>Loại</th><th className="n">Số quy tắc</th><th /></tr></thead>
+      <p className="hint">
+        Loại chủ đề dùng để tính Focus Time và Xao nhãng: <b>Có giá trị</b> (làm việc, học), <b>Trung tính</b>, <b>Xao nhãng</b>.
+        Thời gian mỗi ngày / mỗi tuần là mục tiêu cho <b>{scope === "ios" ? "iPhone" : "Windows"}</b> (đổi thiết bị ở thanh bên để đặt cho thiết bị kia).
+        Chủ đề loại Xao nhãng là <b>giới hạn tối đa</b>, các loại khác là <b>mức tối thiểu</b>. Để trống hoặc 0 để bỏ.
+      </p>
+      <table className="rules themes">
+        <thead>
+          <tr><th>Màu</th><th>Tên chủ đề</th><th>Loại</th><th className="n">Mỗi ngày (giờ)</th><th className="n">Mỗi tuần (giờ)</th><th className="n">Quy tắc</th><th /></tr>
+        </thead>
         <tbody>
           {cats.map((c) => (
             <tr key={c.id}>
               <td><input type="color" value={val(c, "color")} aria-label="Màu" onChange={(e) => set(c.id, { color: e.target.value })} /></td>
-              <td><input value={val(c, "name")} onChange={(e) => set(c.id, { name: e.target.value })} /></td>
+              <td><input value={val(c, "name")} onChange={(e) => set(c.id, { name: e.target.value })} aria-label="Tên chủ đề" /></td>
               <td>
                 <select value={val(c, "kind")} onChange={(e) => set(c.id, { kind: e.target.value })}>
                   {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               </td>
+              <td className="n"><input type="number" min={0} step={0.25} value={gval(c, "day")} placeholder={val(c, "kind") === "distracting" ? "tối đa" : "tối thiểu"} onChange={(e) => gset(c.id, { day: e.target.value })} aria-label={`Thời gian mỗi ngày: ${c.name}`} /></td>
+              <td className="n"><input type="number" min={0} step={0.5} value={gval(c, "week")} placeholder={val(c, "kind") === "distracting" ? "tối đa" : "tối thiểu"} onChange={(e) => gset(c.id, { week: e.target.value })} aria-label={`Thời gian mỗi tuần: ${c.name}`} /></td>
               <td className="n">{c.rule_count}</td>
               <td className="act">
-                {edits[c.id] && (
-                  <button className="link" onClick={() => run(async () => {
-                    await api.saveCategory({ id: c.id, name: val(c, "name"), color: val(c, "color"), kind: val(c, "kind") });
-                    setEdits((e) => { const n = { ...e }; delete n[c.id]; return n; });
-                    notify("Đã lưu nhóm");
-                    reload();
-                  })}>Lưu</button>
-                )}
+                {dirty(c) && <button className="link" onClick={() => save(c)}>Lưu</button>}
                 <button className="link danger" onClick={() => { setDel(c); setTarget(cats.find((x) => x.id !== c.id)?.id ?? ""); }}>Xóa</button>
               </td>
             </tr>
           ))}
           <tr className="newrow">
-            <td><input type="color" value={adding.color} aria-label="Màu nhóm mới" onChange={(e) => setAdding({ ...adding, color: e.target.value })} /></td>
-            <td><input placeholder="Tên nhóm mới (ví dụ: NFT WL)" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} /></td>
+            <td><input type="color" value={adding.color} aria-label="Màu chủ đề mới" onChange={(e) => setAdding({ ...adding, color: e.target.value })} /></td>
+            <td><input placeholder="Tên chủ đề mới (ví dụ: NFT WL)" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} /></td>
             <td>
               <select value={adding.kind} onChange={(e) => setAdding({ ...adding, kind: e.target.value })}>
                 {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </td>
-            <td />
+            <td /><td /><td />
             <td className="act">
-              <button className="primary" onClick={() => run(async () => { await api.saveCategory(adding); setAdding({ ...adding, name: "" }); notify("Đã thêm nhóm"); reload(); })}>Thêm</button>
+              <button className="primary" onClick={() => run(async () => { await api.saveCategory(adding); setAdding({ ...adding, name: "" }); notify("Đã thêm chủ đề"); reload(); })}>Thêm</button>
             </td>
           </tr>
         </tbody>
       </table>
 
       {del && (
-        <Modal title={`Xóa nhóm “${del.name}”`} onClose={() => setDel(null)}>
-          <p>Nhóm này có {del.rule_count} quy tắc. Chọn nơi chuyển các quy tắc và những lần sửa tay sang:</p>
+        <Modal title={`Xóa chủ đề “${del.name}”`} onClose={() => setDel(null)}>
+          <p>Chủ đề này có {del.rule_count} quy tắc. Chọn nơi chuyển các quy tắc và những lần sửa tay sang:</p>
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
             {cats.filter((c) => c.id !== del.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             <option value="">Không chuyển: xóa luôn các quy tắc đó</option>
           </select>
           <div className="actions">
-            <button className="primary" onClick={() => run(async () => { await api.deleteCategory(del.id, target || null); setDel(null); notify("Đã xóa nhóm"); reload(); })}>Xóa nhóm</button>
+            <button className="primary" onClick={() => run(async () => { await api.deleteCategory(del.id, target || null); setDel(null); notify("Đã xóa chủ đề"); reload(); })}>Xóa chủ đề</button>
             <button onClick={() => setDel(null)}>Hủy</button>
           </div>
         </Modal>

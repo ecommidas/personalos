@@ -6,46 +6,42 @@ import Timeline from "./Timeline";
 import RulesPage from "./RulesPage";
 import SettingsPage from "./SettingsPage";
 import PlannerPage from "./PlannerPage";
-import GoalsPage from "./GoalsPage";
 import ReportsPage from "./ReportsPage";
 import IosToday from "./IosToday";
 import IosImportPage from "./IosImportPage";
 import IosReportsPage from "./IosReportsPage";
 
-type Page = "today" | "timeline" | "planner" | "goals" | "reports" | "rules" | "settings" | "ios-import";
+type Page = "today" | "timeline" | "planner" | "reports" | "rules" | "settings" | "ios-import";
 
 const NAV: Record<Device, { id: Page; label: string }[]> = {
   windows: [
     { id: "today", label: "Hôm nay" },
-    { id: "timeline", label: "Dòng thời gian" },
     { id: "planner", label: "Kế hoạch" },
-    { id: "goals", label: "Mục tiêu" },
     { id: "reports", label: "Báo cáo" },
-    { id: "rules", label: "Quy tắc & Danh mục" },
+    { id: "rules", label: "Chủ đề & Phân loại" },
+    { id: "timeline", label: "LOG" },
     { id: "settings", label: "Cài đặt" },
   ],
   ios: [
     { id: "today", label: "Hôm nay" },
     { id: "ios-import", label: "Nhập dữ liệu" },
     { id: "planner", label: "Kế hoạch" },
-    { id: "goals", label: "Mục tiêu" },
     { id: "reports", label: "Báo cáo" },
-    { id: "rules", label: "Quy tắc & Danh mục" },
+    { id: "rules", label: "Chủ đề & Phân loại" },
     { id: "settings", label: "Cài đặt" },
   ],
 };
 
 const TITLES: Partial<Record<Page, string>> = {
-  rules: "Quy tắc & Danh mục",
+  rules: "Chủ đề & Phân loại",
   settings: "Cài đặt",
-  timeline: "Dòng thời gian",
+  timeline: "LOG",
   planner: "Kế hoạch",
-  goals: "Mục tiêu",
   reports: "Báo cáo",
   "ios-import": "Nhập dữ liệu iPhone",
 };
 const SUBTITLES: Partial<Record<Page, string>> = {
-  rules: "Quy tắc dùng chung cho Windows và iPhone",
+  rules: "Chủ đề, thời gian mục tiêu và quy tắc phân loại (dùng chung Windows và iPhone)",
   settings: "Cấu hình theo dõi, URL và AI",
   reports: "So sánh hiệu quả giữa các ngày",
   "ios-import": "Nhập thời gian sử dụng từ ảnh chụp Screen Time",
@@ -146,7 +142,7 @@ export default function App() {
   const isToday = offset === 0;
   const dateMs = day?.day_start_ms ?? Date.now() + offset * 86400000;
   const ios = device === "ios";
-  const showDayNav = page === "today" || page === "planner" || page === "goals" || (page === "timeline" && !ios);
+  const showDayNav = page === "today" || page === "planner" || (page === "timeline" && !ios);
 
   const title =
     page === "reports" ? (ios ? "Báo cáo iPhone" : "Báo cáo")
@@ -221,10 +217,9 @@ export default function App() {
             />
           )}
           {page === "planner" && <PlannerPage day={day} offset={offset} onChanged={refreshDay} notify={notify} />}
-          {page === "goals" && <GoalsPage key={device} day={ios ? iosDay : day} scope={device} onChanged={changed} notify={notify} />}
           {page === "reports" && (ios ? <IosReportsPage notify={notify} /> : <ReportsPage notify={notify} />)}
           {page === "timeline" && !ios && <Timeline day={day} onChanged={refreshDay} notify={notify} />}
-          {page === "rules" && <RulesPage onChanged={changed} notify={notify} />}
+          {page === "rules" && <RulesPage key={device} scope={device} onChanged={changed} notify={notify} />}
           {page === "settings" && <SettingsPage notify={notify} />}
 
           {status && (

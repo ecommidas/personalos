@@ -30,7 +30,7 @@ export default function Today({
   day: Day | null;
   isToday: boolean;
   onChanged: () => void;
-  goto: (p: "planner" | "goals") => void;
+  goto: (p: "planner" | "rules") => void;
   notify: (m: string) => void;
 }) {
   const state = status?.state ?? "running";
@@ -67,7 +67,7 @@ export default function Today({
           {day?.goal_percent != null ? (
             <span className="progress" aria-hidden><i style={{ width: `${Math.min(100, day.goal_percent)}%` }} /></span>
           ) : (
-            <button className="link left" onClick={() => goto("goals")}>Đặt mục tiêu giờ cho từng nhóm</button>
+            <button className="link left" onClick={() => goto("rules")}>Đặt thời gian cho từng chủ đề</button>
           )}
         </div>
       </section>
@@ -111,8 +111,8 @@ export default function Today({
 
       <section className="row3">
         <div className="panel">
-          <h2>Mục tiêu so với thực tế</h2>
-          {day ? <GoalChart goals={day.goals} goGoals={() => goto("goals")} /> : <p className="empty">…</p>}
+          <h2>Progress</h2>
+          {day ? <GoalChart goals={day.goals} goGoals={() => goto("rules")} /> : <p className="empty">…</p>}
         </div>
         <div className="panel insight">
           <h2>Nhận xét trong ngày</h2>

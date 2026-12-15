@@ -194,6 +194,12 @@ pub fn goal_rows(
     out
 }
 
+/// Danh sách mục tiêu của một thiết bị (windows | ios), chưa kèm thời gian thực tế.
+pub fn list_goals(sh: &Shared, scope: &str) -> Vec<GoalRow> {
+    let conn = lock_db(sh);
+    goal_rows(&conn, &HashMap::new(), &HashMap::new(), scope)
+}
+
 /// % hoàn thành mục tiêu ngày (chỉ các mục tiêu tối thiểu): tổng min(thực tế, mục tiêu) / tổng mục tiêu.
 pub fn goal_percent(rows: &[GoalRow]) -> Option<f64> {
     let day: Vec<&GoalRow> = rows.iter().filter(|g| g.period == "day" && !g.limit && g.target_ms > 0).collect();

@@ -2,6 +2,14 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M6a.2: menu và tên gọi
+- Menu Windows: **Hôm nay, Kế hoạch, Báo cáo, Chủ đề & Phân loại, LOG, Cài đặt** (Dòng thời gian đổi tên thành **LOG** và nằm ngay trên Cài đặt). Menu iOS: Hôm nay, Nhập dữ liệu, Kế hoạch, Báo cáo, Chủ đề & Phân loại, Cài đặt.
+- **Chủ đề & Phân loại** gộp Mục tiêu và Quy tắc & Danh mục, gồm 3 tab:
+  - **Chủ đề** (trước là Danh mục): tên, màu, loại (Có giá trị / Trung tính / Xao nhãng), thêm cột **thời gian mỗi ngày / mỗi tuần** cho từng chủ đề (mục tiêu của thiết bị đang chọn ở thanh bên; chủ đề Xao nhãng là giới hạn tối đa).
+  - **Phân loại** (trước là Quy tắc): giữ nguyên.
+  - **Chưa phân loại**: giữ nguyên.
+- Trang Hôm nay: biểu đồ đổi tên thành **Progress**, bỏ dòng chú thích dưới biểu đồ.
+
 ## M6a.1: chỉnh trang Hôm nay (Windows)
 - **Mục tiêu so với thực tế** thay cho "Kế hoạch so với thực tế": mỗi cột là mục tiêu của một nhóm (viền cột), thời gian thực tế tô bên trong cột. Vượt mục tiêu tối thiểu hiện phần nhạt phía trên cột; vượt giới hạn tối đa (nhóm xao nhãng) hiện màu đỏ. Chuyển **Ngày | Tuần**; nút **Chọn cột** chọn các nhóm được hiển thị (lựa chọn được nhớ). Chỉ các nhóm đã đặt mục tiêu mới có cột.
 - **Phân bổ thời gian:** chú giải hiện số giờ và phần trăm bên cạnh từng nhóm.

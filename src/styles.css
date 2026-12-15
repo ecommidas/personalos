@@ -306,3 +306,6 @@ table.importtbl tr.badrow input { border-color: var(--danger); }
 .gva-name { font-size: 12px; margin-top: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gva-val { color: var(--ink2); font-size: 11px; white-space: nowrap; }
 .legend li small { color: var(--ink2); }
+
+table.themes td.n input { width: 88px; }
+table.themes th.n, table.themes td.n { width: 120px; text-align: right; }

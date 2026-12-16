@@ -1,5 +1,5 @@
-import type { Block, CatTotal, GoalRow, SiteTotal } from "./api";
-import { fmtDuration } from "./format";
+import type { Block, CatTotal, GoalRow, Metrics, SiteTotal } from "./api";
+import { fmtDuration, fmtTime } from "./format";
 
 export function CatChip({ name, color }: { name: string; color: string }) {
   return (
@@ -165,5 +165,35 @@ export function GoalBars({ goals }: { goals: GoalRow[] }) {
         );
       })}
     </ul>
+  );
+}
+
+/** Mọi khung giờ tập trung trong ngày (đoạn liên tục ở chủ đề Có giá trị); phiên đủ dài được đánh dấu Deep Work. */
+export function FocusWindows({ runs, dayStart, dayEnd }: { runs: Metrics["focus_runs"]; dayStart: number; dayEnd: number }) {
+  if (runs.length === 0) return <p className="empty">Chưa có khung giờ tập trung nào (đoạn liên tục từ 10 phút ở nhóm loại “Có giá trị”).</p>;
+  const span = dayEnd - dayStart;
+  return (
+    <div>
+      <div className="fstrip" role="img" aria-label="Các khung giờ tập trung trong ngày">
+        {runs.map((r, i) => (
+          <div
+            key={i}
+            className={r.deep ? "frun deep" : "frun"}
+            style={{ left: `${((r.start_ms - dayStart) / span) * 100}%`, width: `${Math.max(((r.end_ms - r.start_ms) / span) * 100, 0.4)}%` }}
+            title={`${fmtTime(r.start_ms)} – ${fmtTime(r.end_ms)} · ${fmtDuration(r.ms)}${r.deep ? " · Deep Work" : ""}`}
+          />
+        ))}
+      </div>
+      <div className="fstrip-axis">{[0, 6, 12, 18, 24].map((h) => <span key={h} style={{ left: `${(h / 24) * 100}%` }}>{String(h).padStart(2, "0")}</span>)}</div>
+      <ul className="flist">
+        {runs.map((r, i) => (
+          <li key={i}>
+            <b>{fmtTime(r.start_ms)} – {fmtTime(r.end_ms)}</b>
+            <span>{fmtDuration(r.ms)}</span>
+            {r.deep ? <span className="badge deep">Deep Work</span> : <span className="badge">Tập trung</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

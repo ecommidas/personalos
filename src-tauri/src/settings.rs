@@ -29,6 +29,8 @@ pub struct Settings {
     pub ai_daily_limit: u64,
     /// Tự động hỏi AI nền mỗi ~30 phút cho các mục mới chưa khớp quy tắc.
     pub ai_auto_run: bool,
+    /// Khung giờ tập trung: một đoạn liên tục ở chủ đề "Có giá trị" từ ngần này phút trở lên (nhỏ hơn Deep Work).
+    pub focus_window_min_minutes: u64,
     /// Deep Work: một phiên liên tục có giá trị từ ngần này phút trở lên.
     pub deep_work_min_minutes: u64,
     /// Chen ngang không có giá trị ngắn hơn ngần này giây không làm đứt phiên Deep Work.
@@ -60,6 +62,7 @@ impl Default for Settings {
             ai_model: String::new(),
             ai_daily_limit: 20,
             ai_auto_run: false,
+            focus_window_min_minutes: 10,
             deep_work_min_minutes: 25,
             deep_work_tolerance_secs: 60,
             deep_work_gap_secs: 120,

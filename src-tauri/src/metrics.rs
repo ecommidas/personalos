@@ -11,6 +11,7 @@ use crate::report::Block;
 use serde::Serialize;
 
 pub struct Params {
+    pub focus_min_ms: i64,
     pub deep_min_ms: i64,
     pub tolerance_ms: i64,
     pub gap_ms: i64,
@@ -25,6 +26,15 @@ pub struct Window {
     pub ms: i64,
 }
 
+/// Một khung giờ tập trung: đoạn liên tục ở chủ đề "Có giá trị"; `deep` = đủ dài để là Deep Work.
+#[derive(Serialize, Clone, Default, Debug)]
+pub struct FocusRun {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub ms: i64,
+    pub deep: bool,
+}
+
 #[derive(Serialize, Clone, Default, Debug)]
 pub struct Metrics {
     pub total_ms: i64,
@@ -35,6 +45,8 @@ pub struct Metrics {
     /// Chỉ có khi đã hoạt động ít nhất 10 phút (số liệu quá ít thì không có ý nghĩa).
     pub switches_per_hour: Option<f64>,
     pub deep_sessions: Vec<Window>,
+    /// Mọi khung giờ tập trung trong ngày (theo thứ tự thời gian), gồm cả các phiên Deep Work.
+    pub focus_runs: Vec<FocusRun>,
     /// Khung 2 giờ có nhiều thời gian "Có giá trị" nhất (nếu từ 15 phút trở lên).
     pub best_window: Option<Window>,
 }
@@ -76,7 +88,11 @@ pub fn compute(blocks: &[Block], day_start: i64, p: &Params) -> Metrics {
     let mut run: Option<Run> = None;
     let close = |r: Option<Run>, m: &mut Metrics| {
         if let Some(r) = r {
-            if r.valuable >= p.deep_min_ms {
+            let deep = r.valuable >= p.deep_min_ms;
+            if r.valuable >= p.focus_min_ms.min(p.deep_min_ms) {
+                m.focus_runs.push(FocusRun { start_ms: r.start, end_ms: r.last_end, ms: r.valuable, deep });
+            }
+            if deep {
                 m.deep_ms += r.valuable;
                 m.deep_sessions.push(Window { start_ms: r.start, end_ms: r.last_end, ms: r.valuable });
             }

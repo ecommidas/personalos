@@ -41,6 +41,7 @@ pub struct RuleDto {
     pub category_id: String,
     pub category_name: String,
     pub category_color: String,
+    pub category_kind: String,
     pub source: String,
     pub enabled: bool,
 }
@@ -73,7 +74,7 @@ pub fn list_rules(sh: &Shared) -> Vec<RuleDto> {
     let mut out = Vec::new();
     let Ok(mut stmt) = conn.prepare(
         "SELECT r.id, r.name, r.priority, r.match_field, r.match_type, r.pattern, r.match_field2, r.match_type2, r.pattern2,
-                r.category_id, COALESCE(c.name,'(đã xóa)'), COALESCE(c.color,'#9aa7a3'), r.source, r.enabled
+                r.category_id, COALESCE(c.name,'(đã xóa)'), COALESCE(c.color,'#9aa7a3'), COALESCE(c.kind,'neutral'), r.source, r.enabled
          FROM classification_rules r LEFT JOIN work_categories c ON c.id = r.category_id
          WHERE r.deleted=0 ORDER BY r.priority ASC, r.updated_at DESC, r.id ASC",
     ) else {
@@ -93,8 +94,9 @@ pub fn list_rules(sh: &Shared) -> Vec<RuleDto> {
             category_id: r.get::<_, Option<String>>(9)?.unwrap_or_default(),
             category_name: r.get(10)?,
             category_color: r.get(11)?,
-            source: r.get(12)?,
-            enabled: r.get::<_, i64>(13)? != 0,
+            category_kind: r.get(12)?,
+            source: r.get(13)?,
+            enabled: r.get::<_, i64>(14)? != 0,
         })
     });
     if let Ok(rows) = rows {

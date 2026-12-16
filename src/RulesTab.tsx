@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errText, FIELD_LABEL, TYPE_LABEL, type BulkInput, type Category, type Rule, type RuleInput, type TestResult } from "./api";
+import { api, errText, FIELD_LABEL, KIND_LABEL, TYPE_LABEL, type BulkInput, type Category, type Rule, type RuleInput, type TestResult } from "./api";
 import { fmtDuration } from "./format";
+import { cmpKind, cmpName, usePersisted } from "./sorting";
 import { CatChip } from "./widgets";
 
 const empty = (cat: string): RuleInput => ({ priority: 50, field: "domain", mtype: "equals", pattern: "", category_id: cat, enabled: true });
@@ -51,6 +52,7 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
   const [bulkCat, setBulkCat] = useState("");
   const [bulkPrio, setBulkPrio] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
+  const [sort, setSort] = usePersisted<"priority" | "name" | "kind">("pos.sort.rules", "priority", ["priority", "name", "kind"]);
   const last = useRef<number | null>(null);
 
   const load = useCallback(async () => setRules(await api.rules()), []);
@@ -65,6 +67,8 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
   const shown = rules.filter(
     (r) => (!catFilter || r.category_id === catFilter) && (!q || `${condText(r)} ${r.category_name} ${r.name}`.toLowerCase().includes(q.toLowerCase())),
   );
+  if (sort === "name") shown.sort((a, b) => cmpName(a.category_name, b.category_name) || a.priority - b.priority);
+  if (sort === "kind") shown.sort((a, b) => cmpKind(a.category_kind, b.category_kind) || cmpName(a.category_name, b.category_name) || a.priority - b.priority);
   const chosen = shown.filter((r) => sel.has(r.id));
   const allOn = shown.length > 0 && chosen.length === shown.length;
 
@@ -97,6 +101,13 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
     <div>
       <div className="toolbar">
         <input className="search" placeholder="Tìm quy tắc…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="inl">Sắp xếp theo
+          <select value={sort} onChange={(e) => setSort(e.target.value as "priority" | "name" | "kind")} aria-label="Sắp xếp quy tắc">
+            <option value="priority">Ưu tiên (thứ tự xét)</option>
+            <option value="name">Tên nhóm</option>
+            <option value="kind">Loại</option>
+          </select>
+        </label>
         <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Lọc theo nhóm">
           <option value="">Mọi nhóm</option>
           {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -187,7 +198,7 @@ export default function RulesTab({ cats, onChanged, notify }: { cats: Category[]
               <td className="chk"><input type="checkbox" aria-label={`Chọn quy tắc ${r.name}`} checked={sel.has(r.id)} onChange={() => undefined} onClick={(e) => toggle(i, e.shiftKey)} /></td>
               <td className="n">{r.priority}</td>
               <td className="ellipsis" title={condText(r)}>{condText(r)}</td>
-              <td><CatChip name={r.category_name} color={r.category_color} /></td>
+              <td><CatChip name={r.category_name} color={r.category_color} /> <small className="kindtag">{KIND_LABEL[r.category_kind] ?? ""}</small></td>
               <td>{r.source === "feedback" ? "từ sửa tay" : "quy tắc"}</td>
               <td><input type="checkbox" checked={r.enabled} aria-label="Bật quy tắc" onChange={(e) => run(async () => { await api.setRuleEnabled(r.id, e.target.checked); await changed(); })} /></td>
               <td className="act">

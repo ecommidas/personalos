@@ -196,6 +196,13 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 9 {
+        // Mục tiêu tuần không còn nhập riêng: tự tính bằng mục tiêu ngày x 7.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute("UPDATE goals SET deleted=1, updated_at=?1 WHERE period='week' AND deleted=0", params![now_ms()])?;
+        tx.execute_batch("PRAGMA user_version = 9;")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

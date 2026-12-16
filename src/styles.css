@@ -367,3 +367,19 @@ button.link.left { text-align: left; padding: 0; }
 .subitems li { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
 .subitems li.done span { text-decoration: line-through; color: var(--ink2); }
 .subitems label { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; cursor: pointer; }
+
+/* ---- Khung giờ tập trung, sắp xếp ---- */
+.fstrip { position: relative; height: 16px; background: var(--bg); border-radius: 8px; overflow: hidden; }
+.frun { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 45%, var(--bg)); min-width: 3px; }
+.frun.deep { background: var(--accent); }
+.fstrip-axis { position: relative; height: 16px; color: var(--ink2); font-size: 11px; margin-bottom: 6px; }
+.fstrip-axis span { position: absolute; transform: translateX(-50%); }
+.fstrip-axis span:first-child { transform: none; }
+.fstrip-axis span:last-child { transform: translateX(-100%); }
+.flist { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 18px; }
+.flist li { display: flex; gap: 10px; align-items: center; }
+.flist li span:nth-child(2) { color: var(--ink2); margin-left: auto; font-variant-numeric: tabular-nums; }
+.badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--ink2); white-space: nowrap; }
+.badge.deep { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.kindtag { color: var(--ink2); font-size: 11px; margin-left: 6px; }
+.toolbar .inl { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; color: var(--ink2); }

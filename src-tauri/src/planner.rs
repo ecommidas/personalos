@@ -326,8 +326,9 @@ pub struct GoalRow {
     pub scope: String,
 }
 
+/// Có mục tiêu ngày nào không (mục tiêu tuần được suy ra từ đó, nên khi có mới cần tính tổng tuần).
 pub fn has_weekly(conn: &Connection, scope: &str) -> bool {
-    conn.query_row("SELECT 1 FROM goals WHERE period='week' AND scope=?1 AND deleted=0 LIMIT 1", [scope], |r| r.get::<_, i64>(0))
+    conn.query_row("SELECT 1 FROM goals WHERE period='day' AND scope=?1 AND deleted=0 LIMIT 1", [scope], |r| r.get::<_, i64>(0))
         .optional()
         .ok()
         .flatten()
@@ -344,20 +345,25 @@ pub fn goal_rows(
     let Ok(mut st) = conn.prepare(
         "SELECT g.id, g.category_id, c.name, COALESCE(c.color,'#9aa7a3'), c.kind, g.period, g.target_minutes
          FROM goals g JOIN work_categories c ON c.id = g.category_id AND c.deleted = 0
-         WHERE g.deleted = 0 AND g.scope = ?1 ORDER BY g.period ASC, c.sort_order ASC, c.name ASC",
+         WHERE g.deleted = 0 AND g.scope = ?1 AND g.period = 'day' ORDER BY c.sort_order ASC, c.name ASC",
     ) else {
         return out;
     };
     let rows = st.query_map([scope], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, i64>(6)?))
     });
+    let mut weeks = Vec::new();
     if let Ok(rows) = rows {
-        for (id, cid, name, color, kind, period, target) in rows.flatten() {
-            let src = if period == "week" { week_actual } else { day_actual };
-            let actual_ms = src.get(&Some(cid.clone())).copied().unwrap_or(0);
-            out.push(GoalRow { id, category_id: cid, name, color, limit: kind == "distracting", kind, period, target_ms: target * 60_000, actual_ms, scope: scope.to_string() });
+        for (id, cid, name, color, kind, _period, target) in rows.flatten() {
+            let limit = kind == "distracting";
+            let daily = day_actual.get(&Some(cid.clone())).copied().unwrap_or(0);
+            let weekly = week_actual.get(&Some(cid.clone())).copied().unwrap_or(0);
+            // Mục tiêu tuần = mục tiêu ngày (thiết lập gần nhất) x 7.
+            weeks.push(GoalRow { id: format!("{id}-week"), category_id: cid.clone(), name: name.clone(), color: color.clone(), limit, kind: kind.clone(), period: "week".into(), target_ms: target * 60_000 * 7, actual_ms: weekly, scope: scope.to_string() });
+            out.push(GoalRow { id, category_id: cid, name, color, limit, kind, period: "day".into(), target_ms: target * 60_000, actual_ms: daily, scope: scope.to_string() });
         }
     }
+    out.extend(weeks);
     out
 }
 
@@ -389,13 +395,11 @@ pub struct GoalInput {
 }
 
 pub fn set_goal(sh: &Shared, g: GoalInput) -> Result<String, String> {
-    let max = match g.period.as_str() {
-        "day" => 1440,
-        "week" => 10_080,
-        _ => return Err("Chu kỳ phải là ngày hoặc tuần".into()),
-    };
-    if g.target_minutes < 0 || g.target_minutes > max {
-        return Err(format!("Mục tiêu phải từ 0 đến {max} phút"));
+    if g.period != "day" {
+        return Err("Chỉ đặt mục tiêu theo ngày; mục tiêu tuần tự tính bằng mục tiêu ngày x 7".into());
+    }
+    if g.target_minutes < 0 || g.target_minutes > 1440 {
+        return Err("Mục tiêu ngày phải từ 0 đến 1440 phút".into());
     }
     let scope = g.scope.clone().unwrap_or_else(|| "windows".to_string());
     if scope != "windows" && scope != "ios" {

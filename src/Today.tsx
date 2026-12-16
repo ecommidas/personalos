@@ -3,7 +3,7 @@ import { fmtDuration, fmtTime } from "./format";
 import { api, errText } from "./api";
 import { dailyInsights } from "./insights";
 import GoalChart from "./GoalChart";
-import { ActivityBar, Donut, TopSites } from "./widgets";
+import { ActivityBar, Donut, FocusWindows, TopSites } from "./widgets";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
 
@@ -90,12 +90,17 @@ export default function Today({
             <b>{m ? `${m.switches} lần` : "…"}</b>
             <span className="sub">{m?.switches_per_hour != null ? `${m.switches_per_hour.toFixed(1)} lần/giờ` : "Chưa đủ dữ liệu"}</span>
           </div>
-          <div className="tile">
-            <span className="label">Khung giờ tập trung nhất</span>
-            <b>{m?.best_window ? `${fmtTime(m.best_window.start_ms)} – ${fmtTime(m.best_window.end_ms)}` : "—"}</b>
-            <span className="sub">{m?.best_window ? `${fmtDuration(m.best_window.ms)} có giá trị` : "Chưa đủ dữ liệu"}</span>
+          <div className="tile" title="Số đoạn liên tục ở nhóm loại “Có giá trị”; phiên đủ dài được tính là Deep Work">
+            <span className="label">Khung giờ tập trung</span>
+            <b>{m ? `${m.focus_runs.length} khung` : "…"}</b>
+            <span className="sub">{m ? `${m.focus_runs.filter((r) => r.deep).length} Deep Work` : ""}</span>
           </div>
         </div>
+      </section>
+
+      <section className="panel">
+        <h2>Khung giờ tập trung trong ngày</h2>
+        {day ? <FocusWindows runs={day.metrics.focus_runs} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
       </section>
 
       <section className="row2">

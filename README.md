@@ -2,6 +2,11 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M6a.4: mục tiêu tuần, sắp xếp, nhiều khung giờ tập trung
+- **Mục tiêu tuần = mục tiêu ngày × 7** (theo thiết lập ngày gần nhất); không còn ô nhập "Mỗi tuần". Các mục tiêu tuần đã nhập trước đây bị bỏ (thay bằng giá trị suy ra). Biểu đồ Progress chế độ Tuần dùng giá trị này.
+- **Chủ đề & Phân loại:** cột "Tên chủ đề" đổi thành **Nhóm**. Có ô **Sắp xếp theo**: ở tab Chủ đề theo *Tên nhóm* hoặc *Loại*; ở tab Phân loại theo *Ưu tiên (thứ tự xét, mặc định)*, *Tên nhóm* hoặc *Loại* (loại của nhóm). Lựa chọn được nhớ. Danh sách quy tắc hiện thêm loại của nhóm bên cạnh tên nhóm.
+- **Hôm nay → Khung giờ tập trung trong ngày:** liệt kê **mọi** khung giờ tập trung (đoạn liên tục từ `focus_window_min_minutes` = 10 phút ở nhóm loại Có giá trị), kèm thanh thời gian 00–24 và nhãn **Deep Work** cho phiên từ 25 phút trở lên. Thẻ "Khung giờ tập trung" hiện số khung và số phiên Deep Work. Nhận xét trong ngày liệt kê các khung dài nhất.
+
 ## M6a.3: Kế hoạch dạng lịch
 - **Kế hoạch** là lịch việc cần làm với ba chế độ xem **Ngày | Tuần | Tháng** (nút ‹ Hôm nay ›, nhãn kỳ đang xem).
   - **Tháng:** lưới T2–CN, mỗi ô có ngày, tối đa 3 thẻ (màu theo chủ đề, gạch ngang khi xong), "+N nữa", tiến độ x/y; bấm số ngày để mở chế độ Ngày.

@@ -49,6 +49,7 @@ export type Metrics = {
   switches: number;
   switches_per_hour: number | null;
   deep_sessions: Win[];
+  focus_runs: { start_ms: number; end_ms: number; ms: number; deep: boolean }[];
   best_window: Win | null;
 };
 export type Task = { id: string; title: string; category_id: string | null; category_name: string | null; color: string | null; est_minutes: number; planned_date: string; done: boolean };
@@ -148,6 +149,7 @@ export type Rule = {
   category_id: string;
   category_name: string;
   category_color: string;
+  category_kind: string;
   source: string;
   enabled: boolean;
 };
@@ -193,6 +195,7 @@ export type Settings = {
   ai_model: string;
   ai_daily_limit: number;
   ai_auto_run: boolean;
+  focus_window_min_minutes: number;
   deep_work_min_minutes: number;
   deep_work_tolerance_secs: number;
   deep_work_gap_secs: number;

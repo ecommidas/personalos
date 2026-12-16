@@ -11,7 +11,11 @@ export function dailyInsights(day: Day, isToday: boolean): { items: Insight[]; s
     return { items: [{ tone: "info", text: "Chưa đủ dữ liệu trong ngày này để đưa ra nhận xét." }], suggestion: null };
   }
 
-  if (m.best_window) {
+  if (m.focus_runs.length > 0) {
+    const top = [...m.focus_runs].sort((a, b) => b.ms - a.ms).slice(0, 3).sort((a, b) => a.start_ms - b.start_ms);
+    const list = top.map((r) => `${fmtTime(r.start_ms)} – ${fmtTime(r.end_ms)} (${fmtDuration(r.ms)})`).join(", ");
+    items.push({ tone: "good", text: `${m.focus_runs.length} khung giờ tập trung trong ngày${m.focus_runs.length > 3 ? ", dài nhất: " : ": "}${list}.` });
+  } else if (m.best_window) {
     items.push({ tone: "good", text: `Khung giờ tập trung tốt nhất: ${fmtTime(m.best_window.start_ms)} – ${fmtTime(m.best_window.end_ms)} (${fmtDuration(m.best_window.ms)} có giá trị).` });
   }
 

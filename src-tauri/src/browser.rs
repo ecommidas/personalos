@@ -199,11 +199,20 @@ mod imp {
             Outcome::NoOmnibox
         }
 
-        fn omnibox_outcome(&self, el: &IUIAutomationElement) -> Outcome {
+        /// Người dùng đang gõ trong ô địa chỉ khi phần tử đang giữ focus của hệ thống CHÍNH LÀ ô địa chỉ.
+        /// (Không dùng cờ HasKeyboardFocus của riêng ô địa chỉ: với giao diện Chrome mới nó gần như luôn báo đúng.)
+        fn is_typing(&self, el: &IUIAutomationElement) -> bool {
             unsafe {
-                if el.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false) {
-                    return Outcome::Typing;
+                match self.auto.GetFocusedElement() {
+                    Ok(f) => self.auto.CompareElements(&f, el).map(|b| b.as_bool()).unwrap_or(false),
+                    Err(_) => false,
                 }
+            }
+        }
+
+        fn omnibox_outcome(&self, el: &IUIAutomationElement) -> Outcome {
+            if self.is_typing(el) {
+                return Outcome::Typing;
             }
             match value_of(el) {
                 Ok(v) => Outcome::Url(v),
@@ -270,8 +279,7 @@ mod imp {
                 };
                 match root.FindFirst(TreeScope_Descendants, &self.by_class) {
                     Ok(el) => {
-                        let focus = el.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false);
-                        out.push_str(&format!("  Cách 1 (lớp OmniboxViewViews): THẤY, đang focus={focus}, giá trị: {:?}\n", value_of(&el)));
+                        out.push_str(&format!("  Cách 1 (lớp OmniboxViewViews): THẤY, đang gõ={}, giá trị: {:?}\n", self.is_typing(&el), value_of(&el)));
                     }
                     Err(e) => out.push_str(&format!("  Cách 1 (lớp OmniboxViewViews): không thấy ({e})\n")),
                 }
@@ -282,12 +290,23 @@ mod imp {
                         for i in 0..n.min(8) {
                             if let Ok(el) = arr.GetElement(i) {
                                 let class = el.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
+                                let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
+                                let name: String = el.CurrentName().map(|b| b.to_string()).unwrap_or_default().chars().take(30).collect();
+                                let flag = el.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false);
                                 let v = value_of(&el).map(|s| s.chars().take(80).collect::<String>());
-                                out.push_str(&format!("    #{i} class={class:?} giá trị={v:?}\n"));
+                                out.push_str(&format!(
+                                    "    #{i} class={class:?} id={aid:?} name={name:?} cờFocus={flag} đangGõ(so sánh)={} giá trị={v:?}\n",
+                                    self.is_typing(&el)
+                                ));
                             }
                         }
                     }
                     Err(e) => out.push_str(&format!("  Cách 2 (ô Edit): lỗi {e}\n")),
+                }
+                if let Ok(f) = self.auto.GetFocusedElement() {
+                    let class = f.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
+                    let name: String = f.CurrentName().map(|b| b.to_string()).unwrap_or_default().chars().take(30).collect();
+                    out.push_str(&format!("  Phần tử đang giữ focus hệ thống: class={class:?} name={name:?}\n"));
                 }
                 out.push_str("  Cây giao diện (tối đa 5 cấp, 120 nút, không đi vào nội dung trang):\n");
                 if let Ok(walker) = self.auto.ControlViewWalker() {

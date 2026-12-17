@@ -2,6 +2,9 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M6a.6: sửa lỗi không đọc được URL (nguyên nhân đã xác định)
+Báo cáo chẩn đoán cho thấy hai nguyên nhân: (1) Chrome mới không còn lớp `OmniboxViewViews` (ô địa chỉ giờ là phần tử Edit có `class="truncate"`), (2) cờ "đang có focus" của ô địa chỉ gần như luôn báo đúng nên 1819/1856 lần đọc bị loại nhầm là "đang gõ". Bản này nhận biết "đang gõ" bằng cách so sánh với phần tử đang giữ focus hệ thống (`GetFocusedElement`), và báo cáo chẩn đoán in thêm id/tên/cờ focus của từng ô Edit.
+
 ## M6a.5: sửa đọc URL và chẩn đoán
 - Đọc ô địa chỉ **bền hơn**: tự thử lại tối đa 3 lần (cây giao diện của Chrome đôi khi chưa dựng xong), có thêm cách tìm dự phòng (ô Edit nào có giá trị giống địa chỉ web) khi tên lớp `OmniboxViewViews` không còn đúng.
 - Dự phòng thứ ba: trang đang tải hiện chính URL làm tiêu đề ("github.com/a/b - Google Chrome") thì lấy URL từ tiêu đề.

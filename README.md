@@ -2,6 +2,11 @@
 
 Tauri 2 + React/TypeScript + Rust + SQLite. Windows 10/11.
 
+## M6a.5: sửa đọc URL và chẩn đoán
+- Đọc ô địa chỉ **bền hơn**: tự thử lại tối đa 3 lần (cây giao diện của Chrome đôi khi chưa dựng xong), có thêm cách tìm dự phòng (ô Edit nào có giá trị giống địa chỉ web) khi tên lớp `OmniboxViewViews` không còn đúng.
+- Dự phòng thứ ba: trang đang tải hiện chính URL làm tiêu đề ("github.com/a/b - Google Chrome") thì lấy URL từ tiêu đề.
+- **Cài đặt → Chung → Chẩn đoán đọc URL trình duyệt:** liệt kê các cửa sổ Chrome/Edge/Brave đang mở, thử từng cách đọc, in thống kê (thành công / đang gõ / không thấy ô địa chỉ / lỗi), lỗi gần nhất và một phần cây giao diện; có nút sao chép để gửi lại. Nếu URL vẫn không hiện, đây là thông tin cần để xác định nguyên nhân.
+
 ## M6a.4: mục tiêu tuần, sắp xếp, nhiều khung giờ tập trung
 - **Mục tiêu tuần = mục tiêu ngày × 7** (theo thiết lập ngày gần nhất); không còn ô nhập "Mỗi tuần". Các mục tiêu tuần đã nhập trước đây bị bỏ (thay bằng giá trị suy ra). Biểu đồ Progress chế độ Tuần dùng giá trị này.
 - **Chủ đề & Phân loại:** cột "Tên chủ đề" đổi thành **Nhóm**. Có ô **Sắp xếp theo**: ở tab Chủ đề theo *Tên nhóm* hoặc *Loại*; ở tab Phân loại theo *Ưu tiên (thứ tự xét, mặc định)*, *Tên nhóm* hoặc *Loại* (loại của nhóm). Lựa chọn được nhớ. Danh sách quy tắc hiện thêm loại của nhóm bên cạnh tên nhóm.

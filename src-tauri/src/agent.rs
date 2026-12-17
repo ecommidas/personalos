@@ -155,6 +155,10 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
                             url = e.url; // bỏ qua kết quả cũ từ lần xem trước của cùng tiêu đề
                         }
                     }
+                    // Dự phòng: trang đang tải hiện chính URL làm tiêu đề.
+                    if url.is_none() {
+                        url = urlutil::url_from_title(&fg.title);
+                    }
                 } else if !blank {
                     fg_key = None;
                 }

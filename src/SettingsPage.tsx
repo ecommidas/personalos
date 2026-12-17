@@ -9,6 +9,8 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
   const [ignore, setIgnore] = useState("");
   const [browsers, setBrowsers] = useState("");
   const [tab, setTab] = useState<Tab>("general");
+  const [diag, setDiag] = useState<string | null>(null);
+  const [diagBusy, setDiagBusy] = useState(false);
 
   useEffect(() => {
     api.settings().then((v) => { setS(v); setIgnore(v.ignore_apps.join("\n")); setBrowsers(v.browser_apps.join("\n")); });
@@ -74,6 +76,20 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
         </label>
       </div>
       <div className="actions"><button className="primary" onClick={() => save()}>Lưu cài đặt</button></div>
+
+      <h2 className="sec">Chẩn đoán đọc URL trình duyệt</h2>
+      <p className="hint">
+        Mở Chrome (hoặc Edge/Brave) với vài trang bất kỳ rồi bấm nút. PersonalOS thử đọc ô địa chỉ của từng cửa sổ trình duyệt đang mở và báo cáo chi tiết;
+        nếu URL không hiện trong LOG, hãy sao chép báo cáo này gửi lại để xác định nguyên nhân. Báo cáo có thể chứa tiêu đề và địa chỉ các trang bạn đang mở.
+      </p>
+      <div className="actions">
+        <button disabled={diagBusy} onClick={async () => {
+          setDiagBusy(true);
+          try { setDiag(await api.diagnoseUrls()); } catch (e) { notify(errText(e)); } finally { setDiagBusy(false); }
+        }}>{diagBusy ? "Đang kiểm tra…" : "Chẩn đoán đọc URL"}</button>
+        {diag && <button onClick={() => navigator.clipboard.writeText(diag).then(() => notify("Đã sao chép báo cáo"))}>Sao chép báo cáo</button>}
+      </div>
+      {diag && <pre className="raw">{diag}</pre>}
       </>)}
 
       {tab === "ai" && (<>

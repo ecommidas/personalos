@@ -249,6 +249,7 @@ export const api = {
   setGoal: (goal: { category_id: string; period: "day" | "week"; target_minutes: number; scope?: Device }) => invoke<string>("set_goal", { goal }),
   aiPreview: (days: number) => invoke<AiPreview>("ai_preview", { days }),
   aiClassify: (days: number) => invoke<AiRun>("ai_classify", { days }),
+  diagnoseUrls: () => invoke<string>("diagnose_urls"),
   aiTest: () => invoke<string>("ai_test"),
   aiAccept: (items: { key: string; category_id: string }[]) => invoke<string>("ai_accept", { items }),
   aiReject: (keys: string[]) => invoke<string>("ai_reject", { keys }),

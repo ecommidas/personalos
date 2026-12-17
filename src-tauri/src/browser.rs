@@ -12,6 +12,13 @@ use std::{
 
 pub type Key = (isize, String); // (hwnd, tiêu đề cửa sổ)
 
+/// Thống kê kết quả đọc từ lúc khởi động (hiện trong báo cáo chẩn đoán).
+pub static STAT_OK: AtomicU64 = AtomicU64::new(0);
+pub static STAT_TYPING: AtomicU64 = AtomicU64::new(0);
+pub static STAT_NOBOX: AtomicU64 = AtomicU64::new(0);
+pub static STAT_ERR: AtomicU64 = AtomicU64::new(0);
+static LAST_ERR: Mutex<String> = Mutex::new(String::new());
+
 #[derive(Clone)]
 pub struct Entry {
     pub url: Option<String>,
@@ -90,6 +97,15 @@ fn worker(
             Err(e) => Outcome::Error(e.clone()),
         };
 
+        match &outcome {
+            Outcome::Url(_) => STAT_OK.fetch_add(1, Ordering::Relaxed),
+            Outcome::Typing => STAT_TYPING.fetch_add(1, Ordering::Relaxed),
+            Outcome::NoOmnibox => STAT_NOBOX.fetch_add(1, Ordering::Relaxed),
+            Outcome::Error(e) => {
+                *LAST_ERR.lock().unwrap_or_else(|x| x.into_inner()) = e.clone();
+                STAT_ERR.fetch_add(1, Ordering::Relaxed)
+            }
+        };
         match outcome {
             Outcome::Url(raw) => match urlutil::normalize(&raw, path_mode) {
                 Some(url) => {
@@ -133,18 +149,27 @@ fn worker(
 #[cfg(windows)]
 mod imp {
     use super::Outcome;
+    use crate::urlutil;
     use windows::core::{BSTR, VARIANT};
-    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationCondition, IUIAutomationValuePattern, TreeScope_Descendants,
-        UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ValuePatternId,
+        CUIAutomation, IUIAutomation, IUIAutomationCondition, IUIAutomationElement, IUIAutomationTreeWalker, IUIAutomationValuePattern,
+        TreeScope_Descendants, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ValuePatternId,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible};
 
     pub struct Reader {
         auto: IUIAutomation,
         by_class: IUIAutomationCondition,
         by_edit: IUIAutomationCondition,
+    }
+
+    fn value_of(el: &IUIAutomationElement) -> Result<String, String> {
+        unsafe {
+            let pat: IUIAutomationValuePattern = el.GetCurrentPatternAs(UIA_ValuePatternId).map_err(|e| e.to_string())?;
+            pat.CurrentValue().map(|b| b.to_string()).map_err(|e| e.to_string())
+        }
     }
 
     impl Reader {
@@ -163,33 +188,159 @@ mod imp {
             }
         }
 
+        /// Đọc ô địa chỉ; nếu chưa thấy (cây giao diện của Chrome đôi khi chưa dựng xong) thử lại tối đa 3 lần.
         pub fn read(&self, hwnd: isize) -> Outcome {
+            for attempt in 0..3 {
+                match self.read_once(hwnd) {
+                    Outcome::NoOmnibox | Outcome::Error(_) if attempt < 2 => std::thread::sleep(std::time::Duration::from_millis(300)),
+                    o => return o,
+                }
+            }
+            Outcome::NoOmnibox
+        }
+
+        fn omnibox_outcome(&self, el: &IUIAutomationElement) -> Outcome {
+            unsafe {
+                if el.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false) {
+                    return Outcome::Typing;
+                }
+            }
+            match value_of(el) {
+                Ok(v) => Outcome::Url(v),
+                Err(e) => Outcome::Error(format!("không đọc được giá trị ô địa chỉ: {e}")),
+            }
+        }
+
+        fn read_once(&self, hwnd: isize) -> Outcome {
             unsafe {
                 let root = match self.auto.ElementFromHandle(HWND(hwnd as _)) {
                     Ok(r) => r,
-                    Err(e) => return Outcome::Error(e.to_string()),
+                    Err(e) => return Outcome::Error(format!("ElementFromHandle: {e}")),
                 };
-                // Ưu tiên tìm theo tên lớp (không phụ thuộc ngôn ngữ), dự phòng: ô Edit đầu tiên.
-                let omni = match root.FindFirst(TreeScope_Descendants, &self.by_class) {
-                    Ok(e) => e,
-                    Err(_) => match root.FindFirst(TreeScope_Descendants, &self.by_edit) {
-                        Ok(e) => e,
-                        Err(_) => return Outcome::NoOmnibox,
-                    },
-                };
-                if omni.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false) {
-                    return Outcome::Typing;
+                // Cách 1: theo tên lớp (không phụ thuộc ngôn ngữ).
+                if let Ok(el) = root.FindFirst(TreeScope_Descendants, &self.by_class) {
+                    return self.omnibox_outcome(&el);
                 }
-                let pat: IUIAutomationValuePattern = match omni.GetCurrentPatternAs(UIA_ValuePatternId) {
-                    Ok(p) => p,
-                    Err(_) => return Outcome::NoOmnibox,
-                };
-                match pat.CurrentValue() {
-                    Ok(v) => Outcome::Url(v.to_string()),
-                    Err(e) => Outcome::Error(e.to_string()),
+                // Cách 2: trong các ô Edit, lấy ô có giá trị giống địa chỉ web.
+                if let Ok(arr) = root.FindAll(TreeScope_Descendants, &self.by_edit) {
+                    for i in 0..arr.Length().unwrap_or(0) {
+                        if let Ok(el) = arr.GetElement(i) {
+                            if let Ok(v) = value_of(&el) {
+                                if urlutil::looks_like_address(&v) {
+                                    return self.omnibox_outcome(&el);
+                                }
+                            }
+                        }
+                    }
+                }
+                Outcome::NoOmnibox
+            }
+        }
+
+        fn dump(&self, walker: &IUIAutomationTreeWalker, el: &IUIAutomationElement, depth: usize, budget: &mut usize, out: &mut String) {
+            unsafe {
+                if *budget == 0 {
+                    return;
+                }
+                *budget -= 1;
+                let ct = el.CurrentControlType().map(|c| c.0).unwrap_or(0);
+                let class = el.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
+                let name: String = el.CurrentName().map(|b| b.to_string()).unwrap_or_default().chars().take(40).collect();
+                out.push_str(&format!("{}[{ct}] class={class:?} name={name:?}\n", "  ".repeat(depth)));
+                // Không đi sâu vào nội dung trang web (Document = 50030).
+                if depth >= 5 || ct == 50030 {
+                    return;
+                }
+                let mut child = walker.GetFirstChildElement(el).ok();
+                while let Some(c) = child {
+                    self.dump(walker, &c, depth + 1, budget, out);
+                    child = walker.GetNextSiblingElement(&c).ok();
                 }
             }
         }
+
+        pub fn diagnose_window(&self, hwnd: isize, out: &mut String) {
+            unsafe {
+                let root = match self.auto.ElementFromHandle(HWND(hwnd as _)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        out.push_str(&format!("  ElementFromHandle lỗi: {e}\n"));
+                        return;
+                    }
+                };
+                match root.FindFirst(TreeScope_Descendants, &self.by_class) {
+                    Ok(el) => {
+                        let focus = el.CurrentHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false);
+                        out.push_str(&format!("  Cách 1 (lớp OmniboxViewViews): THẤY, đang focus={focus}, giá trị: {:?}\n", value_of(&el)));
+                    }
+                    Err(e) => out.push_str(&format!("  Cách 1 (lớp OmniboxViewViews): không thấy ({e})\n")),
+                }
+                match root.FindAll(TreeScope_Descendants, &self.by_edit) {
+                    Ok(arr) => {
+                        let n = arr.Length().unwrap_or(0);
+                        out.push_str(&format!("  Cách 2 (ô Edit): {n} ô\n"));
+                        for i in 0..n.min(8) {
+                            if let Ok(el) = arr.GetElement(i) {
+                                let class = el.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
+                                let v = value_of(&el).map(|s| s.chars().take(80).collect::<String>());
+                                out.push_str(&format!("    #{i} class={class:?} giá trị={v:?}\n"));
+                            }
+                        }
+                    }
+                    Err(e) => out.push_str(&format!("  Cách 2 (ô Edit): lỗi {e}\n")),
+                }
+                out.push_str("  Cây giao diện (tối đa 5 cấp, 120 nút, không đi vào nội dung trang):\n");
+                if let Ok(walker) = self.auto.ControlViewWalker() {
+                    let mut budget = 120;
+                    self.dump(&walker, &root, 2, &mut budget, out);
+                }
+            }
+        }
+    }
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let list = &mut *(lparam.0 as *mut Vec<isize>);
+        if IsWindowVisible(hwnd).as_bool() {
+            let mut c = [0u16; 128];
+            let n = GetClassNameW(hwnd, &mut c);
+            if String::from_utf16_lossy(&c[..n.max(0) as usize]) == "Chrome_WidgetWin_1" {
+                list.push(hwnd.0 as isize);
+            }
+        }
+        BOOL(1)
+    }
+
+    /// Liệt kê các cửa sổ Chromium đang mở và thử đọc từng cửa sổ.
+    pub fn diagnose() -> String {
+        let mut out = String::new();
+        let reader = match Reader::new() {
+            Ok(r) => r,
+            Err(e) => return format!("Không khởi tạo được UI Automation: {e}\n"),
+        };
+        let mut list: Vec<isize> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(collect), LPARAM(&mut list as *mut Vec<isize> as isize));
+        }
+        let mut shown = 0;
+        for h in list {
+            let mut t = [0u16; 256];
+            let n = unsafe { GetWindowTextW(HWND(h as _), &mut t) };
+            let title = String::from_utf16_lossy(&t[..n.max(0) as usize]);
+            if title.trim().is_empty() {
+                continue;
+            }
+            shown += 1;
+            if shown > 4 {
+                break;
+            }
+            out.push_str(&format!("Cửa sổ {shown}: {:?}\n", title.chars().take(70).collect::<String>()));
+            reader.diagnose_window(h, &mut out);
+            out.push('\n');
+        }
+        if shown == 0 {
+            out.push_str("Không thấy cửa sổ Chrome/Edge/Brave nào đang mở (lớp Chrome_WidgetWin_1).\n");
+        }
+        out
     }
 }
 
@@ -205,4 +356,25 @@ mod imp {
             Outcome::NoOmnibox
         }
     }
+    pub fn diagnose() -> String {
+        "Chẩn đoán đọc URL chỉ có trên Windows.\n".to_string()
+    }
+}
+
+/// Báo cáo chẩn đoán: thống kê đọc từ lúc khởi động + thử đọc trực tiếp các cửa sổ trình duyệt đang mở.
+pub fn diagnose_report(ok_fail: (u64, u64)) -> String {
+    let last = LAST_ERR.lock().unwrap_or_else(|x| x.into_inner()).clone();
+    let mut s = format!(
+        "PersonalOS {}\nThống kê đọc URL từ lúc khởi động: thành công {} · đang gõ/focus ô địa chỉ {} · không thấy ô địa chỉ {} · lỗi {}\n(đếm của giao diện: {}/{})\nLỗi gần nhất: {}\n\n",
+        env!("CARGO_PKG_VERSION"),
+        STAT_OK.load(Ordering::Relaxed),
+        STAT_TYPING.load(Ordering::Relaxed),
+        STAT_NOBOX.load(Ordering::Relaxed),
+        STAT_ERR.load(Ordering::Relaxed),
+        ok_fail.0,
+        ok_fail.1,
+        if last.is_empty() { "(chưa có)".to_string() } else { last },
+    );
+    s.push_str(&imp::diagnose());
+    s
 }

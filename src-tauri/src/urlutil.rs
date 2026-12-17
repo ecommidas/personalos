@@ -92,6 +92,23 @@ pub fn domain_of(url: &str) -> Option<String> {
     }
 }
 
+/// Giá trị trong ô địa chỉ có giống một địa chỉ web không (dùng khi tìm ô địa chỉ không dựa vào tên lớp).
+pub fn looks_like_address(v: &str) -> bool {
+    normalize(v, true).is_some()
+}
+
+/// Một số trang đang tải hiện chính URL làm tiêu đề ("github.com/a/b - Google Chrome"): lấy URL từ đó
+/// (chỉ khi có đường dẫn, để không nhầm với tiêu đề như "Node.js").
+pub fn url_from_title(title: &str) -> Option<String> {
+    let first = title.split(" - ").next()?.trim();
+    if first.is_empty() || first.chars().any(|c| c.is_whitespace()) || !first.contains('/') {
+        return None;
+    }
+    let url = normalize(first, true)?;
+    let host = url.split('/').next()?;
+    (host.contains('.') && url.contains('/')).then_some(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +134,16 @@ mod tests {
         assert_eq!(normalize("chrome://settings/", true).as_deref(), Some("chrome://settings"));
         assert_eq!(normalize("http://localhost:3000/app?x=1", true).as_deref(), Some("localhost:3000/app"));
         assert_eq!(normalize("https://user:pw@site.io/p", true).as_deref(), Some("site.io/p"));
+    }
+
+    #[test]
+    fn title_urls() {
+        assert_eq!(url_from_title("github.com/ecommidas/personalos/actions/runs/1 - Google Chrome").as_deref(), Some("github.com/ecommidas/personalos/actions/runs/1"));
+        assert_eq!(url_from_title("Node.js - Google Chrome"), None);
+        assert_eq!(url_from_title("Mint · Pixelateids - Google Chrome"), None);
+        assert_eq!(url_from_title("ecommidas/personalos - GitHub"), None);
+        assert!(looks_like_address("opensea.io/collection/x"));
+        assert!(!looks_like_address("tìm kiếm gì đó"));
     }
 
     #[test]

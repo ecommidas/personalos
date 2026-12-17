@@ -151,6 +151,13 @@ async fn ai_read_screentime(sh: State<'_, Arc<Shared>>, images: Vec<ai::ImageIn>
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
+async fn diagnose_urls(sh: State<'_, Arc<Shared>>) -> Result<String, String> {
+    let counts = (sh.url_ok.load(Ordering::Relaxed), sh.url_fail.load(Ordering::Relaxed));
+    tauri::async_runtime::spawn_blocking(move || browser::diagnose_report(counts))
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 async fn ai_test(sh: State<'_, Arc<Shared>>) -> Result<String, String> {
     let sh = sh.inner().clone();
     tauri::async_runtime::spawn_blocking(move || ai::test_connection(&sh))
@@ -336,7 +343,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
-            get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime,
+            get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime, diagnose_urls,
             get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
             get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item
         ])

@@ -3,6 +3,8 @@ import { api, errText, type Category, type TaskCard, type TaskStatus } from "./a
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
 import { fmtDuration } from "./format";
 import { DayView, MonthView, WeekView, type Handlers } from "./PlannerViews";
+import BoardView from "./BoardView";
+import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
 
 type View = "day" | "week" | "month";
@@ -159,8 +161,8 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         </div>
       )}
 
-      {mode === "list" && <ViewPlaceholder name="Danh sách" count={shown.length} />}
-      {mode === "board" && <ViewPlaceholder name="Bảng" count={shown.length} />}
+      {mode === "list" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
+      {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
       {mode === "timeline" && <ViewPlaceholder name="Timeline" count={shown.length} />}
       {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
@@ -187,7 +189,7 @@ function ViewPlaceholder({ name, count }: { name: string; count: number }) {
   return (
     <div className="vplaceholder" role="status">
       <b>Kiểu xem “{name}” sẽ có ở bước tiếp theo.</b>
-      <span>{count} việc khớp bộ lọc hiện tại. Dùng tab “Lịch” để xem và kéo thả việc như trước.</span>
+      <span>{count} việc khớp bộ lọc hiện tại. Hiện có thể dùng các tab “Danh sách”, “Bảng” và “Lịch”.</span>
     </div>
   );
 }

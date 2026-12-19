@@ -387,3 +387,26 @@ button.link.left { text-align: left; padding: 0; }
 .modebar { justify-content: space-between; }
 .vplaceholder { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; padding: 48px 16px; margin-top: 12px; border: 1px dashed var(--line); border-radius: 10px; text-align: center; color: var(--ink2); }
 .vplaceholder b { color: inherit; }
+
+/* ---- Danh sách theo section ---- */
+.lview { display: flex; flex-direction: column; gap: 10px; }
+.lgroup-h { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.lgroup-h small { color: var(--ink2); }
+.lrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 150px 110px 140px 72px 44px; gap: 8px; align-items: center; padding: 5px 8px; border: 1px solid transparent; border-left: 4px solid var(--line); border-bottom-color: var(--line); background: var(--panel); }
+.lrow:hover { border-color: var(--accent); }
+.lrow.done .ltitle { text-decoration: line-through; color: var(--ink2); }
+.lrow.overdue { background: color-mix(in srgb, var(--danger) 8%, var(--panel)); }
+.ltitle { text-align: left; background: none; border: 0; padding: 2px 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font: inherit; }
+.lrow select, .lrow input[type="date"] { font-size: 12px; padding: 3px 4px; min-width: 0; }
+.lest, .lsub { color: var(--ink2); text-align: right; }
+.quickadd { width: 100%; box-sizing: border-box; border: 1px dashed var(--line); background: transparent; padding: 6px 10px; border-radius: 8px; margin: 4px 0; }
+.lnewsec { padding: 4px 0; }
+/* ---- Bảng theo trạng thái ---- */
+.board { display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; }
+.bcol { background: color-mix(in srgb, var(--line) 35%, var(--panel)); border-radius: 12px; padding: 10px; min-height: 160px; }
+.bcol-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.bcol-h small { color: var(--ink2); }
+.bcard { display: flex; gap: 8px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
+.bcard:hover, .bcard:focus-visible { border-color: var(--accent); }
+.bcard.done .tc-title { text-decoration: line-through; color: var(--ink2); }
+.bcard.overdue { background: color-mix(in srgb, var(--danger) 8%, var(--panel)); }

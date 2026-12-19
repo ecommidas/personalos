@@ -1,0 +1,38 @@
+import type { DragEvent } from "react";
+import type { TaskCard, TaskStatus } from "./api";
+
+/** Props chung cho các kiểu xem dạng luồng (Danh sách, Bảng). */
+export type FlowProps = {
+  cards: TaskCard[];
+  today: string;
+  onOpen: (id: string) => void;
+  onToggle: (id: string, done: boolean) => void;
+  /** Chạy một thao tác rồi tải lại dữ liệu; lỗi được báo ra ngoài. */
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+};
+
+export const STATUS_LABEL: Record<TaskStatus, string> = { todo: "Chưa làm", doing: "Đang làm", done: "Đã xong" };
+
+export const dragId = (e: DragEvent): string => e.dataTransfer.getData("text/plain");
+
+/** Chèn `id` vào danh sách ngay trước `beforeId` (null = cuối), bỏ bản cũ nếu đã có. */
+export function insertBefore(ids: string[], id: string, beforeId: string | null): string[] {
+  const rest = ids.filter((x) => x !== id);
+  const i = beforeId ? rest.indexOf(beforeId) : -1;
+  if (i < 0) return [...rest, id];
+  rest.splice(i, 0, id);
+  return rest;
+}
+
+/** Hạn của việc: ưu tiên hạn hoàn thành, nếu không có thì ngày lên lịch. */
+export const deadlineOf = (t: TaskCard): string | null => t.due_date ?? t.planned_date;
+
+export const isOverdue = (t: TaskCard, today: string): boolean => {
+  const d = deadlineOf(t);
+  return !t.done && !!d && d < today;
+};
+
+export const dropHighlight = {
+  over: (e: DragEvent<HTMLElement>) => { e.preventDefault(); e.currentTarget.classList.add("dragover"); },
+  leave: (e: DragEvent<HTMLElement>) => e.currentTarget.classList.remove("dragover"),
+};

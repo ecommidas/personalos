@@ -21,6 +21,15 @@ const loadMode = (): Mode => {
   return "calendar";
 };
 
+/** Lịch: việc xuất hiện ở ngày lên lịch; việc chưa lên lịch nhưng có hạn thì xuất hiện ở ngày hạn. */
+async function loadCalendar(r: { from: string; to: string; backlog: boolean }): Promise<TaskCard[]> {
+  const rows = await api.queryTasks({ from: r.from, to: r.to, include_undated: r.backlog, sort: "manual" });
+  return rows
+    .map((c) => (c.planned_date || !c.due_date ? c : { ...c, planned_date: c.due_date }))
+    .filter((c) => !c.planned_date || (c.planned_date >= r.from && c.planned_date <= r.to))
+    .sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order);
+}
+
 export default function PlannerPage({ onChanged, notify }: { onChanged: () => void; notify: (m: string) => void }) {
   const [mode, setModeState] = useState<Mode>(loadMode);
   const [view, setView] = useState<View>("week");
@@ -51,7 +60,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const load = useCallback(async () => {
     try {
       const [c, o, sec] = await Promise.all([
-        isCal ? api.taskRange(range.from, range.to, range.backlog) : api.queryTasks({ sort: "manual" }),
+        isCal ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
         api.overdueTasks(),
         api.taskSections(),
       ]);

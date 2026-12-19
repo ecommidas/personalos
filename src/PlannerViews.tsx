@@ -55,6 +55,7 @@ export function TaskCardView({ t, compact, h }: { t: TaskCard; compact?: boolean
           <div className="tc-meta">
             {t.category_name && <CatChip name={t.category_name} color={t.color ?? "#9aa7a3"} />}
             <small>≈ {fmtDuration(t.est_minutes * 60000)}</small>
+            {t.due_date && t.due_date !== t.planned_date && <small>hạn {t.due_date}</small>}
             {t.items_total > 0 && <small>việc con {t.items_done}/{t.items_total}</small>}
             {t.notes && <small>ghi chú</small>}
             {overdue && <small className="down">quá hạn {t.planned_date}</small>}

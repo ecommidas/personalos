@@ -410,3 +410,19 @@ button.link.left { text-align: left; padding: 0; }
 .bcard:hover, .bcard:focus-visible { border-color: var(--accent); }
 .bcard.done .tc-title { text-decoration: line-through; color: var(--ink2); }
 .bcard.overdue { background: color-mix(in srgb, var(--danger) 8%, var(--panel)); }
+
+/* ---- Dashboard công việc ---- */
+.stackbar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--bg); margin: 8px 0; }
+.stackbar i, .stacklegend i { display: block; height: 100%; }
+.seg-done { background: var(--accent); }
+.seg-doing { background: #e0a23b; }
+.seg-todo { background: #9aa7a3; }
+.stacklegend { list-style: none; display: flex; gap: 14px; flex-wrap: wrap; padding: 0; margin: 6px 0; font-size: 13px; }
+.stacklegend li { display: flex; align-items: center; gap: 6px; }
+.stacklegend i { width: 10px; height: 10px; border-radius: 50%; }
+.planvs { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.planvs li { display: grid; grid-template-columns: 130px 1fr 110px; gap: 10px; align-items: center; }
+.planvs .progress { margin-top: 0; }
+.pv-name { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-name i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.planvs small { color: var(--ink2); text-align: right; }

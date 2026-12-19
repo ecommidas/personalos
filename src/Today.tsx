@@ -3,6 +3,7 @@ import { fmtDuration, fmtTime } from "./format";
 import { api, errText } from "./api";
 import { dailyInsights } from "./insights";
 import GoalChart from "./GoalChart";
+import TaskDashboard from "./TaskDashboard";
 import { ActivityBar, Donut, FocusWindows, TopSites } from "./widgets";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
@@ -71,6 +72,8 @@ export default function Today({
           )}
         </div>
       </section>
+
+      <TaskDashboard day={day} goto={goto} />
 
       <section className="panel">
         <h2>Chỉ số hiệu quả</h2>

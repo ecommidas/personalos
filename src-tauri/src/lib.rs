@@ -229,6 +229,30 @@ fn delete_task_item(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String
     planner::delete_item(&sh, &id)
 }
 #[tauri::command]
+fn query_tasks(sh: State<'_, Arc<Shared>>, query: planner::TaskQuery) -> Result<Vec<planner::TaskCard>, String> {
+    planner::query_tasks(&sh, query)
+}
+#[tauri::command]
+fn set_task_status(sh: State<'_, Arc<Shared>>, id: String, status: String) -> Result<(), String> {
+    planner::set_task_status(&sh, &id, &status)
+}
+#[tauri::command]
+fn set_task_dates(sh: State<'_, Arc<Shared>>, id: String, start: Option<String>, due: Option<String>) -> Result<(), String> {
+    planner::set_task_dates(&sh, &id, start, due)
+}
+#[tauri::command]
+fn set_task_section(sh: State<'_, Arc<Shared>>, id: String, section: String) -> Result<(), String> {
+    planner::set_task_section(&sh, &id, &section)
+}
+#[tauri::command]
+fn reorder_tasks(sh: State<'_, Arc<Shared>>, ids: Vec<String>, status: Option<String>, section: Option<String>) -> Result<(), String> {
+    planner::reorder_tasks(&sh, ids, status, section)
+}
+#[tauri::command]
+fn get_task_sections(sh: State<'_, Arc<Shared>>) -> Vec<String> {
+    planner::list_sections(&sh)
+}
+#[tauri::command]
 fn set_goal(sh: State<'_, Arc<Shared>>, goal: planner::GoalInput) -> Result<String, String> {
     planner::set_goal(&sh, goal)
 }
@@ -345,7 +369,8 @@ pub fn run() {
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
             get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime, diagnose_urls,
             get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
-            get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item
+            get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item,
+            query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

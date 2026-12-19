@@ -65,6 +65,23 @@ export type TaskCard = {
   notes: string | null;
   items_total: number;
   items_done: number;
+  status: TaskStatus;
+  section: string;
+  start_date: string | null;
+  due_date: string | null;
+  sort_order: number;
+};
+export type TaskStatus = "todo" | "doing" | "done";
+export type TaskQuery = {
+  statuses?: TaskStatus[];
+  category_id?: string | null;
+  section?: string | null;
+  search?: string;
+  from?: string;
+  to?: string;
+  include_undated?: boolean;
+  sort?: "manual" | "due" | "created";
+  limit?: number;
 };
 export type TaskItem = { id: string; title: string; done: boolean };
 export type TaskDetail = { card: TaskCard; items: TaskItem[] };
@@ -233,8 +250,14 @@ export const api = {
   iosReport: (days: number) => invoke<IosReportDay[]>("get_ios_report", { days }),
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
-  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null }) => invoke<string>("save_task", { task }),
+  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string }) => invoke<string>("save_task", { task }),
   taskRange: (from: string, to: string, backlog: boolean) => invoke<TaskCard[]>("get_task_range", { from, to, backlog }),
+  queryTasks: (query: TaskQuery) => invoke<TaskCard[]>("query_tasks", { query }),
+  setTaskStatus: (id: string, status: TaskStatus) => invoke<void>("set_task_status", { id, status }),
+  setTaskDates: (id: string, start: string | null, due: string | null) => invoke<void>("set_task_dates", { id, start, due }),
+  setTaskSection: (id: string, section: string) => invoke<void>("set_task_section", { id, section }),
+  reorderTasks: (ids: string[], status?: TaskStatus, section?: string) => invoke<void>("reorder_tasks", { ids, status: status ?? null, section: section ?? null }),
+  taskSections: () => invoke<string[]>("get_task_sections"),
   overdueTasks: () => invoke<TaskCard[]>("get_overdue_tasks"),
   taskDetail: (id: string) => invoke<TaskDetail>("get_task_detail", { id }),
   moveTask: (id: string, date: string | null) => invoke<void>("move_task", { id, date }),

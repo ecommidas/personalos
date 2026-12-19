@@ -203,6 +203,21 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.execute_batch("PRAGMA user_version = 9;")?;
         tx.commit()?;
     }
+    if version < 10 {
+        // Kế hoạch kiểu Asana (List/Board/Timeline/Calendar): trạng thái, section, ngày bắt đầu và hạn.
+        // `done` vẫn được giữ đồng bộ với status = 'done' để các báo cáo cũ không bị ảnh hưởng.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN status TEXT NOT NULL DEFAULT 'todo';
+             ALTER TABLE tasks ADD COLUMN section TEXT NOT NULL DEFAULT '';
+             ALTER TABLE tasks ADD COLUMN start_date TEXT NOT NULL DEFAULT '';
+             ALTER TABLE tasks ADD COLUMN due_date TEXT NOT NULL DEFAULT '';
+             UPDATE tasks SET status = 'done' WHERE done = 1;
+             CREATE INDEX idx_tasks_status ON tasks(status);
+             PRAGMA user_version = 10;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

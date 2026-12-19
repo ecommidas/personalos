@@ -38,6 +38,38 @@ pub struct TaskInput {
     /// None = giữ nguyên ghi chú cũ; chuỗi rỗng = xóa ghi chú.
     #[serde(default)]
     pub notes: Option<String>,
+    /// None = giữ nguyên. "todo" | "doing" | "done".
+    #[serde(default)]
+    pub status: Option<String>,
+    /// None = giữ nguyên; chuỗi rỗng = không thuộc section nào.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// None = giữ nguyên; chuỗi rỗng = xóa ngày.
+    #[serde(default)]
+    pub start_date: Option<String>,
+    #[serde(default)]
+    pub due_date: Option<String>,
+}
+
+pub const STATUSES: [&str; 3] = ["todo", "doing", "done"];
+
+fn check_status(s: &str) -> Result<(), String> {
+    if STATUSES.contains(&s) { Ok(()) } else { Err("Trạng thái phải là todo, doing hoặc done".into()) }
+}
+
+fn check_opt_date(d: &str) -> Result<(), String> {
+    if d.is_empty() {
+        return Ok(());
+    }
+    NaiveDate::parse_from_str(d, "%Y-%m-%d").map(|_| ()).map_err(|_| "Ngày không hợp lệ".to_string())
+}
+
+/// start_date không được sau due_date (khi cả hai đều có).
+fn check_range(start: &str, due: &str) -> Result<(), String> {
+    if !start.is_empty() && !due.is_empty() && start > due {
+        return Err("Ngày bắt đầu không được sau hạn hoàn thành".into());
+    }
+    Ok(())
 }
 
 pub fn list_tasks(conn: &Connection, date: &str) -> Vec<TaskDto> {
@@ -82,6 +114,11 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
     if t.notes.as_ref().map(|n| n.chars().count() > 4000).unwrap_or(false) {
         return Err("Ghi chú tối đa 4000 ký tự".into());
     }
+    if let Some(st) = &t.status { check_status(st)?; }
+    if let Some(sec) = &t.section {
+        if sec.chars().count() > 60 { return Err("Tên section tối đa 60 ký tự".into()); }
+    }
+    for d in [&t.start_date, &t.due_date].into_iter().flatten() { check_opt_date(d)?; }
     let conn = lock_db(sh);
     let cat = t.category_id.filter(|c| !c.is_empty());
     if let Some(c) = &cat {
@@ -96,12 +133,24 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
     let now = db::now_ms();
     match t.id {
         Some(id) => {
+            let (cur_start, cur_due): (String, String) = conn
+                .query_row("SELECT start_date, due_date FROM tasks WHERE id=?1 AND deleted=0", [&id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()
+                .map_err(|e| e.to_string())?
+                .ok_or("Không tìm thấy việc")?;
+            let start = t.start_date.clone().unwrap_or(cur_start);
+            let due = t.due_date.clone().unwrap_or(cur_due);
+            check_range(&start, &due)?;
             conn.execute(
                 "UPDATE tasks SET title=?1, category_id=?2, est_minutes=?3, planned_date=?4, updated_at=?5,
-                 notes = CASE WHEN ?7 IS NULL THEN notes ELSE NULLIF(?7,'') END WHERE id=?6 AND deleted=0",
-                params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes],
+                 notes = CASE WHEN ?7 IS NULL THEN notes ELSE NULLIF(?7,'') END,
+                 section = COALESCE(?8, section), start_date=?9, due_date=?10 WHERE id=?6 AND deleted=0",
+                params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes, t.section, start, due],
             )
             .map_err(|e| e.to_string())?;
+            if let Some(st) = &t.status {
+                apply_status(&conn, &id, st, now)?;
+            }
             Ok(id)
         }
         None => {
@@ -109,26 +158,49 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
             let order: i64 = conn
                 .query_row("SELECT COALESCE(MAX(sort_order),0)+1 FROM tasks WHERE planned_date=?1", [&t.planned_date], |r| r.get(0))
                 .unwrap_or(1);
+            let start = t.start_date.clone().unwrap_or_default();
+            let due = t.due_date.clone().unwrap_or_default();
+            check_range(&start, &due)?;
+            let section = t.section.clone().unwrap_or_default();
             conn.execute(
-                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?8,?8)",
-                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default()],
+                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,?8,?8)",
+                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default(), section, start, due],
             )
             .map_err(|e| e.to_string())?;
+            if let Some(st) = &t.status {
+                apply_status(&conn, &id, st, now)?;
+            }
             Ok(id)
         }
     }
 }
 
+/// Đặt trạng thái và giữ `done` / `done_at` đồng bộ.
+fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(), String> {
+    check_status(status)?;
+    let done = status == "done";
+    conn.execute(
+        "UPDATE tasks SET status=?1, done=?2,
+           done_at = CASE WHEN ?2 = 1 THEN COALESCE(done_at, ?3) ELSE NULL END, updated_at=?3
+         WHERE id=?4 AND deleted=0",
+        params![status, done as i64, now, id],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
 pub fn set_task_done(sh: &Shared, id: &str, done: bool) -> Result<(), String> {
-    let now = db::now_ms();
-    lock_db(sh)
-        .execute(
-            "UPDATE tasks SET done=?1, done_at=?2, updated_at=?3 WHERE id=?4 AND deleted=0",
-            params![done as i64, if done { Some(now) } else { None }, now, id],
-        )
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    let conn = lock_db(sh);
+    // Bỏ tick thì quay về "todo", hoặc giữ "doing" nếu đang làm dở.
+    let status = if done { "done" } else { "todo" };
+    apply_status(&conn, id, status, db::now_ms())
+}
+
+/// Board: đổi trạng thái (kéo thẻ giữa các cột).
+pub fn set_task_status(sh: &Shared, id: &str, status: &str) -> Result<(), String> {
+    let conn = lock_db(sh);
+    apply_status(&conn, id, status, db::now_ms())
 }
 
 pub fn delete_task(sh: &Shared, id: &str) -> Result<(), String> {
@@ -166,6 +238,13 @@ pub struct TaskCard {
     pub notes: Option<String>,
     pub items_total: i64,
     pub items_done: i64,
+    /// "todo" | "doing" | "done"
+    pub status: String,
+    pub section: String,
+    /// None = chưa đặt
+    pub start_date: Option<String>,
+    pub due_date: Option<String>,
+    pub sort_order: i64,
 }
 
 #[derive(Serialize)]
@@ -183,7 +262,8 @@ pub struct TaskDetail {
 
 const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.est_minutes, t.planned_date, t.done, t.notes,
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0),
-    (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1)
+    (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1),
+    t.status, t.section, t.start_date, t.due_date, t.sort_order
     FROM tasks t LEFT JOIN work_categories c ON c.id = t.category_id AND c.deleted = 0";
 
 fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
@@ -200,7 +280,16 @@ fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
         notes: r.get(8)?,
         items_total: r.get(9)?,
         items_done: r.get(10)?,
+        status: r.get(11)?,
+        section: r.get(12)?,
+        start_date: non_empty(r.get::<_, String>(13)?),
+        due_date: non_empty(r.get::<_, String>(14)?),
+        sort_order: r.get(15)?,
     })
+}
+
+fn non_empty(s: String) -> Option<String> {
+    if s.is_empty() { None } else { Some(s) }
 }
 
 /// Việc trong khoảng ngày [from, to] (YYYY-MM-DD), kèm kho "chưa lên lịch" nếu `backlog`.
@@ -305,6 +394,155 @@ pub fn delete_item(sh: &Shared, id: &str) -> Result<(), String> {
         .execute("UPDATE task_items SET deleted=1, updated_at=?1 WHERE id=?2", params![db::now_ms(), id])
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------- Truy vấn cho List / Board / Timeline
+
+#[derive(Deserialize, Default)]
+pub struct TaskQuery {
+    /// Lọc theo trạng thái; rỗng/None = tất cả.
+    #[serde(default)]
+    pub statuses: Option<Vec<String>>,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Tìm theo tên (không phân biệt hoa thường).
+    #[serde(default)]
+    pub search: Option<String>,
+    /// Chỉ lấy việc có ngày nằm trong [from, to] (planned/start/due), kèm việc chưa có ngày nếu `include_undated`.
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub include_undated: bool,
+    /// "manual" (mặc định) | "due" | "created"
+    #[serde(default)]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub limit: Option<i64>,
+}
+
+/// Dùng chung cho List, Board và Timeline: một nguồn dữ liệu, nhiều cách hiển thị.
+pub fn query_tasks(sh: &Shared, q: TaskQuery) -> Result<Vec<TaskCard>, String> {
+    if let Some(sts) = &q.statuses {
+        for s in sts { check_status(s)?; }
+    }
+    for d in [&q.from, &q.to].into_iter().flatten() { check_opt_date(d)?; }
+    let sort = match q.sort.as_deref() {
+        Some("due") => "(CASE WHEN t.due_date = '' THEN 1 ELSE 0 END), t.due_date ASC, t.sort_order ASC",
+        Some("created") => "t.created_at DESC",
+        _ => "t.section ASC, t.sort_order ASC, t.created_at ASC",
+    };
+    let mut sql = format!("{CARD_SQL} WHERE t.deleted = 0");
+    let mut args: Vec<rusqlite::types::Value> = Vec::new();
+    if let Some(sts) = q.statuses.as_ref().filter(|s| !s.is_empty()) {
+        let ph = sts.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        sql.push_str(&format!(" AND t.status IN ({ph})"));
+        args.extend(sts.iter().cloned().map(rusqlite::types::Value::from));
+    }
+    if let Some(c) = q.category_id.as_ref().filter(|c| !c.is_empty()) {
+        sql.push_str(" AND t.category_id = ?");
+        args.push(c.clone().into());
+    }
+    if let Some(sec) = &q.section {
+        sql.push_str(" AND t.section = ?");
+        args.push(sec.clone().into());
+    }
+    if let Some(txt) = q.search.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        sql.push_str(" AND lower(t.title) LIKE ? ESCAPE '\\'");
+        let esc = txt.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        args.push(format!("%{esc}%").into());
+    }
+    if let (Some(from), Some(to)) = (&q.from, &q.to) {
+        let in_range = "((t.planned_date <> '' AND t.planned_date BETWEEN ? AND ?)
+            OR (t.due_date <> '' AND t.due_date BETWEEN ? AND ?)
+            OR (t.start_date <> '' AND t.start_date <= ? AND (t.due_date = '' OR t.due_date >= ?)))";
+        let undated = "(t.planned_date = '' AND t.due_date = '' AND t.start_date = '')";
+        if q.include_undated {
+            sql.push_str(&format!(" AND ({in_range} OR {undated})"));
+        } else {
+            sql.push_str(&format!(" AND {in_range}"));
+        }
+        for v in [from, to, from, to, to, from] { args.push(v.clone().into()); }
+    }
+    sql.push_str(&format!(" ORDER BY {sort} LIMIT {}", q.limit.unwrap_or(1000).clamp(1, 5000)));
+    let conn = lock_db(sh);
+    let mut st = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = st.query_map(rusqlite::params_from_iter(args.iter()), card_of).map_err(|e| e.to_string())?;
+    Ok(rows.flatten().collect())
+}
+
+/// Timeline: đổi ngày bắt đầu / hạn (None hoặc rỗng = xóa ngày).
+pub fn set_task_dates(sh: &Shared, id: &str, start: Option<String>, due: Option<String>) -> Result<(), String> {
+    let (start, due) = (start.unwrap_or_default(), due.unwrap_or_default());
+    check_opt_date(&start)?;
+    check_opt_date(&due)?;
+    check_range(&start, &due)?;
+    lock_db(sh)
+        .execute(
+            "UPDATE tasks SET start_date=?1, due_date=?2, updated_at=?3 WHERE id=?4 AND deleted=0",
+            params![start, due, db::now_ms(), id],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Chuyển việc sang section khác (rỗng = không section).
+pub fn set_task_section(sh: &Shared, id: &str, section: &str) -> Result<(), String> {
+    let section = section.trim();
+    if section.chars().count() > 60 {
+        return Err("Tên section tối đa 60 ký tự".into());
+    }
+    lock_db(sh)
+        .execute("UPDATE tasks SET section=?1, updated_at=?2 WHERE id=?3 AND deleted=0", params![section, db::now_ms(), id])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Kéo thả sắp xếp: `ids` là thứ tự mới của một nhóm (một section hoặc một cột).
+/// Có thể kèm `status` / `section` mới khi thẻ được thả sang nhóm khác.
+pub fn reorder_tasks(sh: &Shared, ids: Vec<String>, status: Option<String>, section: Option<String>) -> Result<(), String> {
+    if let Some(st) = &status { check_status(st)?; }
+    if let Some(sec) = &section {
+        if sec.chars().count() > 60 { return Err("Tên section tối đa 60 ký tự".into()); }
+    }
+    let conn = lock_db(sh);
+    let now = db::now_ms();
+    conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+    let res = (|| -> Result<(), String> {
+        for (i, id) in ids.iter().enumerate() {
+            conn.execute(
+                "UPDATE tasks SET sort_order=?1, updated_at=?2 WHERE id=?3 AND deleted=0",
+                params![(i as i64 + 1) * 10, now, id],
+            )
+            .map_err(|e| e.to_string())?;
+            if let Some(sec) = &section {
+                conn.execute("UPDATE tasks SET section=?1 WHERE id=?2 AND deleted=0", params![sec.trim(), id])
+                    .map_err(|e| e.to_string())?;
+            }
+            if let Some(st) = &status {
+                apply_status(&conn, id, st, now)?;
+            }
+        }
+        Ok(())
+    })();
+    match res {
+        Ok(()) => conn.execute_batch("COMMIT").map_err(|e| e.to_string()),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+/// Danh sách section đang dùng (để hiển thị nhóm trong List).
+pub fn list_sections(sh: &Shared) -> Vec<String> {
+    let conn = lock_db(sh);
+    let Ok(mut st) = conn.prepare("SELECT DISTINCT section FROM tasks WHERE deleted=0 AND section <> '' ORDER BY section ASC") else { return Vec::new() };
+    let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) else { return Vec::new() };
+    rows.flatten().collect()
 }
 
 // ---------------------------------------------------------------- Mục tiêu

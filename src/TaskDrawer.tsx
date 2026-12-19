@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errText, type Category, type TaskItem } from "./api";
+import { api, errText, type Category, type TaskItem, type TaskStatus } from "./api";
 import { Modal } from "./widgets";
 
 /** Khung chi tiết một việc: tên, ngày, chủ đề, ước lượng, ghi chú, việc con. id = null: tạo mới. */
@@ -7,6 +7,7 @@ export default function TaskDrawer({
   id,
   defaultDate,
   cats,
+  sections = [],
   onClose,
   onChanged,
   notify,
@@ -14,6 +15,7 @@ export default function TaskDrawer({
   id: string | null;
   defaultDate: string;
   cats: Category[];
+  sections?: string[];
   onClose: () => void;
   onChanged: () => void;
   notify: (m: string) => void;
@@ -23,6 +25,10 @@ export default function TaskDrawer({
   const [cat, setCat] = useState("");
   const [est, setEst] = useState(30);
   const [notes, setNotes] = useState("");
+  const [status, setStatus] = useState<TaskStatus>("todo");
+  const [section, setSection] = useState("");
+  const [start, setStart] = useState("");
+  const [due, setDue] = useState("");
   const [items, setItems] = useState<TaskItem[]>([]);
   const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
   const [newItem, setNewItem] = useState("");
@@ -35,6 +41,10 @@ export default function TaskDrawer({
     setCat(d.card.category_id ?? "");
     setEst(d.card.est_minutes);
     setNotes(d.card.notes ?? "");
+    setStatus(d.card.status);
+    setSection(d.card.section);
+    setStart(d.card.start_date ?? "");
+    setDue(d.card.due_date ?? "");
     setItems(d.items);
   };
   useEffect(() => { if (id) load(id).catch((e) => notify(errText(e))); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -43,7 +53,7 @@ export default function TaskDrawer({
 
   const save = () =>
     run(async () => {
-      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes });
+      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -78,6 +88,25 @@ export default function TaskDrawer({
         </label>
       </div>
       <button className="link left" onClick={() => setDate("")} disabled={!date}>Bỏ ngày (chuyển về “Chưa lên lịch”)</button>
+      <div className="row-inline">
+        <label className="fld">Trạng thái
+          <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
+            <option value="todo">Chưa làm</option>
+            <option value="doing">Đang làm</option>
+            <option value="done">Đã xong</option>
+          </select>
+        </label>
+        <label className="fld">Section
+          <input list="task-sections" value={section} maxLength={60} placeholder="Không có" onChange={(e) => setSection(e.target.value)} />
+          <datalist id="task-sections">{sections.map((x) => <option key={x} value={x} />)}</datalist>
+        </label>
+        <label className="fld">Bắt đầu
+          <input type="date" value={start} max={due || undefined} onChange={(e) => setStart(e.target.value)} />
+        </label>
+        <label className="fld">Hạn hoàn thành
+          <input type="date" value={due} min={start || undefined} onChange={(e) => setDue(e.target.value)} />
+        </label>
+      </div>
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>

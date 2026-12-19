@@ -53,8 +53,16 @@ pub struct TaskInput {
 
 pub const STATUSES: [&str; 3] = ["todo", "doing", "done"];
 
+/// Ba trạng thái có sẵn, hoặc tên cột tự đặt trên Bảng (1–30 ký tự).
 fn check_status(s: &str) -> Result<(), String> {
-    if STATUSES.contains(&s) { Ok(()) } else { Err("Trạng thái phải là todo, doing hoặc done".into()) }
+    let t = s.trim();
+    if STATUSES.contains(&t) {
+        return Ok(());
+    }
+    if t.is_empty() || t.chars().count() > 30 || t.chars().any(|c| c.is_control()) {
+        return Err("Tên cột trạng thái phải từ 1 đến 30 ký tự".into());
+    }
+    Ok(())
 }
 
 fn check_opt_date(d: &str) -> Result<(), String> {
@@ -179,6 +187,7 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
 /// Đặt trạng thái và giữ `done` / `done_at` đồng bộ.
 fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(), String> {
     check_status(status)?;
+    let status = status.trim();
     let done = status == "done";
     conn.execute(
         "UPDATE tasks SET status=?1, done=?2,

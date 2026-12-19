@@ -182,7 +182,7 @@ export default function App() {
       </aside>
 
       <main className="main">
-        <div className="content">
+        <div className={page === "planner" && !ios ? "content wide" : "content"}>
           <header className="top">
             <div>
               <h1>{title}</h1>

@@ -454,3 +454,20 @@ button.link.left { text-align: left; padding: 0; }
 .tl-h.r { right: 0; border-radius: 0 6px 6px 0; }
 .tl-h:hover { background: rgba(255, 255, 255, .45); }
 .tl-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--danger); opacity: .7; z-index: 2; pointer-events: none; }
+
+/* ---- Điều chỉnh giao diện Kế hoạch ---- */
+.content.wide { max-width: none; }
+.mcell { min-height: max(118px, calc((100vh - 470px) / 6)); }
+.wcol { min-height: max(280px, calc(100vh - 520px)); }
+.secname-label { cursor: text; }
+.secname { font: inherit; font-weight: 600; padding: 2px 6px; min-width: 200px; }
+/* Bảng: số cột tùy ý, cuộn ngang khi nhiều cột */
+.board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); }
+.bcol-h { align-items: center; gap: 8px; flex-wrap: wrap; }
+.bcol-h small { margin-left: auto; }
+.bcol-x { font-size: 18px; line-height: 1; padding: 0 4px; color: var(--ink2); }
+.bcol-x:hover { color: var(--danger); }
+.bcol-confirm { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--danger); border-radius: 10px; background: var(--panel); font-size: 13px; }
+.bcol-confirm div, .bcol-addform div { display: flex; gap: 8px; }
+.bcol-add { min-width: 220px; }
+.bcol-addform { display: flex; flex-direction: column; gap: 8px; background: color-mix(in srgb, var(--line) 35%, var(--panel)); border-radius: 12px; padding: 10px; }

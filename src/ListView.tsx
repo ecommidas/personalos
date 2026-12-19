@@ -1,16 +1,32 @@
 import { useMemo, useState } from "react";
 import { api, type TaskCard, type TaskStatus } from "./api";
-import { dragId, dropHighlight, insertBefore, isOverdue, STATUS_LABEL, type FlowProps } from "./flow";
+import { dragId, dropHighlight, insertBefore, isOverdue, statusLabel, type FlowProps } from "./flow";
 import { fmtDuration } from "./format";
 import { CatChip } from "./widgets";
 
 const NO_SECTION = "Chưa phân section";
 
 /** Danh sách theo section (kiểu Asana): thu gọn, sửa nhanh tại chỗ, kéo thả đổi thứ tự hoặc đổi section. */
-export default function ListView({ cards, today, onOpen, onToggle, run }: FlowProps) {
+export default function ListView({ cards, today, onOpen, onToggle, run, statuses }: FlowProps) {
   const [extra, setExtra] = useState<string[]>([]); // section mới tạo, chưa có việc nào
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [newSection, setNewSection] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
+
+  /** Đổi tên section: áp dụng cho mọi việc thuộc section đó (kể cả việc đang bị bộ lọc ẩn). */
+  const renameSection = () => {
+    if (!renaming) return;
+    const { from } = renaming;
+    const to = renaming.to.trim().slice(0, 60);
+    setRenaming(null);
+    if (!to || to === from) return;
+    setExtra((x) => x.map((s) => (s === from ? to : s)));
+    setCollapsed((s) => { if (!s.has(from)) return s; const n = new Set(s); n.delete(from); n.add(to); return n; });
+    run(async () => {
+      const all = await api.queryTasks({ section: from, limit: 5000 });
+      for (const t of all) await api.setTaskSection(t.id, to);
+    });
+  };
 
   const groups = useMemo(() => {
     const by = new Map<string, TaskCard[]>([["", []]]);
@@ -49,13 +65,20 @@ export default function ListView({ cards, today, onOpen, onToggle, run }: FlowPr
               onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove("dragover"); const id = dragId(e); if (id) moveInto(name, items, id, null); }}
             >
               <button className="link" aria-expanded={open} onClick={() => toggle(name)}>{open ? "▾" : "▸"}</button>
-              <b>{name || NO_SECTION}</b>
+              {renaming?.from === name && name !== "" ? (
+                <input className="secname" autoFocus maxLength={60} value={renaming.to} aria-label="Tên section"
+                  onChange={(e) => setRenaming({ from: name, to: e.target.value })} onBlur={renameSection}
+                  onKeyDown={(e) => { if (e.key === "Enter") renameSection(); if (e.key === "Escape") setRenaming(null); }} />
+              ) : (
+                <b onDoubleClick={name ? () => setRenaming({ from: name, to: name }) : undefined}
+                  title={name ? "Bấm đúp để đổi tên section" : undefined} className={name ? "secname-label" : undefined}>{name || NO_SECTION}</b>
+              )}
               <small>{done}/{items.length}</small>
             </header>
             {open && (
               <>
                 {items.map((t) => (
-                  <Row key={t.id} t={t} today={today} onOpen={onOpen} onToggle={onToggle} run={run}
+                  <Row key={t.id} t={t} today={today} onOpen={onOpen} onToggle={onToggle} run={run} statuses={statuses}
                     onDropOn={(id) => moveInto(name, items, id, t.id)} />
                 ))}
                 <QuickAdd placeholder="+ Thêm việc rồi Enter" onAdd={(title) =>
@@ -79,7 +102,7 @@ export default function ListView({ cards, today, onOpen, onToggle, run }: FlowPr
   );
 }
 
-function Row({ t, today, onOpen, onToggle, run, onDropOn }: Pick<FlowProps, "today" | "onOpen" | "onToggle" | "run"> & { t: TaskCard; onDropOn: (id: string) => void }) {
+function Row({ t, today, onOpen, onToggle, run, statuses, onDropOn }: Pick<FlowProps, "today" | "onOpen" | "onToggle" | "run" | "statuses"> & { t: TaskCard; onDropOn: (id: string) => void }) {
   const overdue = isOverdue(t, today);
   return (
     <div
@@ -95,7 +118,7 @@ function Row({ t, today, onOpen, onToggle, run, onDropOn }: Pick<FlowProps, "tod
       <button className="ltitle" onClick={() => onOpen(t.id)} title={t.title}>{t.title}</button>
       <span className="lcat">{t.category_name && <CatChip name={t.category_name} color={t.color ?? "#9aa7a3"} />}</span>
       <select value={t.status} aria-label="Trạng thái" onChange={(e) => run(() => api.setTaskStatus(t.id, e.target.value as TaskStatus))}>
-        {(Object.keys(STATUS_LABEL) as TaskStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+        {(statuses.includes(t.status) ? statuses : [...statuses, t.status]).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
       </select>
       <input type="date" value={t.due_date ?? ""} min={t.start_date ?? undefined} aria-label="Hạn hoàn thành"
         onChange={(e) => run(() => api.setTaskDates(t.id, t.start_date, e.target.value || null))} />

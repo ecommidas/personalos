@@ -7,6 +7,7 @@ import BoardView from "./BoardView";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
 import TimelineView from "./TimelineView";
+import { allStatuses, isBuiltinStatus, loadCustomColumns, saveCustomColumns, statusLabel } from "./flow";
 
 type View = "day" | "week" | "month";
 type Mode = "list" | "board" | "timeline" | "calendar";
@@ -42,6 +43,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const [fStatus, setFStatus] = useState<StatusFilter>("all");
   const [fSection, setFSection] = useState("");
   const [sections, setSections] = useState<string[]>([]);
+  const [custom, setCustom] = useState<string[]>(loadCustomColumns);
   const [q, setQ] = useState("");
   const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
   const today = toYmd(new Date());
@@ -78,6 +80,33 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
 
   const refresh = useCallback(() => { load(); onChanged(); }, [load, onChanged]);
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); refresh(); } catch (e) { notify(errText(e)); } };
+  const statuses = allStatuses(custom, cards);
+
+  /** Thêm cột trên Bảng. Trả về thông báo lỗi nếu tên không hợp lệ. */
+  const addColumn = (name: string): string | null => {
+    const n = name.trim();
+    if (!n || n.length > 30) return "Tên cột từ 1 đến 30 ký tự";
+    const low = n.toLowerCase();
+    if (statuses.some((s) => s.toLowerCase() === low || statusLabel(s).toLowerCase() === low)) return "Cột này đã tồn tại";
+    const next = [...custom, n];
+    setCustom(next);
+    saveCustomColumns(next);
+    return null;
+  };
+  /** Xóa cột tự thêm: việc trong cột chuyển về "Chưa làm". */
+  const deleteColumn = (name: string) => {
+    if (isBuiltinStatus(name)) return Promise.resolve();
+    return run(async () => {
+      const moving = await api.queryTasks({ statuses: [name], limit: 5000 });
+      if (moving.length > 0) {
+        const todo = await api.queryTasks({ statuses: ["todo"], limit: 5000 });
+        await api.reorderTasks([...todo.map((c) => c.id), ...moving.map((c) => c.id)], "todo");
+      }
+      const next = custom.filter((c) => c !== name);
+      setCustom(next);
+      saveCustomColumns(next);
+    });
+  };
 
   const shown = cards.filter(
     (c) =>
@@ -148,8 +177,8 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
           {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <div className="seg-btns">
-          {([["all", "Tất cả"], ["todo", "Chưa làm"], ["doing", "Đang làm"], ["done", "Đã xong"]] as const).map(([v, l]) => (
-            <button key={v} className={fStatus === v ? "chipbtn on" : "chipbtn"} onClick={() => setFStatus(v)}>{l}</button>
+          {(["all", ...statuses] as StatusFilter[]).map((v) => (
+            <button key={v} className={fStatus === v ? "chipbtn on" : "chipbtn"} onClick={() => setFStatus(v)}>{v === "all" ? "Tất cả" : statusLabel(v)}</button>
           ))}
         </div>
         {sections.length > 0 && (
@@ -171,9 +200,9 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         </div>
       )}
 
-      {mode === "list" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
-      {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
-      {mode === "timeline" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
+      {mode === "list" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} onAddColumn={addColumn} onDeleteColumn={deleteColumn} />}
+      {mode === "timeline" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
@@ -185,6 +214,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
           defaultDate={isCal ? (view === "day" ? toYmd(anchor) : today) : ""}
           cats={cats}
           sections={sections}
+          statuses={statuses}
           onClose={() => setDrawer(null)}
           onChanged={refresh}
           notify={notify}

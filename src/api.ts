@@ -71,7 +71,8 @@ export type TaskCard = {
   due_date: string | null;
   sort_order: number;
 };
-export type TaskStatus = "todo" | "doing" | "done";
+/** "todo" | "doing" | "done", hoặc tên cột tự đặt trên Bảng. */
+export type TaskStatus = "todo" | "doing" | "done" | (string & {});
 export type TaskQuery = {
   statuses?: TaskStatus[];
   category_id?: string | null;

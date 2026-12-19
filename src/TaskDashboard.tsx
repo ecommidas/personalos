@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Day, type TaskCard, type TaskStatus } from "./api";
+import { api, type Day, type TaskCard } from "./api";
 import { addDays, fromYmd, startOfWeek, toYmd } from "./dates";
 import { deadlineOf, STATUS_LABEL } from "./flow";
 import { fmtDuration } from "./format";
@@ -23,14 +23,15 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
     const onDay = tasks.filter((t) => t.planned_date === d || t.due_date === d);
     const overdue = tasks.filter((t) => !t.done && !!deadlineOf(t) && deadlineOf(t)! < d);
     const week = tasks.filter((t) => [t.planned_date, t.due_date].some((x) => !!x && x >= from && x <= to));
-    const count = (s: TaskStatus) => week.filter((t) => t.status === s).length;
+    const countDone = week.filter((t) => t.status === "done").length;
+    const countDoing = week.filter((t) => t.status === "doing").length;
     return {
       onDay,
       onDayDone: onDay.filter((t) => t.done).length,
       overdue,
       doing: tasks.filter((t) => t.status === "doing").length,
       unscheduled: tasks.filter((t) => !t.done && !t.planned_date && !t.due_date).length,
-      week: { total: week.length, todo: count("todo"), doing: count("doing"), done: count("done") },
+      week: { total: week.length, todo: week.length - countDone - countDoing, doing: countDoing, done: countDone },
     };
   }, [day, tasks]);
 
@@ -82,7 +83,7 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
                 <i className="seg-todo" style={{ width: `${pct(w.todo)}%` }} />
               </div>
               <ul className="stacklegend">
-                {(["done", "doing", "todo"] as TaskStatus[]).map((s) => (
+                {(["done", "doing", "todo"] as const).map((s) => (
                   <li key={s}><i className={`seg-${s}`} />{STATUS_LABEL[s]}: <b>{w[s]}</b></li>
                 ))}
               </ul>

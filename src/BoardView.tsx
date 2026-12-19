@@ -1,23 +1,39 @@
+import { useState } from "react";
 import { api, type TaskCard, type TaskStatus } from "./api";
-import { dragId, dropHighlight, insertBefore, isOverdue, STATUS_LABEL, type FlowProps } from "./flow";
+import { dragId, dropHighlight, insertBefore, isBuiltinStatus, isOverdue, statusLabel, type FlowProps } from "./flow";
 import { fmtDuration } from "./format";
 import { QuickAdd } from "./ListView";
 import { CatChip } from "./widgets";
 
-const COLUMNS: TaskStatus[] = ["todo", "doing", "done"];
+type BoardProps = FlowProps & {
+  /** Trả về thông báo lỗi nếu tên cột không hợp lệ, null nếu đã thêm. */
+  onAddColumn: (name: string) => string | null;
+  onDeleteColumn: (name: string) => Promise<void>;
+};
 
-/** Bảng theo trạng thái (kiểu Kanban): kéo thẻ giữa các cột để đổi trạng thái, kéo trong cột để sắp xếp. */
-export default function BoardView({ cards, today, onOpen, onToggle, run }: FlowProps) {
+/** Bảng theo trạng thái (kiểu Kanban): kéo thẻ giữa các cột để đổi trạng thái, thêm/xóa cột tự đặt. */
+export default function BoardView({ cards, today, onOpen, onToggle, run, statuses, onAddColumn, onDeleteColumn }: BoardProps) {
+  const [adding, setAdding] = useState<string | null>(null);
+  const [addErr, setAddErr] = useState("");
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const by = (s: TaskStatus) => cards.filter((c) => c.status === s);
 
   const moveInto = (status: TaskStatus, id: string, beforeId: string | null) =>
     run(() => api.reorderTasks(insertBefore(by(status).map((c) => c.id), id, beforeId), status));
 
+  const submitColumn = () => {
+    const err = onAddColumn(adding ?? "");
+    if (err) { setAddErr(err); return; }
+    setAdding(null);
+    setAddErr("");
+  };
+
   return (
     <div className="board">
-      {COLUMNS.map((status) => {
+      {statuses.map((status) => {
         const items = by(status);
         const est = items.reduce((s, c) => s + c.est_minutes, 0);
+        const custom = !isBuiltinStatus(status);
         return (
           <section
             key={status}
@@ -27,9 +43,21 @@ export default function BoardView({ cards, today, onOpen, onToggle, run }: FlowP
             onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove("dragover"); const id = dragId(e); if (id) moveInto(status, id, null); }}
           >
             <header className="bcol-h">
-              <b>{STATUS_LABEL[status]}</b>
+              <b>{statusLabel(status)}</b>
               <small>{items.length} việc · ≈ {fmtDuration(est * 60000)}</small>
+              {custom && (
+                <button className="link bcol-x" aria-label={`Xóa cột ${status}`} title="Xóa cột" onClick={() => setConfirmDel(status)}>×</button>
+              )}
             </header>
+            {confirmDel === status && (
+              <div className="bcol-confirm" role="alertdialog">
+                <span>Xóa cột “{status}”? Việc trong cột sẽ chuyển về “Chưa làm”.</span>
+                <div>
+                  <button className="primary" onClick={() => { setConfirmDel(null); onDeleteColumn(status); }}>Xóa cột</button>
+                  <button onClick={() => setConfirmDel(null)}>Hủy</button>
+                </div>
+              </div>
+            )}
             <QuickAdd placeholder="+ Thêm việc rồi Enter" onAdd={(title) =>
               run(async () => {
                 const id = await api.saveTask({ title, category_id: null, est_minutes: 30, planned_date: "", status });
@@ -42,6 +70,23 @@ export default function BoardView({ cards, today, onOpen, onToggle, run }: FlowP
           </section>
         );
       })}
+
+      <div className="bcol-add">
+        {adding === null ? (
+          <button onClick={() => { setAdding(""); setAddErr(""); }}>+ Thêm cột</button>
+        ) : (
+          <div className="bcol-addform">
+            <input autoFocus maxLength={30} value={adding} placeholder="Tên cột rồi Enter" aria-label="Tên cột mới"
+              onChange={(e) => { setAdding(e.target.value); setAddErr(""); }}
+              onKeyDown={(e) => { if (e.key === "Enter") submitColumn(); if (e.key === "Escape") { setAdding(null); setAddErr(""); } }} />
+            {addErr && <small className="down">{addErr}</small>}
+            <div>
+              <button className="primary" onClick={submitColumn}>Thêm</button>
+              <button onClick={() => { setAdding(null); setAddErr(""); }}>Hủy</button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

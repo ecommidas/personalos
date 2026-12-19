@@ -189,8 +189,8 @@ export function MonthView({ anchor, cards, h }: { anchor: Date; cards: TaskCard[
               <div key={ymd} className={`mcell${other ? " other" : ""}${sameDay(d, fromYmd(h.today)) ? " istoday" : ""}`} {...dropProps(ymd, h.onMove)}>
                 <button className="mnum" onClick={() => h.onOpenDay(ymd)} title="Mở chế độ Ngày">{d.getDate()}</button>
                 {s.total > 0 && <small className="mprog">{s.done}/{s.total}</small>}
-                {list.slice(0, 3).map((t) => <TaskCardView key={t.id} t={t} compact h={h} />)}
-                {list.length > 3 && <button className="link more" onClick={() => h.onOpenDay(ymd)}>+{list.length - 3} nữa</button>}
+                {list.slice(0, 4).map((t) => <TaskCardView key={t.id} t={t} compact h={h} />)}
+                {list.length > 4 && <button className="link more" onClick={() => h.onOpenDay(ymd)}>+{list.length - 4} nữa</button>}
               </div>
             );
           })}

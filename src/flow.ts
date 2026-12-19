@@ -9,9 +9,30 @@ export type FlowProps = {
   onToggle: (id: string, done: boolean) => void;
   /** Chạy một thao tác rồi tải lại dữ liệu; lỗi được báo ra ngoài. */
   run: (fn: () => Promise<unknown>) => Promise<void>;
+  /** Mọi trạng thái đang dùng: Chưa làm, Đang làm, các cột tự thêm, Đã xong. */
+  statuses: TaskStatus[];
 };
 
-export const STATUS_LABEL: Record<TaskStatus, string> = { todo: "Chưa làm", doing: "Đang làm", done: "Đã xong" };
+export const STATUS_LABEL: Record<string, string> = { todo: "Chưa làm", doing: "Đang làm", done: "Đã xong" };
+export const statusLabel = (s: string): string => STATUS_LABEL[s] ?? s;
+export const isBuiltinStatus = (s: string): boolean => s in STATUS_LABEL;
+
+const COLS_KEY = "personalos.board.columns";
+export function loadCustomColumns(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLS_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !isBuiltinStatus(x)) : [];
+  } catch { return []; }
+}
+export function saveCustomColumns(cols: string[]) {
+  try { localStorage.setItem(COLS_KEY, JSON.stringify(cols)); } catch { /* bỏ qua */ }
+}
+/** Thứ tự cột: Chưa làm, Đang làm, các cột tự thêm (kể cả cột còn việc nhưng chưa lưu), Đã xong. */
+export function allStatuses(custom: string[], cards: TaskCard[]): TaskStatus[] {
+  const extra = [...custom];
+  for (const c of cards) if (!isBuiltinStatus(c.status) && !extra.includes(c.status)) extra.push(c.status);
+  return ["todo", "doing", ...extra, "done"];
+}
 
 export const dragId = (e: DragEvent): string => e.dataTransfer.getData("text/plain");
 

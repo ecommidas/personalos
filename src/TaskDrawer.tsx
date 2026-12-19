@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { statusLabel } from "./flow";
 import { api, errText, type Category, type TaskItem, type TaskStatus } from "./api";
 import { Modal } from "./widgets";
 
@@ -8,6 +9,7 @@ export default function TaskDrawer({
   defaultDate,
   cats,
   sections = [],
+  statuses = ["todo", "doing", "done"],
   onClose,
   onChanged,
   notify,
@@ -16,6 +18,7 @@ export default function TaskDrawer({
   defaultDate: string;
   cats: Category[];
   sections?: string[];
+  statuses?: TaskStatus[];
   onClose: () => void;
   onChanged: () => void;
   notify: (m: string) => void;
@@ -91,9 +94,7 @@ export default function TaskDrawer({
       <div className="row-inline">
         <label className="fld">Trạng thái
           <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
-            <option value="todo">Chưa làm</option>
-            <option value="doing">Đang làm</option>
-            <option value="done">Đã xong</option>
+            {(statuses.includes(status) ? statuses : [...statuses, status]).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
           </select>
         </label>
         <label className="fld">Section

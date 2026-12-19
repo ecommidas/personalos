@@ -560,6 +560,72 @@ pub fn list_sections(sh: &Shared) -> Vec<String> {
     rows.flatten().collect()
 }
 
+// ---------------------------------------------------------------- Cấu hình dùng chung và sao lưu
+
+const BOARD_COLUMNS_KEY: &str = "board_columns";
+
+/// Các cột tự thêm trên Bảng (không gồm Chưa làm / Đang làm / Đã xong). Đồng bộ giữa các máy.
+pub fn get_board_columns(sh: &Shared) -> Vec<String> {
+    let conn = lock_db(sh);
+    let v: Option<String> = conn
+        .query_row("SELECT value FROM synced_settings WHERE key=?1", [BOARD_COLUMNS_KEY], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten();
+    v.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()).unwrap_or_default()
+}
+
+pub fn set_board_columns(sh: &Shared, cols: Vec<String>) -> Result<(), String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in cols {
+        let c = c.trim().to_string();
+        if STATUSES.contains(&c.as_str()) {
+            continue;
+        }
+        check_status(&c)?;
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    if out.len() > 50 {
+        return Err("Tối đa 50 cột tự thêm".into());
+    }
+    let json = serde_json::to_string(&out).map_err(|e| e.to_string())?;
+    lock_db(sh)
+        .execute(
+            "INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            params![BOARD_COLUMNS_KEY, json, db::now_ms()],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Sao lưu toàn bộ cơ sở dữ liệu thành một file SQLite nhất quán trong thư mục `backups`,
+/// giữ 10 bản mới nhất. Trả về đường dẫn file vừa tạo.
+pub fn backup_database(sh: &Shared) -> Result<String, String> {
+    let dir = std::path::Path::new(&sh.data_dir).join("backups");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Không tạo được thư mục sao lưu: {e}"))?;
+    let name = format!("personalos-{}.sqlite", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let path = dir.join(&name);
+    let path_str = path.to_str().ok_or("Đường dẫn sao lưu không hợp lệ")?.to_string();
+    lock_db(sh).execute("VACUUM INTO ?1", [&path_str]).map_err(|e| format!("Sao lưu thất bại: {e}"))?;
+    // Chỉ giữ 10 bản mới nhất (tên file có thời gian nên sắp theo tên là sắp theo thời gian).
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let mut files: Vec<_> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).map_or(false, |n| n.starts_with("personalos-") && n.ends_with(".sqlite")))
+            .collect();
+        files.sort();
+        let excess = files.len().saturating_sub(10);
+        for old in files.into_iter().take(excess) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    Ok(path_str)
+}
+
 // ---------------------------------------------------------------- Mục tiêu
 
 #[derive(Serialize, Clone, Debug)]

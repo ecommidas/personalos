@@ -90,6 +90,17 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
         {diag && <button onClick={() => navigator.clipboard.writeText(diag).then(() => notify("Đã sao chép báo cáo"))}>Sao chép báo cáo</button>}
       </div>
       {diag && <pre className="raw">{diag}</pre>}
+
+      <h2 className="sec">Sao lưu dữ liệu</h2>
+      <p className="hint">
+        Tạo một bản sao toàn bộ dữ liệu (kế hoạch, theo dõi, quy tắc) trong thư mục <code>backups</code> cạnh dữ liệu của PersonalOS; giữ 10 bản mới nhất.
+        Nên sao lưu trước khi bật đồng bộ hoặc cập nhật phiên bản.
+      </p>
+      <div className="actions">
+        <button onClick={async () => {
+          try { notify(`Đã sao lưu: ${await api.backupDatabase()}`); } catch (e) { notify(errText(e)); }
+        }}>Sao lưu ngay</button>
+      </div>
       </>)}
 
       {tab === "ai" && (<>

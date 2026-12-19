@@ -7,7 +7,7 @@ import BoardView from "./BoardView";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
 import TimelineView from "./TimelineView";
-import { allStatuses, isBuiltinStatus, loadCustomColumns, saveCustomColumns, statusLabel } from "./flow";
+import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, statusLabel } from "./flow";
 
 type View = "day" | "week" | "month";
 type Mode = "list" | "board" | "timeline" | "calendar";
@@ -43,7 +43,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const [fStatus, setFStatus] = useState<StatusFilter>("all");
   const [fSection, setFSection] = useState("");
   const [sections, setSections] = useState<string[]>([]);
-  const [custom, setCustom] = useState<string[]>(loadCustomColumns);
+  const [custom, setCustom] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
   const today = toYmd(new Date());
@@ -62,11 +62,23 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
 
   const load = useCallback(async () => {
     try {
-      const [c, o, sec] = await Promise.all([
+      const [c, o, sec, dbCols] = await Promise.all([
         isCal ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
         api.overdueTasks(),
         api.taskSections(),
+        api.boardColumns(),
       ]);
+      let cols = dbCols;
+      if (cols.length === 0) {
+        // Nhập một lần danh sách cột lưu trên máy từ bản cũ vào DB.
+        const legacy = loadLegacyColumns();
+        if (legacy.length > 0) {
+          await api.setBoardColumns(legacy);
+          clearLegacyColumns();
+          cols = legacy;
+        }
+      }
+      setCustom(cols);
       setCards(c);
       setOverdue(o);
       setSections(sec);
@@ -90,7 +102,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
     if (statuses.some((s) => s.toLowerCase() === low || statusLabel(s).toLowerCase() === low)) return "Cột này đã tồn tại";
     const next = [...custom, n];
     setCustom(next);
-    saveCustomColumns(next);
+    run(() => api.setBoardColumns(next));
     return null;
   };
   /** Đổi tên cột tự thêm: việc trong cột đi theo tên mới. Trả về thông báo lỗi nếu tên không hợp lệ. */
@@ -105,8 +117,8 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
       const rows = await api.queryTasks({ statuses: [from], limit: 5000 });
       if (rows.length > 0) await api.reorderTasks(rows.map((c) => c.id), n);
       const next = custom.map((c) => (c === from ? n : c));
+      await api.setBoardColumns(next);
       setCustom(next);
-      saveCustomColumns(next);
     });
     return null;
   };
@@ -120,8 +132,8 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         await api.reorderTasks([...todo.map((c) => c.id), ...moving.map((c) => c.id)], "todo");
       }
       const next = custom.filter((c) => c !== name);
+      await api.setBoardColumns(next);
       setCustom(next);
-      saveCustomColumns(next);
     });
   };
 

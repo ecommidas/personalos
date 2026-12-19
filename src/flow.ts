@@ -18,14 +18,16 @@ export const statusLabel = (s: string): string => STATUS_LABEL[s] ?? s;
 export const isBuiltinStatus = (s: string): boolean => s in STATUS_LABEL;
 
 const COLS_KEY = "personalos.board.columns";
-export function loadCustomColumns(): string[] {
+/** Đọc danh sách cột từ bản cũ (trước khi chuyển vào DB). */
+export function loadLegacyColumns(): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(COLS_KEY) ?? "[]");
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !isBuiltinStatus(x)) : [];
   } catch { return []; }
 }
-export function saveCustomColumns(cols: string[]) {
-  try { localStorage.setItem(COLS_KEY, JSON.stringify(cols)); } catch { /* bỏ qua */ }
+/** Danh sách cột nay lưu trong DB (đồng bộ được); localStorage chỉ còn để nhập một lần từ bản cũ. */
+export function clearLegacyColumns() {
+  try { localStorage.removeItem(COLS_KEY); } catch { /* bỏ qua */ }
 }
 /** Thứ tự cột: Chưa làm, Đang làm, các cột tự thêm (kể cả cột còn việc nhưng chưa lưu), Đã xong. */
 export function allStatuses(custom: string[], cards: TaskCard[]): TaskStatus[] {

@@ -218,6 +218,23 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 11 {
+        // Chuẩn bị đồng bộ Kế hoạch: cấu hình dùng chung (cột Bảng...) và chỉ mục theo updated_at
+        // để chỉ đẩy/kéo các bản ghi đã thay đổi. Dữ liệu theo dõi hoạt động không đồng bộ.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE synced_settings (
+               key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_tasks_updated ON tasks(updated_at);
+             CREATE INDEX idx_task_items_updated ON task_items(updated_at);
+             CREATE INDEX idx_goals_updated ON goals(updated_at);
+             CREATE INDEX idx_categories_updated ON work_categories(updated_at);
+             CREATE INDEX idx_synced_settings_updated ON synced_settings(updated_at);
+             PRAGMA user_version = 11;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

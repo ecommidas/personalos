@@ -315,11 +315,14 @@ pub fn range_cards(sh: &Shared, from: &str, to: &str, backlog: bool) -> Result<V
     Ok(rows.flatten().collect())
 }
 
-/// Việc chưa xong ở các ngày trước hôm nay.
+/// Hạn của việc: hạn hoàn thành nếu có, nếu không thì ngày lên lịch (rỗng/NULL = chưa có hạn).
+const DEADLINE_SQL: &str = "COALESCE(NULLIF(t.due_date,''), NULLIF(t.planned_date,''))";
+
+/// Việc chưa xong có hạn trước hôm nay (tính cả hạn hoàn thành, không chỉ ngày lên lịch).
 pub fn overdue_cards(sh: &Shared) -> Vec<TaskCard> {
     let conn = lock_db(sh);
     let today = date_string(0);
-    let sql = format!("{CARD_SQL} WHERE t.deleted = 0 AND t.done = 0 AND t.planned_date <> '' AND t.planned_date < ?1 ORDER BY t.planned_date ASC, t.created_at ASC LIMIT 200");
+    let sql = format!("{CARD_SQL} WHERE t.deleted = 0 AND t.done = 0 AND {DEADLINE_SQL} < ?1 ORDER BY {DEADLINE_SQL} ASC, t.created_at ASC LIMIT 200");
     let Ok(mut st) = conn.prepare(&sql) else { return Vec::new() };
     let Ok(rows) = st.query_map([today], card_of) else { return Vec::new() };
     rows.flatten().collect()
@@ -353,12 +356,15 @@ pub fn move_task(sh: &Shared, id: &str, date: Option<String>) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
-/// Chuyển mọi việc quá hạn sang ngày `to`.
+/// Chuyển mọi việc quá hạn sang ngày `to`: đổi ngày lên lịch, và dời hạn hoàn thành đã qua sang cùng ngày.
 pub fn move_overdue(sh: &Shared, to: &str) -> Result<String, String> {
     NaiveDate::parse_from_str(to, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
     let n = lock_db(sh)
         .execute(
-            "UPDATE tasks SET planned_date=?1, updated_at=?2 WHERE done=0 AND deleted=0 AND planned_date <> '' AND planned_date < ?3",
+            "UPDATE tasks SET planned_date=?1,
+               due_date = CASE WHEN due_date <> '' AND due_date < ?3 THEN ?1 ELSE due_date END,
+               updated_at=?2
+             WHERE done=0 AND deleted=0 AND COALESCE(NULLIF(due_date,''), NULLIF(planned_date,'')) < ?3",
             params![to, db::now_ms(), date_string(0)],
         )
         .map_err(|e| e.to_string())?;

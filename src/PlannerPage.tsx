@@ -93,6 +93,23 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
     saveCustomColumns(next);
     return null;
   };
+  /** Đổi tên cột tự thêm: việc trong cột đi theo tên mới. Trả về thông báo lỗi nếu tên không hợp lệ. */
+  const renameColumn = (from: string, to: string): string | null => {
+    const n = to.trim();
+    if (n === from) return null;
+    if (isBuiltinStatus(from)) return "Không đổi tên được cột có sẵn";
+    if (!n || n.length > 30) return "Tên cột từ 1 đến 30 ký tự";
+    const low = n.toLowerCase();
+    if (statuses.some((s) => s !== from && (s.toLowerCase() === low || statusLabel(s).toLowerCase() === low))) return "Cột này đã tồn tại";
+    run(async () => {
+      const rows = await api.queryTasks({ statuses: [from], limit: 5000 });
+      if (rows.length > 0) await api.reorderTasks(rows.map((c) => c.id), n);
+      const next = custom.map((c) => (c === from ? n : c));
+      setCustom(next);
+      saveCustomColumns(next);
+    });
+    return null;
+  };
   /** Xóa cột tự thêm: việc trong cột chuyển về "Chưa làm". */
   const deleteColumn = (name: string) => {
     if (isBuiltinStatus(name)) return Promise.resolve();
@@ -195,13 +212,13 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
 
       {overdue.length > 0 && (
         <div className="overdue-banner" role="alert">
-          <span><b>{overdue.length}</b> việc quá hạn (chưa xong ở các ngày trước)</span>
+          <span><b>{overdue.length}</b> việc quá hạn (chưa xong, hạn hoặc ngày lên lịch đã qua)</span>
           <button onClick={() => run(async () => notify(await api.moveOverdue(today)))}>Chuyển tất cả sang hôm nay</button>
         </div>
       )}
 
       {mode === "list" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} onAddColumn={addColumn} onDeleteColumn={deleteColumn} />}
+      {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} onAddColumn={addColumn} onRenameColumn={renameColumn} onDeleteColumn={deleteColumn} />}
       {mode === "timeline" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}

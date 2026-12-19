@@ -471,3 +471,5 @@ button.link.left { text-align: left; padding: 0; }
 .bcol-confirm div, .bcol-addform div { display: flex; gap: 8px; }
 .bcol-add { min-width: 220px; }
 .bcol-addform { display: flex; flex-direction: column; gap: 8px; background: color-mix(in srgb, var(--line) 35%, var(--panel)); border-radius: 12px; padding: 10px; }
+.bcol-rename { display: flex; flex-direction: column; gap: 2px; }
+.bcol-rename input { font: inherit; font-weight: 600; padding: 2px 6px; width: 150px; }

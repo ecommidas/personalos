@@ -9,13 +9,22 @@ type BoardProps = FlowProps & {
   /** Trả về thông báo lỗi nếu tên cột không hợp lệ, null nếu đã thêm. */
   onAddColumn: (name: string) => string | null;
   onDeleteColumn: (name: string) => Promise<void>;
+  /** Trả về thông báo lỗi nếu tên mới không hợp lệ, null nếu đã đổi. */
+  onRenameColumn: (from: string, to: string) => string | null;
 };
 
 /** Bảng theo trạng thái (kiểu Kanban): kéo thẻ giữa các cột để đổi trạng thái, thêm/xóa cột tự đặt. */
-export default function BoardView({ cards, today, onOpen, onToggle, run, statuses, onAddColumn, onDeleteColumn }: BoardProps) {
+export default function BoardView({ cards, today, onOpen, onToggle, run, statuses, onAddColumn, onRenameColumn, onDeleteColumn }: BoardProps) {
   const [adding, setAdding] = useState<string | null>(null);
   const [addErr, setAddErr] = useState("");
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ from: string; to: string; err: string } | null>(null);
+
+  const submitRename = () => {
+    if (!renaming) return;
+    const err = onRenameColumn(renaming.from, renaming.to);
+    if (err) setRenaming({ ...renaming, err }); else setRenaming(null);
+  };
   const by = (s: TaskStatus) => cards.filter((c) => c.status === s);
 
   const moveInto = (status: TaskStatus, id: string, beforeId: string | null) =>
@@ -43,7 +52,18 @@ export default function BoardView({ cards, today, onOpen, onToggle, run, statuse
             onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove("dragover"); const id = dragId(e); if (id) moveInto(status, id, null); }}
           >
             <header className="bcol-h">
-              <b>{statusLabel(status)}</b>
+              {renaming?.from === status ? (
+                <span className="bcol-rename">
+                  <input autoFocus maxLength={30} value={renaming.to} aria-label="Tên cột"
+                    onChange={(e) => setRenaming({ from: status, to: e.target.value, err: "" })}
+                    onBlur={submitRename}
+                    onKeyDown={(e) => { if (e.key === "Enter") submitRename(); if (e.key === "Escape") setRenaming(null); }} />
+                  {renaming.err && <small className="down">{renaming.err}</small>}
+                </span>
+              ) : (
+                <b onDoubleClick={custom ? () => setRenaming({ from: status, to: status, err: "" }) : undefined}
+                  title={custom ? "Bấm đúp để đổi tên cột" : undefined}>{statusLabel(status)}</b>
+              )}
               <small>{items.length} việc · ≈ {fmtDuration(est * 60000)}</small>
               {custom && (
                 <button className="link bcol-x" aria-label={`Xóa cột ${status}`} title="Xóa cột" onClick={() => setConfirmDel(status)}>×</button>

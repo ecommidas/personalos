@@ -6,6 +6,7 @@ import { DayView, MonthView, WeekView, type Handlers } from "./PlannerViews";
 import BoardView from "./BoardView";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
+import TimelineView from "./TimelineView";
 
 type View = "day" | "week" | "month";
 type Mode = "list" | "board" | "timeline" | "calendar";
@@ -172,7 +173,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
 
       {mode === "list" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
       {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
-      {mode === "timeline" && <ViewPlaceholder name="Timeline" count={shown.length} />}
+      {mode === "timeline" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} />}
       {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
@@ -190,15 +191,5 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         />
       )}
     </section>
-  );
-}
-
-/** Chỗ giữ cho các kiểu xem sẽ làm ở các bước sau; dữ liệu và bộ lọc đã dùng chung. */
-function ViewPlaceholder({ name, count }: { name: string; count: number }) {
-  return (
-    <div className="vplaceholder" role="status">
-      <b>Kiểu xem “{name}” sẽ có ở bước tiếp theo.</b>
-      <span>{count} việc khớp bộ lọc hiện tại. Hiện có thể dùng các tab “Danh sách”, “Bảng” và “Lịch”.</span>
-    </div>
   );
 }

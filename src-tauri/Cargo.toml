@@ -1,6 +1,6 @@
 [package]
 name = "personalos"
-version = "0.9.0"
+version = "0.10.0"
 description = "PersonalOS - theo dõi và phân tích thời gian làm việc trên Windows"
 edition = "2021"
 

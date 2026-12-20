@@ -235,6 +235,18 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 12 {
+        // Phiên bản bản ghi đã biết trên máy chủ (đã đẩy hoặc đã kéo): chỉ đẩy lại khi dòng cục bộ được sửa sau đó.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE sync_meta (
+               kind TEXT NOT NULL, id TEXT NOT NULL, updated_at INTEGER NOT NULL, device_id TEXT NOT NULL,
+               PRIMARY KEY (kind, id)
+             );
+             PRAGMA user_version = 12;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

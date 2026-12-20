@@ -1,0 +1,19 @@
+{
+  "name": "personalos-sync",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:init:local": "wrangler d1 execute personalos --local --file=schema.sql",
+    "db:init": "wrangler d1 execute personalos --remote --file=schema.sql",
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit",
+    "smoke": "node test/smoke.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251001.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

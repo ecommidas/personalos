@@ -72,6 +72,17 @@ export type TaskCard = {
   sort_order: number;
 };
 /** "todo" | "doing" | "done", hoặc tên cột tự đặt trên Bảng. */
+export type SyncStatus = {
+  enabled: boolean;
+  url: string;
+  has_password: boolean;
+  last_ok_ms: number | null;
+  last_error: string | null;
+  pending: number;
+  syncing: boolean;
+  paused: boolean;
+};
+export type SyncSummary = { pushed: number; pulled: number; ignored: number; failed: number; rejected: number };
 export type TaskStatus = "todo" | "doing" | "done" | (string & {});
 export type TaskQuery = {
   statuses?: TaskStatus[];
@@ -258,6 +269,9 @@ export const api = {
   setTaskDates: (id: string, start: string | null, due: string | null) => invoke<void>("set_task_dates", { id, start, due }),
   setTaskSection: (id: string, section: string) => invoke<void>("set_task_section", { id, section }),
   reorderTasks: (ids: string[], status?: TaskStatus, section?: string) => invoke<void>("reorder_tasks", { ids, status: status ?? null, section: section ?? null }),
+  syncStatus: () => invoke<SyncStatus>("get_sync_status"),
+  saveSyncConfig: (url: string, password: string | null, enabled: boolean) => invoke<void>("save_sync_config", { url, password, enabled }),
+  syncNow: () => invoke<SyncSummary>("sync_now"),
   boardColumns: () => invoke<string[]>("get_board_columns"),
   setBoardColumns: (cols: string[]) => invoke<void>("set_board_columns", { cols }),
   backupDatabase: () => invoke<string>("backup_database"),

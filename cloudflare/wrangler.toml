@@ -1,0 +1,14 @@
+name = "personalos-sync"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Trang web cho iPhone (bước D) sẽ được đặt vào thư mục public; hiện chỉ có trang kiểm tra.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "personalos"
+# Thay bằng database_id in ra khi chạy: npx wrangler d1 create personalos
+database_id = "3b3c3f5c-956a-48ba-9f80-f8faf5e0865a"

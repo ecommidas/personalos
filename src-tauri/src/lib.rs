@@ -2,6 +2,7 @@ mod agent;
 mod ai;
 mod browser;
 mod classifier;
+mod cloudsync;
 mod ios;
 mod db;
 mod logger;
@@ -253,6 +254,20 @@ fn get_task_sections(sh: State<'_, Arc<Shared>>) -> Vec<String> {
     planner::list_sections(&sh)
 }
 #[tauri::command]
+fn get_sync_status(sh: State<'_, Arc<Shared>>) -> cloudsync::SyncStatus {
+    cloudsync::status(&sh)
+}
+#[tauri::command]
+fn save_sync_config(sh: State<'_, Arc<Shared>>, url: String, password: Option<String>, enabled: bool) -> Result<(), String> {
+    cloudsync::save_config(&sh, &url, password, enabled)
+}
+/// Đồng bộ ngay: chạy trên luồng riêng để không treo giao diện khi chờ mạng.
+#[tauri::command]
+async fn sync_now(sh: State<'_, Arc<Shared>>) -> Result<cloudsync::SyncSummary, String> {
+    let sh = sh.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || cloudsync::sync_now(&sh)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
 fn get_board_columns(sh: State<'_, Arc<Shared>>) -> Vec<String> {
     planner::get_board_columns(&sh)
 }
@@ -349,6 +364,7 @@ pub fn run() {
         handle: Mutex::new(None),
     });
     agent::spawn(shared.clone(), settings.idle_timeout_secs, settings.heartbeat_secs);
+    cloudsync::spawn(shared.clone());
 
     // AI chạy nền (nếu bật "tự động"): mỗi ~30 phút hỏi các mục mới chưa khớp quy tắc.
     {
@@ -383,7 +399,8 @@ pub fn run() {
             get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
             get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item,
             query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections,
-            get_board_columns, set_board_columns, backup_database
+            get_board_columns, set_board_columns, backup_database,
+            get_sync_status, save_sync_config, sync_now
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

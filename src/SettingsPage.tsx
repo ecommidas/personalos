@@ -1,3 +1,4 @@
+import SyncSettings from "./SyncSettings";
 import { useEffect, useState } from "react";
 import { api, errText, type Settings } from "./api";
 
@@ -101,6 +102,8 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
           try { notify(`Đã sao lưu: ${await api.backupDatabase()}`); } catch (e) { notify(errText(e)); }
         }}>Sao lưu ngay</button>
       </div>
+
+      <SyncSettings notify={notify} />
       </>)}
 
       {tab === "ai" && (<>

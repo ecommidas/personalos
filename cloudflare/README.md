@@ -29,6 +29,19 @@ node test/smoke.mjs https://personalos-sync.<tên>.workers.dev "<mật khẩu>"
 
 Tất cả dòng phải báo `OK`. Bài kiểm tra ghi vài bản ghi `smoke-…` rồi đánh dấu đã xóa; không ảnh hưởng dữ liệu thật.
 
+## Trang web Kế hoạch cho iPhone
+
+Worker phục vụ luôn trang web tại cùng địa chỉ (`https://personalos-sync.<tên>.workers.dev`). Mã nguồn ở `web/`,
+bản đã build nằm sẵn trong `public/` nên chỉ cần `npm run deploy` là có trang web.
+
+Trên iPhone: mở địa chỉ bằng Safari → nhập mật khẩu đồng bộ → **Chia sẻ → Thêm vào Màn hình chính** để mở như một ứng dụng.
+Trang có 3 màn hình (Hôm nay, Danh sách, Bảng), thêm/sửa/xóa việc, việc con, đổi trạng thái, section, chủ đề, ngày và ghi chú.
+Cần có mạng khi dùng; thay đổi chưa gửi được sẽ được giữ lại trên máy và gửi khi có mạng.
+
+Sửa giao diện web: `npm run web:check` (kiểm tra kiểu), `npm run web:build` (build vào `public/`), rồi `npm run deploy`.
+
+Kiểm tra chéo PC ↔ web (cần Rust, xem `test/web-e2e.mts`): ứng dụng PC đẩy dữ liệu, trang web đọc và sửa, rồi PC kéo về.
+
 ## Chạy thử trên máy
 
 ```bash

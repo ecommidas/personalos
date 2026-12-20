@@ -1,0 +1,53 @@
+// Kiểm tra chéo: dữ liệu do ứng dụng PC đẩy lên → trang web đọc/sửa → ứng dụng PC kéo về.
+// Chạy sau giai đoạn 1 của bộ thử Rust (xem README): npx tsx test/web-e2e.mts <URL> <MẬT_KHẨU> <ids.json>
+import { readFileSync } from "node:fs";
+import { Store, type KV } from "../web/src/store.ts";
+
+const [base, pw, idsPath] = process.argv.slice(2);
+const ids = JSON.parse(readFileSync(idsPath, "utf8")) as { t1: string; t2: string; t3: string; item1: string; cat: string };
+let failed = 0;
+const check = (name: string, ok: boolean, extra = "") => { console.log(`${ok ? "OK  " : "LỖI"} ${name}${ok ? "" : " " + extra}`); if (!ok) failed++; };
+
+const memKV = (): KV => { const m = new Map<string, string>(); return { get: (k) => m.get(k) ?? null, set: (k, v) => void m.set(k, v), remove: (k) => void m.delete(k) }; };
+
+const web = new Store(base, pw, memKV());
+await web.pull();
+check("đăng nhập và kéo dữ liệu", web.status === "idle", web.error);
+
+const t1 = web.task(ids.t1);
+check("đọc việc từ PC: tên, trạng thái, section, hạn, ghi chú, ước lượng",
+  t1?.title === "Việc PC 1" && t1.status === "doing" && t1.section === "Dự án X" && t1.due_date === "2026-12-25" && t1.notes === "ghi chú PC" && t1.est_minutes === 45 && t1.category_id === ids.cat, JSON.stringify(t1));
+check("đọc việc con và chủ đề", web.items(ids.t1).length === 1 && web.categories().some((c) => c.id === ids.cat));
+check("đọc cột Bảng tự thêm", web.statuses().join("|") === "todo|doing|Chờ duyệt|done", web.statuses().join("|"));
+check("đọc việc thứ 3", !!web.task(ids.t3));
+
+// Sửa trên "iPhone"
+web.updateTask(ids.t1, { title: "Sửa trên iPhone", notes: "ghi chú iPhone" });
+web.toggleDone(ids.t1);
+web.updateTask(ids.t2, { status: "Chờ duyệt", due_date: "2026-12-30" });
+web.deleteTask(ids.t3);
+web.toggleItem(ids.item1);
+web.addItem(ids.t1, "Việc con từ iPhone");
+const newId = web.createTask({ title: "Việc từ iPhone", category_id: ids.cat, section: "Từ web", planned_date: "2026-12-23", est_minutes: 25 });
+web.addItem(newId, "Việc con của việc mới");
+await web.flush();
+check("đã gửi hết thay đổi (không còn chờ)", web.pendingCount === 0, String(web.pendingCount));
+check("đánh dấu xong đồng bộ trạng thái", web.task(ids.t1)?.done === true && web.task(ids.t1)?.status === "done");
+
+// Một "iPhone" khác đăng nhập sau đó thấy cùng dữ liệu
+const web2 = new Store(base, pw, memKV());
+await web2.pull();
+check("thiết bị web thứ hai thấy các thay đổi",
+  web2.task(ids.t1)?.title === "Sửa trên iPhone" && web2.task(ids.t2)?.status === "Chờ duyệt" && !web2.task(ids.t3) && web2.tasks().some((t) => t.title === "Việc từ iPhone"));
+
+// Xung đột: web2 sửa trước, web sửa sau → web thắng
+web2.updateTask(ids.t2, { title: "Sửa bởi web2" });
+await web2.flush();
+await new Promise((r) => setTimeout(r, 20));
+web.updateTask(ids.t2, { title: "Sửa bởi web (sau cùng)" });
+await web.flush();
+await web2.pull();
+check("xung đột giữa hai thiết bị web: bản sau cùng thắng", web2.task(ids.t2)?.title === "Sửa bởi web (sau cùng)");
+
+console.log(failed === 0 ? "\nPhần web đạt." : `\n${failed} kiểm tra lỗi.`);
+process.exit(failed === 0 ? 0 : 1);

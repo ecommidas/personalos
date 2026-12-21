@@ -59,3 +59,14 @@ export const dropHighlight = {
   over: (e: DragEvent<HTMLElement>) => { e.preventDefault(); e.currentTarget.classList.add("dragover"); },
   leave: (e: DragEvent<HTMLElement>) => e.currentTarget.classList.remove("dragover"),
 };
+
+/** Khoảng ngày hiển thị trên thẻ: "03/01 – 16/01" (thêm năm nếu khác năm nay); rỗng nếu chưa có ngày. */
+export function dateText(t: TaskCard): string {
+  const start = t.start_date ?? "";
+  const end = t.due_date ?? t.planned_date ?? "";
+  const y = String(new Date().getFullYear());
+  const f = (d: string) => (d.startsWith(y) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`);
+  if (start && end && start !== end) return `${f(start)} – ${f(end)}`;
+  const one = end || start;
+  return one ? f(one) : "";
+}

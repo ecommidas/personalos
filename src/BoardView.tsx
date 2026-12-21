@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { api, type TaskCard, type TaskStatus } from "./api";
-import { dragId, dropHighlight, insertBefore, isBuiltinStatus, isOverdue, statusLabel, type FlowProps } from "./flow";
+import { dateText, dragId, dropHighlight, insertBefore, isBuiltinStatus, isOverdue, statusLabel, type FlowProps } from "./flow";
 import { fmtDuration } from "./format";
 import { QuickAdd } from "./ListView";
-import { CatChip } from "./widgets";
+import { CheckCircle, Tag } from "./ui";
 
 type BoardProps = FlowProps & {
   /** Trả về thông báo lỗi nếu tên cột không hợp lệ, null nếu đã thêm. */
@@ -13,18 +13,13 @@ type BoardProps = FlowProps & {
   onRenameColumn: (from: string, to: string) => string | null;
 };
 
-/** Bảng theo trạng thái (kiểu Kanban): kéo thẻ giữa các cột để đổi trạng thái, thêm/xóa cột tự đặt. */
+/** Bảng theo trạng thái (kiểu Asana/Kanban): kéo thẻ giữa các cột để đổi trạng thái, thêm/đổi tên/xóa cột tự đặt. */
 export default function BoardView({ cards, today, onOpen, onToggle, run, statuses, onAddColumn, onRenameColumn, onDeleteColumn }: BoardProps) {
   const [adding, setAdding] = useState<string | null>(null);
   const [addErr, setAddErr] = useState("");
+  const [addingTask, setAddingTask] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ from: string; to: string; err: string } | null>(null);
-
-  const submitRename = () => {
-    if (!renaming) return;
-    const err = onRenameColumn(renaming.from, renaming.to);
-    if (err) setRenaming({ ...renaming, err }); else setRenaming(null);
-  };
   const by = (s: TaskStatus) => cards.filter((c) => c.status === s);
 
   const moveInto = (status: TaskStatus, id: string, beforeId: string | null) =>
@@ -36,9 +31,14 @@ export default function BoardView({ cards, today, onOpen, onToggle, run, statuse
     setAdding(null);
     setAddErr("");
   };
+  const submitRename = () => {
+    if (!renaming) return;
+    const err = onRenameColumn(renaming.from, renaming.to);
+    if (err) setRenaming({ ...renaming, err }); else setRenaming(null);
+  };
 
   return (
-    <div className="board">
+    <div className="board2">
       {statuses.map((status) => {
         const items = by(status);
         const est = items.reduce((s, c) => s + c.est_minutes, 0);
@@ -46,12 +46,12 @@ export default function BoardView({ cards, today, onOpen, onToggle, run, statuse
         return (
           <section
             key={status}
-            className="bcol"
+            className="bcol2"
             onDragOver={dropHighlight.over}
             onDragLeave={dropHighlight.leave}
             onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove("dragover"); const id = dragId(e); if (id) moveInto(status, id, null); }}
           >
-            <header className="bcol-h">
+            <header className="bcol2-h" title={`Ước lượng ${fmtDuration(est * 60000)}`}>
               {renaming?.from === status ? (
                 <span className="bcol-rename">
                   <input autoFocus maxLength={30} value={renaming.to} aria-label="Tên cột"
@@ -64,36 +64,41 @@ export default function BoardView({ cards, today, onOpen, onToggle, run, statuse
                 <b onDoubleClick={custom ? () => setRenaming({ from: status, to: status, err: "" }) : undefined}
                   title={custom ? "Bấm đúp để đổi tên cột" : undefined}>{statusLabel(status)}</b>
               )}
-              <small>{items.length} việc · ≈ {fmtDuration(est * 60000)}</small>
+              <span className="cnt2">{items.length}</span>
               {custom && (
-                <button className="link bcol-x" aria-label={`Xóa cột ${status}`} title="Xóa cột" onClick={() => setConfirmDel(status)}>×</button>
+                <button className="bcol-x" aria-label={`Xóa cột ${status}`} title="Xóa cột" onClick={() => setConfirmDel(status)}>×</button>
               )}
             </header>
-            {confirmDel === status && (
-              <div className="bcol-confirm" role="alertdialog">
-                <span>Xóa cột “{status}”? Việc trong cột sẽ chuyển về “Chưa làm”.</span>
-                <div>
-                  <button className="primary" onClick={() => { setConfirmDel(null); onDeleteColumn(status); }}>Xóa cột</button>
-                  <button onClick={() => setConfirmDel(null)}>Hủy</button>
+            <div className="bcol2-b">
+              {confirmDel === status && (
+                <div className="bcol-confirm" role="alertdialog">
+                  <span>Xóa cột “{status}”? Việc trong cột sẽ chuyển về “Chưa làm”.</span>
+                  <div>
+                    <button className="primary" onClick={() => { setConfirmDel(null); onDeleteColumn(status); }}>Xóa cột</button>
+                    <button onClick={() => setConfirmDel(null)}>Hủy</button>
+                  </div>
                 </div>
-              </div>
-            )}
-            <QuickAdd placeholder="+ Thêm việc rồi Enter" onAdd={(title) =>
-              run(async () => {
-                const id = await api.saveTask({ title, category_id: null, est_minutes: 30, planned_date: "", status });
-                await api.reorderTasks([...items.map((c) => c.id), id], status);
-              })} />
-            {items.map((t) => (
-              <Card key={t.id} t={t} today={today} onOpen={onOpen} onToggle={onToggle}
-                onDropOn={(id) => moveInto(status, id, t.id)} />
-            ))}
+              )}
+              {items.map((t) => (
+                <Card key={t.id} t={t} today={today} onOpen={onOpen} onToggle={onToggle} onDropOn={(id) => moveInto(status, id, t.id)} />
+              ))}
+              {addingTask === status ? (
+                <QuickAdd placeholder="Tên việc rồi Enter" autoFocus onCancel={() => setAddingTask(null)} onAdd={(title) =>
+                  run(async () => {
+                    const id = await api.saveTask({ title, category_id: null, est_minutes: 30, planned_date: "", status });
+                    await api.reorderTasks([...items.map((c) => c.id), id], status);
+                  })} />
+              ) : (
+                <button className="addtask" onClick={() => setAddingTask(status)}><span>+</span> Thêm việc</button>
+              )}
+            </div>
           </section>
         );
       })}
 
-      <div className="bcol-add">
+      <div className="bcol2-add">
         {adding === null ? (
-          <button onClick={() => { setAdding(""); setAddErr(""); }}>+ Thêm cột</button>
+          <button className="addtask wide" onClick={() => { setAdding(""); setAddErr(""); }}><span>+</span> Thêm cột</button>
         ) : (
           <div className="bcol-addform">
             <input autoFocus maxLength={30} value={adding} placeholder="Tên cột rồi Enter" aria-label="Tên cột mới"
@@ -113,10 +118,10 @@ export default function BoardView({ cards, today, onOpen, onToggle, run, statuse
 
 function Card({ t, today, onOpen, onToggle, onDropOn }: Pick<FlowProps, "today" | "onOpen" | "onToggle"> & { t: TaskCard; onDropOn: (id: string) => void }) {
   const overdue = isOverdue(t, today);
+  const dates = dateText(t);
   return (
     <div
-      className={`bcard${t.done ? " done" : ""}${overdue ? " overdue" : ""}`}
-      style={{ borderLeftColor: t.color ?? "var(--line)" }}
+      className={`bcard2${t.done ? " done" : ""}${overdue ? " overdue" : ""}`}
       draggable
       role="button"
       tabIndex={0}
@@ -127,16 +132,16 @@ function Card({ t, today, onOpen, onToggle, onDropOn }: Pick<FlowProps, "today" 
       onDragLeave={dropHighlight.leave}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove("dragover"); const id = dragId(e); if (id && id !== t.id) onDropOn(id); }}
     >
-      <input type="checkbox" checked={t.done} aria-label={`Hoàn thành: ${t.title}`} onClick={(e) => e.stopPropagation()} onChange={(e) => onToggle(t.id, e.target.checked)} />
-      <div className="tc-body">
-        <div className="tc-title">{t.title}</div>
-        <div className="tc-meta">
-          {t.category_name && <CatChip name={t.category_name} color={t.color ?? "#9aa7a3"} />}
-          {t.section && <small>{t.section}</small>}
-          <small>≈ {fmtDuration(t.est_minutes * 60000)}</small>
-          {t.due_date && <small className={overdue ? "down" : ""}>hạn {t.due_date}</small>}
-          {t.items_total > 0 && <small>việc con {t.items_done}/{t.items_total}</small>}
-        </div>
+      <div className="bcard2-top">
+        <CheckCircle checked={t.done} label={`Hoàn thành: ${t.title}`} onChange={(v) => onToggle(t.id, v)} />
+        <span className="bcard2-title">{t.title}</span>
+      </div>
+      {t.category_name && <div className="bcard2-tags"><Tag name={t.category_name} color={t.color ?? "#9aa7a3"} /></div>}
+      <div className="bcard2-meta">
+        {dates && <span className={overdue ? "down" : ""}>{dates}</span>}
+        {t.section && <span>{t.section}</span>}
+        {t.items_total > 0 && <span>{t.items_done}/{t.items_total} việc con</span>}
+        <span>≈ {fmtDuration(t.est_minutes * 60000)}</span>
       </div>
     </div>
   );

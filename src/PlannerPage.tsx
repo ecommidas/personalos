@@ -7,6 +7,7 @@ import BoardView from "./BoardView";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
 import TimelineView from "./TimelineView";
+import { Icon, Popover } from "./ui";
 import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, statusLabel } from "./flow";
 
 type View = "day" | "week" | "month";
@@ -14,6 +15,17 @@ type Mode = "list" | "board" | "timeline" | "calendar";
 type StatusFilter = "all" | TaskStatus;
 
 const MODES: [Mode, string][] = [["list", "Danh sách"], ["board", "Bảng"], ["timeline", "Timeline"], ["calendar", "Lịch"]];
+type Sort = "manual" | "due" | "name";
+const SORTS: [Sort, string][] = [["manual", "Thứ tự thủ công"], ["due", "Hạn gần nhất"], ["name", "Tên A–Z"]];
+const SORT_KEY = "personalos.planner.sort";
+const HIDE_KEY = "personalos.planner.hidedone";
+const loadSort = (): Sort => {
+  try { const v = localStorage.getItem(SORT_KEY); if (v === "due" || v === "name") return v; } catch { /* mặc định */ }
+  return "manual";
+};
+const loadHideDone = (): boolean => {
+  try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; }
+};
 const MODE_KEY = "personalos.planner.mode";
 const loadMode = (): Mode => {
   try {
@@ -44,6 +56,9 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const [fSection, setFSection] = useState("");
   const [sections, setSections] = useState<string[]>([]);
   const [custom, setCustom] = useState<string[]>([]);
+  const [sort, setSort] = useState<Sort>(loadSort);
+  const [hideDone, setHideDone] = useState<boolean>(loadHideDone);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState("");
   const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
   const today = toYmd(new Date());
@@ -137,13 +152,29 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
     });
   };
 
-  const shown = cards.filter(
+  const changeSort = (v: Sort) => {
+    setSort(v);
+    try { localStorage.setItem(SORT_KEY, v); } catch { /* bỏ qua */ }
+  };
+  const changeHideDone = (v: boolean) => {
+    setHideDone(v);
+    try { localStorage.setItem(HIDE_KEY, v ? "1" : "0"); } catch { /* bỏ qua */ }
+  };
+  const filterCount = (fCat ? 1 : 0) + (fStatus !== "all" ? 1 : 0) + (fSection ? 1 : 0);
+
+  const filtered = cards.filter(
     (c) =>
       (!fCat || c.category_id === fCat) &&
       (fStatus === "all" || c.status === fStatus) &&
       (!fSection || c.section === fSection) &&
+      (!hideDone || !c.done) &&
       (!q || `${c.title} ${c.notes ?? ""}`.toLowerCase().includes(q.toLowerCase())),
   );
+  const dl = (c: TaskCard) => c.due_date ?? c.planned_date ?? "";
+  const shown =
+    sort === "due" ? [...filtered].sort((a, b) => (dl(a) === "" ? 1 : 0) - (dl(b) === "" ? 1 : 0) || dl(a).localeCompare(dl(b)) || a.sort_order - b.sort_order)
+    : sort === "name" ? [...filtered].sort((a, b) => a.title.localeCompare(b.title, "vi"))
+    : filtered;
   const scheduled = shown.filter((c) => c.planned_date);
   const backlog = shown.filter((c) => !c.planned_date);
 
@@ -174,52 +205,81 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const dayCards = scheduled.filter((c) => c.planned_date === toYmd(anchor));
 
   return (
-    <section className="panel planner">
-      <div className="ptoolbar modebar">
-        <div className="seg-btns" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
-          {MODES.map(([m, l]) => (
-            <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "chipbtn on" : "chipbtn"} onClick={() => setMode(m)}>{l}</button>
-          ))}
-        </div>
-        <button className="primary" onClick={() => setDrawer({ id: null })}>+ Thêm việc</button>
+    <section className="planner asana">
+      <div className="ptabs" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
+        {MODES.map(([m, l]) => (
+          <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "ptab on" : "ptab"} onClick={() => setMode(m)}>{l}</button>
+        ))}
       </div>
 
-      {isCal && (
-        <div className="ptoolbar">
-          <div className="seg-btns" role="tablist" aria-label="Chế độ xem lịch">
-            {([["day", "Ngày"], ["week", "Tuần"], ["month", "Tháng"]] as const).map(([v, l]) => (
-              <button key={v} role="tab" aria-selected={view === v} className={view === v ? "chipbtn on" : "chipbtn"} onClick={() => setView(v)}>{l}</button>
-            ))}
-          </div>
-          <div className="daynav">
-            <button aria-label="Kỳ trước" onClick={() => step(-1)}>‹</button>
-            <button onClick={() => setAnchor(new Date())}>Hôm nay</button>
-            <button aria-label="Kỳ sau" onClick={() => step(1)}>›</button>
-          </div>
-          <h2 className="plabel">{label}</h2>
+      <div className="ptools">
+        <div className="ptools-l">
+          <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>
+          {isCal && (
+            <>
+              <div className="seg-btns" role="tablist" aria-label="Chế độ xem lịch">
+                {([["day", "Ngày"], ["week", "Tuần"], ["month", "Tháng"]] as const).map(([v, l]) => (
+                  <button key={v} role="tab" aria-selected={view === v} className={view === v ? "chipbtn on" : "chipbtn"} onClick={() => setView(v)}>{l}</button>
+                ))}
+              </div>
+              <div className="daynav">
+                <button aria-label="Kỳ trước" onClick={() => step(-1)}>‹</button>
+                <button onClick={() => setAnchor(new Date())}>Hôm nay</button>
+                <button aria-label="Kỳ sau" onClick={() => step(1)}>›</button>
+              </div>
+              <h2 className="plabel">{label}</h2>
+            </>
+          )}
         </div>
-      )}
-
-      <div className="pfilters">
-        <select value={fCat} onChange={(e) => setFCat(e.target.value)} aria-label="Lọc theo chủ đề">
-          <option value="">Mọi chủ đề</option>
-          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <div className="seg-btns">
-          {(["all", ...statuses] as StatusFilter[]).map((v) => (
-            <button key={v} className={fStatus === v ? "chipbtn on" : "chipbtn"} onClick={() => setFStatus(v)}>{v === "all" ? "Tất cả" : statusLabel(v)}</button>
-          ))}
+        <div className="ptools-r">
+          <span className="psum">
+            {total > 0 ? <><b>{done}/{total}</b> xong · ≈ {fmtDuration(estDone * 60000)} / {fmtDuration(est * 60000)}</> : (isCal ? "Chưa có việc trong kỳ này" : "Không có việc nào khớp")}
+          </span>
+          <Popover label="Lọc" align="right" active={filterCount > 0} trigger={<><Icon name="filter" /> Lọc{filterCount > 0 && <span className="cnt">{filterCount}</span>}</>}>
+            <div className="pf">
+              <label>Chủ đề
+                <select value={fCat} onChange={(e) => setFCat(e.target.value)} aria-label="Lọc theo chủ đề">
+                  <option value="">Mọi chủ đề</option>
+                  {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <div className="pf-grp">Trạng thái
+                <div className="seg-btns">
+                  {(["all", ...statuses] as StatusFilter[]).map((v) => (
+                    <button key={v} className={fStatus === v ? "chipbtn on" : "chipbtn"} onClick={() => setFStatus(v)}>{v === "all" ? "Tất cả" : statusLabel(v)}</button>
+                  ))}
+                </div>
+              </div>
+              {sections.length > 0 && (
+                <label>Section
+                  <select value={fSection} onChange={(e) => setFSection(e.target.value)} aria-label="Lọc theo section">
+                    <option value="">Mọi section</option>
+                    {sections.map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select>
+                </label>
+              )}
+              {filterCount > 0 && <button className="link" onClick={() => { setFCat(""); setFStatus("all"); setFSection(""); }}>Xóa bộ lọc</button>}
+            </div>
+          </Popover>
+          <Popover label="Sắp xếp" align="right" active={sort !== "manual"} trigger={<><Icon name="sort" /> Sắp xếp</>}>
+            <div className="pmenu" role="menu">
+              {SORTS.map(([v, l]) => (
+                <button key={v} role="menuitemradio" aria-checked={sort === v} className={sort === v ? "on" : ""} onClick={() => changeSort(v)}><i className="tick">{sort === v ? "✓" : ""}</i><span>{l}</span></button>
+              ))}
+            </div>
+          </Popover>
+          <Popover label="Tùy chọn" align="right" active={hideDone} trigger={<><Icon name="options" /> Tùy chọn</>}>
+            <div className="pmenu">
+              <label className="popchk"><input type="checkbox" checked={hideDone} onChange={(e) => changeHideDone(e.target.checked)} /> Ẩn việc đã xong</label>
+            </div>
+          </Popover>
+          {searchOpen || q ? (
+            <input className="search" autoFocus placeholder="Tìm việc…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Tìm việc"
+              onBlur={() => { if (!q) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === "Escape") { setQ(""); setSearchOpen(false); } }} />
+          ) : (
+            <button className="tbtn icon" aria-label="Tìm việc" onClick={() => setSearchOpen(true)}><Icon name="search" /></button>
+          )}
         </div>
-        {sections.length > 0 && (
-          <select value={fSection} onChange={(e) => setFSection(e.target.value)} aria-label="Lọc theo section">
-            <option value="">Mọi section</option>
-            {sections.map((x) => <option key={x} value={x}>{x}</option>)}
-          </select>
-        )}
-        <input className="search" placeholder="Tìm việc…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Tìm việc" />
-        <span className="psum">
-          {total > 0 ? <><b>{done}/{total}</b> việc xong ({Math.round((done / total) * 100)}%) · ước lượng {fmtDuration(estDone * 60000)} / {fmtDuration(est * 60000)}</> : (isCal ? "Chưa có việc trong kỳ này" : "Không có việc nào khớp bộ lọc")}
-        </span>
       </div>
 
       {overdue.length > 0 && (

@@ -473,3 +473,82 @@ button.link.left { text-align: left; padding: 0; }
 .bcol-addform { display: flex; flex-direction: column; gap: 8px; background: color-mix(in srgb, var(--line) 35%, var(--panel)); border-radius: 12px; padding: 10px; }
 .bcol-rename { display: flex; flex-direction: column; gap: 2px; }
 .bcol-rename input { font: inherit; font-weight: 600; padding: 2px 6px; width: 150px; }
+
+/* ---- Kế hoạch kiểu Asana: thẻ trang, thanh tab, thanh công cụ ---- */
+.planner.asana { --col: color-mix(in srgb, var(--ink) 5%, var(--panel)); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 0 16px; overflow: visible; }
+.planner.asana > :not(.ptabs):not(.ptools) { margin-left: 16px; margin-right: 16px; }
+.ptabs { display: flex; gap: 4px; padding: 10px 16px 0; border-bottom: 1px solid var(--line); }
+.ptab { background: none; border: 0; padding: 6px 12px; border-radius: 6px; color: var(--ink2); font-size: 14px; margin-bottom: 8px; cursor: pointer; }
+.ptab:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.ptab.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 500; }
+.ptools { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); margin-bottom: 16px; flex-wrap: wrap; }
+.ptools-l, .ptools-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tbtn { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 5px 10px; font-size: 13px; color: var(--ink2); cursor: pointer; }
+.tbtn:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.tbtn.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.tbtn.add { border-color: var(--line); color: var(--ink); background: var(--panel); }
+.tbtn.add b { font-size: 16px; line-height: 1; font-weight: 500; }
+.tbtn.icon { padding: 5px 8px; }
+.tbtn .ico { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tbtn .cnt { background: var(--accent); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; }
+.ptools .psum { font-size: 12px; color: var(--ink2); margin-right: 6px; }
+.ptools .search { width: 190px; }
+.pop { position: relative; }
+.pop-panel { position: absolute; top: calc(100% + 6px); z-index: 30; min-width: 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); padding: 8px; }
+.pop-panel.right { right: 0; }
+.pop-panel.left { left: 0; }
+.pf { display: flex; flex-direction: column; gap: 10px; padding: 4px; min-width: 270px; font-size: 13px; }
+.pf label, .pf-grp { display: flex; flex-direction: column; gap: 4px; color: var(--ink2); }
+.pf select { color: var(--ink); }
+.pmenu { display: flex; flex-direction: column; min-width: 190px; }
+.pmenu > button { display: flex; gap: 8px; align-items: center; text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 6px; cursor: pointer; color: var(--ink); font-size: 13px; }
+.pmenu > button:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.tick { width: 14px; font-style: normal; color: var(--accent); }
+.popchk { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; font-size: 13px; }
+
+/* Nút tròn hoàn thành và nhãn chủ đề */
+.cc { display: inline-flex; background: none; border: 0; padding: 1px; cursor: pointer; flex: none; border-radius: 50%; }
+.cc svg circle { fill: none; stroke: var(--ink2); stroke-width: 1.3; }
+.cc svg path { fill: none; stroke: var(--ink2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
+.cc:hover svg circle, .cc:hover svg path { stroke: var(--accent); opacity: 1; }
+.cc.on svg circle { fill: var(--accent); stroke: var(--accent); }
+.cc.on svg path { stroke: #fff; opacity: 1; }
+.tag { display: inline-block; background: color-mix(in srgb, var(--c) 26%, var(--panel)); color: var(--ink); border-radius: 4px; padding: 1px 7px; font-size: 12px; line-height: 1.5; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Bảng kiểu Asana */
+.board2 { display: flex; gap: 16px; align-items: flex-start; overflow-x: auto; padding: 0 0 16px; }
+.bcol2 { flex: 0 0 304px; }
+.bcol2-h { display: flex; align-items: center; gap: 8px; background: var(--col); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.bcol2-h b { font-size: 15px; font-weight: 600; }
+.cnt2 { color: var(--ink2); font-size: 13px; }
+.bcol2-h .bcol-x { margin-left: auto; }
+.bcol2-b { background: var(--col); border-radius: 8px; padding: 12px; min-height: 70px; }
+.bcard2 { display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 8px; cursor: pointer; }
+.bcard2:hover, .bcard2:focus-visible { box-shadow: 0 2px 10px rgba(0, 0, 0, .1); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); outline: none; }
+.bcard2.overdue { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.bcard2-top { display: flex; gap: 8px; align-items: flex-start; }
+.bcard2-title { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.bcard2.done .bcard2-title { color: var(--ink2); text-decoration: line-through; }
+.bcard2-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.bcard2-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink2); }
+.addtask { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; color: var(--ink2); padding: 8px 4px; border-radius: 6px; cursor: pointer; font-size: 14px; text-align: left; }
+.addtask:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.addtask span { font-size: 18px; line-height: 1; }
+.addtask.wide { padding: 10px 12px; }
+.bcol2-add { flex: 0 0 220px; padding-top: 4px; }
+.bcol2 .quickadd { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; }
+
+/* Danh sách kiểu Asana */
+.lview { gap: 0; }
+.lhead { display: grid; grid-template-columns: 28px minmax(0, 1fr) 150px 130px 130px 90px 40px; gap: 8px; padding: 6px 8px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--line); }
+.lhead .r { text-align: right; }
+.lrow { grid-template-columns: 28px minmax(0, 1fr) 150px 130px 130px 90px 40px; border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 6px 8px; }
+.lrow:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); border-color: var(--line); }
+.lrow select, .lrow input[type="date"] { border: 1px solid transparent; background: transparent; }
+.lrow select:hover, .lrow input[type="date"]:hover { border-color: var(--line); }
+.lgroup-h { border-bottom: 0; padding: 14px 8px 6px; }
+.lgroup-h b { font-size: 15px; }
+.lview .quickadd { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 8px 8px 8px 44px; margin: 0; }
+.pf { min-width: 300px; }
+.pf .seg-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf .chipbtn { white-space: nowrap; padding: 4px 12px; }

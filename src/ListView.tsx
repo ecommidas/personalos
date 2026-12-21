@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { api, type TaskCard, type TaskStatus } from "./api";
 import { dragId, dropHighlight, insertBefore, isOverdue, statusLabel, type FlowProps } from "./flow";
 import { fmtDuration } from "./format";
-import { CatChip } from "./widgets";
+import { CheckCircle, Tag } from "./ui";
 
 const NO_SECTION = "Chưa phân section";
 
@@ -53,6 +53,9 @@ export default function ListView({ cards, today, onOpen, onToggle, run, statuses
 
   return (
     <div className="lview">
+      <div className="lhead" aria-hidden="true">
+        <span /><span>Tên việc</span><span>Chủ đề</span><span>Trạng thái</span><span>Hạn</span><span className="r">Ước lượng</span><span />
+      </div>
       {groups.map(({ name, items }) => {
         const open = !collapsed.has(name);
         const done = items.filter((c) => c.done).length;
@@ -81,7 +84,7 @@ export default function ListView({ cards, today, onOpen, onToggle, run, statuses
                   <Row key={t.id} t={t} today={today} onOpen={onOpen} onToggle={onToggle} run={run} statuses={statuses}
                     onDropOn={(id) => moveInto(name, items, id, t.id)} />
                 ))}
-                <QuickAdd placeholder="+ Thêm việc rồi Enter" onAdd={(title) =>
+                <QuickAdd placeholder="+ Thêm việc" onAdd={(title) =>
                   run(async () => {
                     const id = await api.saveTask({ title, category_id: null, est_minutes: 30, planned_date: "", status: "todo", section: name });
                     await api.reorderTasks([...items.map((c) => c.id), id], undefined, name);
@@ -114,9 +117,9 @@ function Row({ t, today, onOpen, onToggle, run, statuses, onDropOn }: Pick<FlowP
       onDragLeave={dropHighlight.leave}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove("dragover"); const id = dragId(e); if (id && id !== t.id) onDropOn(id); }}
     >
-      <input type="checkbox" checked={t.done} aria-label={`Hoàn thành: ${t.title}`} onChange={(e) => onToggle(t.id, e.target.checked)} />
+      <CheckCircle checked={t.done} label={`Hoàn thành: ${t.title}`} onChange={(v) => onToggle(t.id, v)} />
       <button className="ltitle" onClick={() => onOpen(t.id)} title={t.title}>{t.title}</button>
-      <span className="lcat">{t.category_name && <CatChip name={t.category_name} color={t.color ?? "#9aa7a3"} />}</span>
+      <span className="lcat">{t.category_name && <Tag name={t.category_name} color={t.color ?? "#9aa7a3"} />}</span>
       <select value={t.status} aria-label="Trạng thái" onChange={(e) => run(() => api.setTaskStatus(t.id, e.target.value as TaskStatus))}>
         {(statuses.includes(t.status) ? statuses : [...statuses, t.status]).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
       </select>
@@ -128,11 +131,17 @@ function Row({ t, today, onOpen, onToggle, run, statuses, onDropOn }: Pick<FlowP
   );
 }
 
-export function QuickAdd({ placeholder, onAdd }: { placeholder: string; onAdd: (title: string) => void }) {
+export function QuickAdd({ placeholder, onAdd, autoFocus = false, onCancel }: {
+  placeholder: string; onAdd: (title: string) => void; autoFocus?: boolean; onCancel?: () => void;
+}) {
   const [v, setV] = useState("");
   return (
-    <input className="quickadd" value={v} maxLength={200} placeholder={placeholder} aria-label={placeholder}
+    <input className="quickadd" value={v} maxLength={200} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus}
       onChange={(e) => setV(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter" && v.trim()) { onAdd(v.trim()); setV(""); } }} />
+      onBlur={() => { if (!v.trim()) onCancel?.(); }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && v.trim()) { onAdd(v.trim()); setV(""); }
+        if (e.key === "Escape") { setV(""); onCancel?.(); }
+      }} />
   );
 }

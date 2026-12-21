@@ -42,6 +42,8 @@ export interface Task {
 export interface Item { id: string; task_id: string; title: string; done: boolean; sort_order: number }
 export interface Category { id: string; name: string; color: string | null; kind: string; sort_order: number }
 
+export interface Goal { id: string; category_id: string; period: string; scope: string; target_minutes: number }
+
 export const BUILTIN = ["todo", "doing", "done"];
 export const STATUS_LABEL: Record<string, string> = { todo: "Chưa làm", doing: "Đang làm", done: "Đã xong" };
 export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
@@ -257,6 +259,13 @@ export class Store {
     return this.live("category", (r) => ({
       id: r.id, name: String(r.payload.name ?? ""), color: (r.payload.color as string | null) ?? null, kind: String(r.payload.kind ?? "neutral"), sort_order: Number(r.payload.sort_order ?? 0),
     })).sort((a, b) => a.sort_order - b.sort_order);
+  }
+  /** Mục tiêu thời gian theo chủ đề (hiện dùng mục tiêu theo ngày cho Windows). */
+  goals(): Goal[] {
+    return this.live("goal", (r) => ({
+      id: r.id, category_id: String(r.payload.category_id ?? ""), period: String(r.payload.period ?? ""),
+      scope: String(r.payload.scope ?? "windows"), target_minutes: Number(r.payload.target_minutes ?? 0),
+    }));
   }
   sections(): string[] {
     return [...new Set(this.tasks().map((t) => t.section).filter((s) => s !== ""))].sort((a, b) => a.localeCompare(b, "vi"));

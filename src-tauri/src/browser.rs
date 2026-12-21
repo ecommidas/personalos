@@ -18,6 +18,14 @@ pub static STAT_TYPING: AtomicU64 = AtomicU64::new(0);
 pub static STAT_NOBOX: AtomicU64 = AtomicU64::new(0);
 pub static STAT_ERR: AtomicU64 = AtomicU64::new(0);
 static LAST_ERR: Mutex<String> = Mutex::new(String::new());
+/// Thời gian mỗi lần đọc (ms): số lần, tổng, lâu nhất, số lần > 1 giây; số lần đọc nhanh nhờ ô địa chỉ đã nhớ;
+/// số đoạn dùng URL tạm từ lần xem trước của cùng tab (đếm ở agent).
+pub static STAT_READ_N: AtomicU64 = AtomicU64::new(0);
+pub static STAT_READ_SUM: AtomicU64 = AtomicU64::new(0);
+pub static STAT_READ_MAX: AtomicU64 = AtomicU64::new(0);
+pub static STAT_SLOW: AtomicU64 = AtomicU64::new(0);
+pub static STAT_CACHED: AtomicU64 = AtomicU64::new(0);
+pub static STAT_PROVISIONAL: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 pub struct Entry {
@@ -92,10 +100,18 @@ fn worker(
             continue; // ứng dụng không phải trình duyệt: không thử nữa
         }
 
+        let t0 = std::time::Instant::now();
         let outcome = match &reader {
             Ok(r) => r.read(req.key.0),
             Err(e) => Outcome::Error(e.clone()),
         };
+        let ms = t0.elapsed().as_millis() as u64;
+        STAT_READ_N.fetch_add(1, Ordering::Relaxed);
+        STAT_READ_SUM.fetch_add(ms, Ordering::Relaxed);
+        STAT_READ_MAX.fetch_max(ms, Ordering::Relaxed);
+        if ms > 1000 {
+            STAT_SLOW.fetch_add(1, Ordering::Relaxed);
+        }
 
         match &outcome {
             Outcome::Url(_) => STAT_OK.fetch_add(1, Ordering::Relaxed),
@@ -148,8 +164,12 @@ fn worker(
 
 #[cfg(windows)]
 mod imp {
-    use super::Outcome;
+    use super::{Outcome, STAT_CACHED};
     use crate::urlutil;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
     use windows::core::{BSTR, VARIANT};
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
@@ -159,10 +179,16 @@ mod imp {
     };
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible};
 
+    /// Quét cả cây giao diện của Chrome (kể cả nội dung trang nặng như OpenSea, Discord) có thể mất hàng giây.
+    /// Vì vậy nhớ ô địa chỉ đã tìm được của từng cửa sổ và chỉ đọc lại giá trị của nó (vài mili giây);
+    /// cứ sau ngần này thời gian thì quét lại một lần để chắc chắn vẫn đúng ô.
+    const CACHE_TTL: Duration = Duration::from_secs(60);
+
     pub struct Reader {
         auto: IUIAutomation,
         by_class: IUIAutomationCondition,
         by_edit: IUIAutomationCondition,
+        cache: RefCell<HashMap<isize, (IUIAutomationElement, Instant)>>,
     }
 
     fn value_of(el: &IUIAutomationElement) -> Result<String, String> {
@@ -184,7 +210,7 @@ mod imp {
                 let by_edit = auto
                     .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0))
                     .map_err(|e| e.to_string())?;
-                Ok(Reader { auto, by_class, by_edit })
+                Ok(Reader { auto, by_class, by_edit, cache: RefCell::new(HashMap::new()) })
             }
         }
 
@@ -220,7 +246,28 @@ mod imp {
             }
         }
 
+        fn remember(&self, hwnd: isize, el: &IUIAutomationElement) {
+            let mut c = self.cache.borrow_mut();
+            if c.len() > 32 {
+                c.clear();
+            }
+            c.insert(hwnd, (el.clone(), Instant::now()));
+        }
+
         fn read_once(&self, hwnd: isize) -> Outcome {
+            // Đường nhanh: dùng lại ô địa chỉ đã tìm thấy ở lần đọc trước của cùng cửa sổ.
+            let cached = self.cache.borrow().get(&hwnd).filter(|(_, at)| at.elapsed() < CACHE_TTL).map(|(el, _)| el.clone());
+            if let Some(el) = cached {
+                match self.omnibox_outcome(&el) {
+                    Outcome::Error(_) => {
+                        self.cache.borrow_mut().remove(&hwnd); // phần tử không còn hợp lệ: tìm lại bên dưới
+                    }
+                    o => {
+                        STAT_CACHED.fetch_add(1, Ordering::Relaxed);
+                        return o;
+                    }
+                }
+            }
             unsafe {
                 let root = match self.auto.ElementFromHandle(HWND(hwnd as _)) {
                     Ok(r) => r,
@@ -228,6 +275,7 @@ mod imp {
                 };
                 // Cách 1: theo tên lớp (không phụ thuộc ngôn ngữ).
                 if let Ok(el) = root.FindFirst(TreeScope_Descendants, &self.by_class) {
+                    self.remember(hwnd, &el);
                     return self.omnibox_outcome(&el);
                 }
                 // Cách 2: trong các ô Edit, lấy ô có giá trị giống địa chỉ web.
@@ -236,6 +284,7 @@ mod imp {
                         if let Ok(el) = arr.GetElement(i) {
                             if let Ok(v) = value_of(&el) {
                                 if urlutil::looks_like_address(&v) {
+                                    self.remember(hwnd, &el);
                                     return self.omnibox_outcome(&el);
                                 }
                             }
@@ -384,7 +433,7 @@ mod imp {
 pub fn diagnose_report(ok_fail: (u64, u64)) -> String {
     let last = LAST_ERR.lock().unwrap_or_else(|x| x.into_inner()).clone();
     let mut s = format!(
-        "PersonalOS {}\nThống kê đọc URL từ lúc khởi động: thành công {} · đang gõ/focus ô địa chỉ {} · không thấy ô địa chỉ {} · lỗi {}\n(đếm của giao diện: {}/{})\nLỗi gần nhất: {}\n\n",
+        "PersonalOS {}\nThống kê đọc URL từ lúc khởi động: thành công {} · đang gõ/focus ô địa chỉ {} · không thấy ô địa chỉ {} · lỗi {}\n(đếm của giao diện: {}/{})\nThời gian mỗi lần đọc: trung bình {} ms · lâu nhất {} ms · quá 1 giây {} lần · đọc nhanh nhờ ô địa chỉ đã nhớ {} lần\nĐoạn dùng URL tạm từ lần xem trước của cùng tab: {}\nLỗi gần nhất: {}\n\n",
         env!("CARGO_PKG_VERSION"),
         STAT_OK.load(Ordering::Relaxed),
         STAT_TYPING.load(Ordering::Relaxed),
@@ -392,6 +441,11 @@ pub fn diagnose_report(ok_fail: (u64, u64)) -> String {
         STAT_ERR.load(Ordering::Relaxed),
         ok_fail.0,
         ok_fail.1,
+        STAT_READ_SUM.load(Ordering::Relaxed) / STAT_READ_N.load(Ordering::Relaxed).max(1),
+        STAT_READ_MAX.load(Ordering::Relaxed),
+        STAT_SLOW.load(Ordering::Relaxed),
+        STAT_CACHED.load(Ordering::Relaxed),
+        STAT_PROVISIONAL.load(Ordering::Relaxed),
         if last.is_empty() { "(chưa có)".to_string() } else { last },
     );
     s.push_str(&imp::diagnose());

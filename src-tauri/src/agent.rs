@@ -87,6 +87,7 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
     let mut fg_since: i64 = 0;
     let mut next_read: i64 = 0;
     let mut read_step: u8 = 0;
+    let mut got_fresh = false; // đã có kết quả đọc mới cho tab đang xem
     logger::info("Agent bắt đầu");
 
     loop {
@@ -136,23 +137,32 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
                 // Đọc sau khi đổi tab ~0.4s (để ô địa chỉ kịp cập nhật), đọc lại sau ~1.2s,
                 // rồi đọc định kỳ để bắt trường hợp đổi trang mà tiêu đề chưa đổi.
                 let mut url: Option<String> = None;
+                let mut provisional = false;
                 if fg.chromium && !blank && !urlutil::is_private_title(&fg.title) {
                     let k: browser::Key = (fg.hwnd, fg.title.clone());
                     if fg_key.as_ref() != Some(&k) {
                         fg_key = Some(k.clone());
                         fg_since = now;
                         read_step = 0;
+                        got_fresh = false;
                         next_read = now + 400;
                     }
                     if now >= next_read {
                         let known = sh.settings.browser_apps.iter().any(|b| b.eq_ignore_ascii_case(&fg.app_name));
                         reader.request(k.clone(), &fg.app_name, known);
                         read_step = read_step.saturating_add(1);
-                        next_read = now + if read_step == 1 { 1200 } else { refresh_ms };
+                        // Chưa có URL của tab này thì thử dồn dập hơn (mỗi 0,8 giây, tối đa 8 lần) trước khi đọc định kỳ.
+                        next_read = now + if read_step == 1 { 1200 } else if !got_fresh && read_step <= 8 { 800 } else { refresh_ms };
                     }
                     if let Some(e) = reader.get(&k) {
                         if e.read_ms >= fg_since {
-                            url = e.url; // bỏ qua kết quả cũ từ lần xem trước của cùng tiêu đề
+                            url = e.url; // kết quả mới của lần xem này
+                            got_fresh = url.is_some();
+                        } else if e.url.is_some() && now - e.read_ms <= 20 * 60_000 {
+                            // Chưa đọc kịp (tab chuyển nhanh, đọc chậm hoặc ô địa chỉ đang được gõ): tạm dùng URL của lần
+                            // xem trước của đúng cửa sổ và tiêu đề này; khi có kết quả mới sẽ được hiệu chỉnh.
+                            url = e.url;
+                            provisional = true;
                         }
                     }
                     // Dự phòng: trang đang tải hiện chính URL làm tiêu đề.
@@ -195,6 +205,9 @@ fn run(sh: std::sync::Arc<Shared>, idle_timeout_secs: u64, heartbeat_secs: u64) 
                     }
                 } else {
                     finish(&sh, cur.take(), now);
+                    if provisional && url.is_some() {
+                        browser::STAT_PROVISIONAL.fetch_add(1, Ordering::Relaxed);
+                    }
                     cur = open_segment(&sh, session.as_deref(), &fg, url, now);
                 }
                 if !blank {

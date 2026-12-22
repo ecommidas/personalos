@@ -1,6 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import Editor from "./Editor";
+import { longDate } from "./fmt";
 import { AuthError, type KV, Store, today } from "./store";
+import { Icon, Sheet } from "./ui";
 import { BoardView, ListView, TodayView } from "./views";
 
 const kv: KV = {
@@ -10,7 +12,7 @@ const kv: KV = {
 };
 const PW_KEY = "personalos.web.pw";
 type Tab = "today" | "list" | "board";
-const TABS: [Tab, string][] = [["today", "Hôm nay"], ["list", "Danh sách"], ["board", "Bảng"]];
+const TABS: [Tab, string, "today" | "list" | "board"][] = [["today", "Hôm nay", "today"], ["list", "Danh sách", "list"], ["board", "Bảng", "board"]];
 
 export default function App() {
   const [store, setStore] = useState<Store | null>(null);
@@ -52,8 +54,9 @@ function Login({ onSubmit, err }: { onSubmit: (pw: string, remember: boolean) =>
   const [busy, setBusy] = useState(false);
   return (
     <main className="login">
+      <div className="logo" aria-hidden="true">P</div>
       <h1>Kế hoạch</h1>
-      <p>Nhập mật khẩu đồng bộ để xem và sửa kế hoạch.</p>
+      <p>Nhập mật khẩu đồng bộ để xem và sửa kế hoạch của bạn.</p>
       <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); await onSubmit(pw, remember); setBusy(false); }}>
         <input type="password" autoComplete="current-password" value={pw} placeholder="Mật khẩu đồng bộ" aria-label="Mật khẩu đồng bộ" onChange={(e) => setPw(e.target.value)} />
         <label className="chk"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Ghi nhớ trên thiết bị này</label>
@@ -68,6 +71,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [tab, setTab] = useState<Tab>("today");
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
+  const [menu, setMenu] = useState(false);
   const busy = useRef(false);
 
   useEffect(() => store.subscribe(tick), [store]);
@@ -85,29 +89,46 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
   }, [store, onLogout]);
 
   const open = (id: string) => setEditing({ id });
-  const state = store.status === "syncing" ? "Đang đồng bộ…" : store.status === "error" ? store.error || "Lỗi đồng bộ" : store.pendingCount > 0 ? `${store.pendingCount} thay đổi chưa gửi` : "Đã đồng bộ";
+  const pending = store.pendingCount;
+  const state =
+    store.status === "syncing" ? "Đang đồng bộ…"
+    : store.status === "error" ? store.error || "Lỗi đồng bộ"
+    : pending > 0 ? `${pending} thay đổi chưa gửi`
+    : "Đã đồng bộ";
+  const titles: Record<Tab, string> = { today: "Hôm nay", list: "Danh sách", board: "Bảng" };
 
   return (
     <div className="app">
       <header className="top">
-        <h1>{TABS.find(([t]) => t === tab)![1]}</h1>
-        <button className={`sync ${store.status}`} onClick={() => void store.pull()} aria-label="Đồng bộ ngay">
-          <i /> <span>{state}</span>
+        <div className="top-t">
+          <h1>{titles[tab]}</h1>
+          {tab === "today" && <small>{longDate()}</small>}
+        </div>
+        <button className={`sync ${store.status}${pending > 0 ? " pend" : ""}`} onClick={() => setMenu(true)} aria-label={`${state}. Mở menu`}>
+          <i /><span>{store.status === "idle" && pending === 0 ? "" : state}</span>
         </button>
-        <button className="link" onClick={onLogout}>Thoát</button>
+        <button className="icon" onClick={() => setMenu(true)} aria-label="Menu"><Icon name="more" size={22} /></button>
       </header>
       <main>
         {tab === "today" && <TodayView store={store} onOpen={open} />}
         {tab === "list" && <ListView store={store} onOpen={open} />}
         {tab === "board" && <BoardView store={store} onOpen={open} />}
       </main>
-      <button className="fab" aria-label="Thêm việc" onClick={() => setEditing({ id: null })}>+</button>
+      <button className="fab" aria-label="Thêm việc" onClick={() => setEditing({ id: null })}><Icon name="plus" size={26} /></button>
       <nav className="tabs" aria-label="Màn hình">
-        {TABS.map(([t, l]) => <button key={t} className={tab === t ? "on" : ""} aria-current={tab === t} onClick={() => setTab(t)}>{l}</button>)}
+        {TABS.map(([t, l, ic]) => (
+          <button key={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}><Icon name={ic} size={22} /><span>{l}</span></button>
+        ))}
       </nav>
-      {editing && (
-        <Editor store={store} id={editing.id} onClose={() => setEditing(null)}
-          defaults={{ planned_date: tab === "today" ? today() : "", status: "todo" }} />
+      {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "today" ? today() : "", status: "todo" }} />}
+      {menu && (
+        <Sheet title="Menu" onClose={() => setMenu(false)}>
+          <p className="hint">{state}{store.lastOk ? ` · lần cuối ${new Date(store.lastOk).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
+          <div className="opts">
+            <button className="opt" onClick={() => { setMenu(false); void store.pull(); }}><span>Đồng bộ ngay</span></button>
+            <button className="opt bad" onClick={() => { setMenu(false); onLogout(); }}><span>Thoát và xóa dữ liệu trên máy này</span></button>
+          </div>
+        </Sheet>
       )}
     </div>
   );

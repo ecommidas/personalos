@@ -296,10 +296,11 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         </div>
       )}
 
-      {isCal && view === "day" && <RoutineCalendar day={toYmd(anchor)} tasks={projectTasks} onChanged={refresh} notify={notify} />}
+      {isCal && view === "day" && <RoutineCalendar day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog}
+        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={refresh} notify={notify} />}
       {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}
+      
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
 

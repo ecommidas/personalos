@@ -12,6 +12,7 @@ mod planner;
 mod paths;
 mod platform;
 mod report;
+mod routines;
 mod rules;
 mod settings;
 mod urlutil;
@@ -255,6 +256,22 @@ fn get_task_sections(sh: State<'_, Arc<Shared>>) -> Vec<String> {
     planner::list_sections(&sh)
 }
 #[tauri::command]
+fn get_routines_for_day(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<routines::RoutineDto>, String> {
+    routines::list_day(&sh, &day)
+}
+#[tauri::command]
+fn save_routine(sh: State<'_, Arc<Shared>>, routine: routines::RoutineInput) -> Result<String, String> {
+    routines::save_template(&sh, routine)
+}
+#[tauri::command]
+fn save_routine_occurrence(sh: State<'_, Arc<Shared>>, occurrence: routines::OccurrenceInput) -> Result<(), String> {
+    routines::save_occurrence(&sh, occurrence)
+}
+#[tauri::command]
+fn delete_routine(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    routines::delete_template(&sh, &id)
+}
+#[tauri::command]
 fn get_sync_status(sh: State<'_, Arc<Shared>>) -> cloudsync::SyncStatus {
     cloudsync::status(&sh)
 }
@@ -401,6 +418,7 @@ pub fn run() {
             get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item,
             query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections,
             get_board_columns, set_board_columns, backup_database,
+            get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_sync_status, save_sync_config, sync_now
         ])
         .on_window_event(|window, event| {

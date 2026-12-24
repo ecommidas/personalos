@@ -143,7 +143,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
         {timed.map(r=>{
           const info=colorInfo(r.color);
-          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",left:`calc(132px + (100% - 140px) * ${r.lane/r.lanes})`,width:`calc((100% - 140px) / ${r.lanes} - 6px)`}}>
+          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",left:`calc(132px + ${r.lane/r.lanes*100}% - ${r.lane/r.lanes*140}px)`,width:`calc(${100/r.lanes}% - ${140/r.lanes+6}px)`}}>
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
             <button className="daily-event-main" onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
               <b>{r.content_title||r.title}</b><small>{r.start_time} · {r.duration_minutes} phút{r.content_title?" · "+r.title:""}</small>

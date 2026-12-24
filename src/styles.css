@@ -552,3 +552,5 @@ button.link.left { text-align: left; padding: 0; }
 .pf { min-width: 300px; }
 .pf .seg-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .pf .chipbtn { white-space: nowrap; padding: 4px 12px; }
+
+.rec { font-style: normal; color: var(--accent); }

@@ -42,6 +42,33 @@ Sửa giao diện web: `npm run web:check` (kiểm tra kiểu), `npm run web:bui
 
 Kiểm tra chéo PC ↔ web (cần Rust, xem `test/web-e2e.mts`): ứng dụng PC đẩy dữ liệu, trang web đọc và sửa, rồi PC kéo về.
 
+## Nhắc việc bằng thông báo đẩy (iPhone)
+
+Việc có **"Nhắc lúc"** (đặt ở form việc trên PC hoặc iPhone) sẽ báo vào đúng giờ trong ngày hạn (hoặc ngày lên lịch). Có thêm
+bản **tóm tắt việc hôm nay mỗi sáng** (tùy chọn). Máy chủ kiểm tra mỗi phút bằng Cron Trigger rồi gửi Web Push (mã hóa chuẩn
+RFC 8291, ký VAPID). Làm một lần:
+
+1. `npm install` rồi `npm run db:init` (thêm các bảng nhắc việc, chạy lại nhiều lần không sao).
+2. `npm run vapid`, dán các dòng nó in ra vào PowerShell (đặt hai khóa `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` thành secret).
+3. Mở `wrangler.toml` và thêm vào cuối file:
+   ```toml
+   [triggers]
+   crons = ["* * * * *"]
+   ```
+4. `npm run deploy`.
+5. Trên iPhone (iOS 16.4 trở lên): mở địa chỉ bằng Safari → **Chia sẻ → Thêm vào Màn hình chính** → mở ứng dụng từ biểu tượng
+   vừa tạo → menu **⋯ → Bật thông báo** → cho phép → bấm **Gửi thử**.
+
+Lưu ý:
+- Thông báo chỉ hoạt động khi trang được thêm vào Màn hình chính (giới hạn của iOS). Mở trong thẻ Safari thường sẽ không có nút bật.
+- Máy chủ đọc tiêu đề, ngày và giờ nhắc của việc để biết khi nào gửi. Nếu sau này bật mã hóa đầu cuối, phần nhắc việc cần làm theo cách khác.
+- Múi giờ lấy từ iPhone khi bật thông báo (mặc định `Asia/Ho_Chi_Minh`); đổi thì giờ nhắc được tính lại.
+- Nhắc trễ quá 2 giờ (ví dụ máy chủ lỗi) sẽ bị bỏ; việc đã xong hoặc đã xóa trước giờ nhắc thì không nhắc.
+- Mỗi phút máy chủ đọc vài dòng trong D1 và không tính vào hạn mức gói miễn phí đáng kể.
+
+Kiểm tra trên máy (không cần iPhone): `npm run test:recur`, `npm run test:tz`; phần gửi thông báo kèm giải mã và kiểm tra chữ ký VAPID nằm ở `test/push-e2e.mts`
+(chạy với `wrangler dev --local --test-scheduled` và `.dev.vars` có `VAPID_*` và `ALLOW_LOCAL_PUSH=1`).
+
 ## Chạy thử trên máy
 
 ```bash

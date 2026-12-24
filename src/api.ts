@@ -70,6 +70,10 @@ export type TaskCard = {
   start_date: string | null;
   due_date: string | null;
   sort_order: number;
+  /** Luật lặp lại (JSON, xem recur.rs) hoặc null. */
+  recur: string | null;
+  /** "HH:MM" hoặc rỗng: giờ nhắc trên iPhone vào ngày của việc. */
+  remind_time: string;
 };
 /** "todo" | "doing" | "done", hoặc tên cột tự đặt trên Bảng. */
 export type SyncStatus = {
@@ -262,7 +266,7 @@ export const api = {
   iosReport: (days: number) => invoke<IosReportDay[]>("get_ios_report", { days }),
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
-  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string }) => invoke<string>("save_task", { task }),
+  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string }) => invoke<string>("save_task", { task }),
   taskRange: (from: string, to: string, backlog: boolean) => invoke<TaskCard[]>("get_task_range", { from, to, backlog }),
   queryTasks: (query: TaskQuery) => invoke<TaskCard[]>("query_tasks", { query }),
   setTaskStatus: (id: string, status: TaskStatus) => invoke<void>("set_task_status", { id, status }),

@@ -1,0 +1,232 @@
+{
+ "_doc": "Ca thử luật lặp dùng chung cho Rust (src-tauri/src/recur.rs) và TypeScript (cloudflare/web/src/recur.ts). days: 1=T2 … 7=CN. Kết quả = lần lặp kế tiếp sau `anchor`, nếu đã qua `today` thì nhảy tới lần đầu tiên không trước `today`.",
+ "cases": [
+  {
+   "rule": {
+    "freq": "daily",
+    "interval": 1
+   },
+   "anchor": "2026-12-22",
+   "today": "2026-12-22",
+   "expect": "2026-12-23"
+  },
+  {
+   "rule": {
+    "freq": "daily",
+    "interval": 3
+   },
+   "anchor": "2026-12-22",
+   "today": "2026-12-22",
+   "expect": "2026-12-25"
+  },
+  {
+   "rule": {
+    "freq": "daily",
+    "interval": 1
+   },
+   "anchor": "2026-12-31",
+   "today": "2026-12-31",
+   "expect": "2027-01-01"
+  },
+  {
+   "rule": {
+    "freq": "daily",
+    "interval": 1
+   },
+   "anchor": "2026-12-10",
+   "today": "2026-12-22",
+   "expect": "2026-12-22"
+  },
+  {
+   "rule": {
+    "freq": "daily",
+    "interval": 7
+   },
+   "anchor": "2026-12-01",
+   "today": "2026-12-22",
+   "expect": "2026-12-22"
+  },
+  {
+   "rule": {
+    "freq": "daily",
+    "interval": 1
+   },
+   "anchor": "2028-02-28",
+   "today": "2028-02-28",
+   "expect": "2028-02-29"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 1,
+    "days": [
+     1,
+     3
+    ]
+   },
+   "anchor": "2026-12-21",
+   "today": "2026-12-21",
+   "expect": "2026-12-23"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 1,
+    "days": [
+     1,
+     3
+    ]
+   },
+   "anchor": "2026-12-23",
+   "today": "2026-12-23",
+   "expect": "2026-12-28"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 1,
+    "days": []
+   },
+   "anchor": "2026-12-22",
+   "today": "2026-12-22",
+   "expect": "2026-12-29"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 2,
+    "days": [
+     1
+    ]
+   },
+   "anchor": "2026-12-21",
+   "today": "2026-12-21",
+   "expect": "2027-01-04"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 2,
+    "days": [
+     1,
+     5
+    ]
+   },
+   "anchor": "2026-12-21",
+   "today": "2026-12-21",
+   "expect": "2026-12-25"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 2,
+    "days": [
+     1,
+     5
+    ]
+   },
+   "anchor": "2026-12-25",
+   "today": "2026-12-25",
+   "expect": "2027-01-04"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 1,
+    "days": [
+     6,
+     7
+    ]
+   },
+   "anchor": "2026-12-27",
+   "today": "2026-12-27",
+   "expect": "2027-01-02"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 1,
+    "days": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ]
+   },
+   "anchor": "2026-12-25",
+   "today": "2026-12-25",
+   "expect": "2026-12-28"
+  },
+  {
+   "rule": {
+    "freq": "weekly",
+    "interval": 1,
+    "days": [
+     2
+    ]
+   },
+   "anchor": "2026-11-03",
+   "today": "2026-12-22",
+   "expect": "2026-12-22"
+  },
+  {
+   "rule": {
+    "freq": "monthly",
+    "interval": 1,
+    "dom": 31
+   },
+   "anchor": "2026-01-31",
+   "today": "2026-01-31",
+   "expect": "2026-02-28"
+  },
+  {
+   "rule": {
+    "freq": "monthly",
+    "interval": 1,
+    "dom": 31
+   },
+   "anchor": "2026-02-28",
+   "today": "2026-02-28",
+   "expect": "2026-03-31"
+  },
+  {
+   "rule": {
+    "freq": "monthly",
+    "interval": 1
+   },
+   "anchor": "2026-12-15",
+   "today": "2026-12-15",
+   "expect": "2027-01-15"
+  },
+  {
+   "rule": {
+    "freq": "monthly",
+    "interval": 12,
+    "dom": 29
+   },
+   "anchor": "2024-02-29",
+   "today": "2024-02-29",
+   "expect": "2025-02-28"
+  },
+  {
+   "rule": {
+    "freq": "monthly",
+    "interval": 3
+   },
+   "anchor": "2026-11-30",
+   "today": "2026-11-30",
+   "expect": "2027-02-28"
+  },
+  {
+   "rule": {
+    "freq": "monthly",
+    "interval": 1,
+    "dom": 15
+   },
+   "anchor": "2026-05-15",
+   "today": "2026-12-22",
+   "expect": "2027-01-15"
+  }
+ ]
+}

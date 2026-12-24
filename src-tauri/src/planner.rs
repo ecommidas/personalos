@@ -1,7 +1,7 @@
 //! Kế hoạch (việc cần làm theo ngày) và mục tiêu thời gian theo nhóm.
 use crate::{
     agent::{lock_db, Shared},
-    db,
+    db, recur,
 };
 use chrono::{Duration, Local, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -49,6 +49,12 @@ pub struct TaskInput {
     pub start_date: Option<String>,
     #[serde(default)]
     pub due_date: Option<String>,
+    /// None = giữ nguyên; chuỗi rỗng = không lặp; còn lại là luật lặp JSON (xem recur.rs).
+    #[serde(default)]
+    pub recur: Option<String>,
+    /// None = giữ nguyên; chuỗi rỗng = không nhắc; "HH:MM" = giờ nhắc trên iPhone vào ngày của việc.
+    #[serde(default)]
+    pub remind_time: Option<String>,
 }
 
 pub const STATUSES: [&str; 3] = ["todo", "doing", "done"];
@@ -127,6 +133,14 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
         if sec.chars().count() > 60 { return Err("Tên section tối đa 60 ký tự".into()); }
     }
     for d in [&t.start_date, &t.due_date].into_iter().flatten() { check_opt_date(d)?; }
+    if let Some(r) = t.recur.as_deref().filter(|r| !r.is_empty()) {
+        recur::parse(r).ok_or("Luật lặp lại không hợp lệ")?;
+    }
+    if let Some(rt) = t.remind_time.as_deref().filter(|r| !r.is_empty()) {
+        if rt.len() != 5 || chrono::NaiveTime::parse_from_str(rt, "%H:%M").is_err() {
+            return Err("Giờ nhắc phải có dạng HH:MM".into());
+        }
+    }
     let conn = lock_db(sh);
     let cat = t.category_id.filter(|c| !c.is_empty());
     if let Some(c) = &cat {
@@ -149,13 +163,20 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
             let start = t.start_date.clone().unwrap_or(cur_start);
             let due = t.due_date.clone().unwrap_or(cur_due);
             check_range(&start, &due)?;
+            if t.recur.as_deref().map_or(false, |r| !r.is_empty()) && t.planned_date.is_empty() && due.is_empty() {
+                return Err("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành".into());
+            }
             conn.execute(
                 "UPDATE tasks SET title=?1, category_id=?2, est_minutes=?3, planned_date=?4, updated_at=?5,
                  notes = CASE WHEN ?7 IS NULL THEN notes ELSE NULLIF(?7,'') END,
-                 section = COALESCE(?8, section), start_date=?9, due_date=?10 WHERE id=?6 AND deleted=0",
-                params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes, t.section, start, due],
+                 section = COALESCE(?8, section), start_date=?9, due_date=?10,
+                 recur = CASE WHEN ?11 IS NULL THEN recur ELSE NULLIF(?11,'') END,
+                 remind_time = COALESCE(?12, remind_time)
+                 WHERE id=?6 AND deleted=0",
+                params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes, t.section, start, due, t.recur, t.remind_time],
             )
             .map_err(|e| e.to_string())?;
+            conn.execute("UPDATE tasks SET series_id = id WHERE id=?1 AND recur IS NOT NULL AND series_id IS NULL", [&id]).map_err(|e| e.to_string())?;
             if let Some(st) = &t.status {
                 apply_status(&conn, &id, st, now)?;
             }
@@ -170,10 +191,14 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
             let due = t.due_date.clone().unwrap_or_default();
             check_range(&start, &due)?;
             let section = t.section.clone().unwrap_or_default();
+            let recur_s = t.recur.clone().unwrap_or_default();
+            if !recur_s.is_empty() && t.planned_date.is_empty() && due.is_empty() {
+                return Err("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành".into());
+            }
             conn.execute(
-                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,?8,?8)",
-                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default(), section, start, due],
+                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,recur,remind_time,series_id,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,NULLIF(?13,''),?14,CASE WHEN ?13 <> '' THEN ?1 END,?8,?8)",
+                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default(), section, start, due, recur_s, t.remind_time.clone().unwrap_or_default()],
             )
             .map_err(|e| e.to_string())?;
             if let Some(st) = &t.status {
@@ -189,14 +214,76 @@ fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(
     check_status(status)?;
     let status = status.trim();
     let done = status == "done";
+    let was_done: Option<i64> = conn
+        .query_row("SELECT done FROM tasks WHERE id=?1 AND deleted=0", [id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE tasks SET status=?1, done=?2,
            done_at = CASE WHEN ?2 = 1 THEN COALESCE(done_at, ?3) ELSE NULL END, updated_at=?3
          WHERE id=?4 AND deleted=0",
         params![status, done as i64, now, id],
     )
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    // Việc lặp lại vừa được hoàn thành: tạo lần lặp kế tiếp.
+    if done && was_done == Some(0) {
+        spawn_next(conn, id, now)?;
+    }
+    Ok(())
+}
+
+/// Tạo lần lặp kế tiếp của một việc lặp lại. Mã của việc mới được suy ra từ chuỗi lặp và ngày (`series:ngày`),
+/// nên nếu hai thiết bị cùng hoàn thành việc này thì cả hai tạo ra đúng cùng một bản ghi (không bị nhân đôi khi đồng bộ),
+/// và việc đã bị xóa thì không bị tạo lại.
+fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
+    #[allow(clippy::type_complexity)]
+    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String)> = conn
+        .query_row(
+            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id
+             FROM tasks WHERE id=?1 AND deleted=0",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device)) = row else { return Ok(()) };
+    let Some(rule) = recur_s.as_deref().and_then(recur::parse) else { return Ok(()) };
+    let anchor_s = if !due.is_empty() { &due } else { &planned };
+    let Ok(anchor) = NaiveDate::parse_from_str(anchor_s, "%Y-%m-%d") else { return Ok(()) };
+    let today = chrono::Local::now().date_naive();
+    let Some(next) = recur::next_on_or_after(&rule, anchor, today) else { return Ok(()) };
+    let shift = (next - anchor).num_days();
+    let shifted = |d: &str| -> String {
+        NaiveDate::parse_from_str(d, "%Y-%m-%d").map(|x| (x + chrono::Duration::days(shift)).format("%Y-%m-%d").to_string()).unwrap_or_default()
+    };
+    let series = series.unwrap_or_else(|| id.to_string());
+    let new_id = format!("{series}:{next}");
+    let taken: Option<i64> = conn.query_row("SELECT 1 FROM tasks WHERE id=?1", [&new_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+    if taken.is_some() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15)",
+        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, now],
+    )
+    .map_err(|e| e.to_string())?;
+    // Danh sách việc con được chép sang (chưa tick), với mã cũng suy ra được.
+    let items: Vec<(String, i64)> = {
+        let mut st = conn
+            .prepare("SELECT title, sort_order FROM task_items WHERE task_id=?1 AND deleted=0 ORDER BY sort_order ASC, created_at ASC")
+            .map_err(|e| e.to_string())?;
+        let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?;
+        rows.flatten().collect()
+    };
+    for (i, (t, o)) in items.iter().enumerate() {
+        conn.execute(
+            "INSERT OR IGNORE INTO task_items(id,device_id,task_id,title,done,sort_order,created_at,updated_at) VALUES(?1,?2,?3,?4,0,?5,?6,?6)",
+            params![format!("{new_id}:{i}"), device, new_id, t, o, now],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn set_task_done(sh: &Shared, id: &str, done: bool) -> Result<(), String> {
@@ -254,6 +341,10 @@ pub struct TaskCard {
     pub start_date: Option<String>,
     pub due_date: Option<String>,
     pub sort_order: i64,
+    /// Luật lặp lại (JSON) hoặc None.
+    pub recur: Option<String>,
+    /// "HH:MM" hoặc rỗng.
+    pub remind_time: String,
 }
 
 #[derive(Serialize)]
@@ -272,7 +363,7 @@ pub struct TaskDetail {
 const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.est_minutes, t.planned_date, t.done, t.notes,
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0),
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1),
-    t.status, t.section, t.start_date, t.due_date, t.sort_order
+    t.status, t.section, t.start_date, t.due_date, t.sort_order, t.recur, t.remind_time
     FROM tasks t LEFT JOIN work_categories c ON c.id = t.category_id AND c.deleted = 0";
 
 fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
@@ -294,6 +385,8 @@ fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
         start_date: non_empty(r.get::<_, String>(13)?),
         due_date: non_empty(r.get::<_, String>(14)?),
         sort_order: r.get(15)?,
+        recur: r.get(16)?,
+        remind_time: r.get(17)?,
     })
 }
 

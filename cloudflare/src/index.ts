@@ -6,12 +6,24 @@
  *   GET  /api/ping            -> { ok, server_time, rev }
  *   POST /api/push            -> đẩy tối đa 100 bản ghi; bản sửa sau cùng thắng
  *   GET  /api/pull?since=N    -> kéo bản ghi có rev > N (tối đa 200 mỗi lần)
+ * Nhắc việc (Web Push):
+ *   GET  /api/push/key | GET /api/push/status | POST /api/push/subscribe | POST /api/push/unsubscribe | POST /api/push/test
+ *   GET/PUT /api/settings   (múi giờ, bản tóm tắt buổi sáng)
+ * Cron mỗi phút: gửi thông báo cho việc đến giờ nhắc (xem reminders.ts).
  */
+
+import { applyReminders, getSettings, notifyAll, putSettings, rebuildReminders, runScheduled, validTime, validTimeZone } from "./reminders";
+import { b64u } from "./webpush";
 
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   SYNC_PASSWORD: string;
+  /** Khóa VAPID (xem `npm run vapid`). Thiếu thì chỉ tắt tính năng nhắc việc, đồng bộ vẫn chạy. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  /** "1" chỉ để chạy thử trên máy: cho phép địa chỉ push là 127.0.0.1. */
+  ALLOW_LOCAL_PUSH?: string;
 }
 
 const KINDS = new Set(["task", "task_item", "category", "goal", "setting"]);
@@ -116,6 +128,10 @@ async function handlePush(req: Request, env: Env): Promise<Response> {
       valid.map(({ rec }) => env.DB.prepare(UPSERT).bind(rec.kind, rec.id, rec.updated_at, rec.deleted, rec.device_id, rec.payload)),
     );
     out.forEach((o, i) => { if ((o.meta.changes ?? 0) > 0) results[valid[i].index].status = "accepted"; });
+    // Cập nhật giờ nhắc cho các việc vừa nhận; lỗi ở đây không được làm hỏng việc đồng bộ.
+    try {
+      await applyReminders(env, valid.filter((v, i) => v.rec.kind === "task" && (out[i].meta.changes ?? 0) > 0).map((v) => ({ id: v.rec.id, deleted: v.rec.deleted, payload: v.rec.payload })));
+    } catch (e) { console.error("applyReminders", e); }
   }
   return json({ results, rev: await currentRev(env), server_time: now });
 }
@@ -139,7 +155,95 @@ async function handlePull(url: URL, env: Env): Promise<Response> {
   return json({ records, rev: nextRev, more });
 }
 
+// ---------------------------------------------------------------- Nhắc việc
+
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
+function validEndpoint(ep: unknown, env: Env): ep is string {
+  if (typeof ep !== "string" || ep.length > 600) return false;
+  let u: URL;
+  try { u = new URL(ep); } catch { return false; }
+  if (env.ALLOW_LOCAL_PUSH === "1" && (u.hostname === "127.0.0.1" || u.hostname === "localhost")) return true;
+  return u.protocol === "https:" && PUSH_HOSTS.some((re) => re.test(u.hostname));
+}
+
+async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+  const text = await req.text();
+  if (text.length > 20_000) return null;
+  try { const v = JSON.parse(text); return v && typeof v === "object" ? (v as Record<string, unknown>) : null; } catch { return null; }
+}
+
+async function handleReminders(req: Request, url: URL, env: Env): Promise<Response | null> {
+  const p = url.pathname;
+  if (p === "/api/push/key" && req.method === "GET") return json({ public_key: env.VAPID_PUBLIC_KEY ?? null });
+
+  if (p === "/api/push/status" && req.method === "GET") {
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM push_subs").first<{ n: number }>();
+    const s = await getSettings(env.DB);
+    return json({ configured: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY), subscriptions: n?.n ?? 0, settings: { tz: s.tz, digest_enabled: s.digest_enabled, digest_time: s.digest_time } });
+  }
+
+  if (p === "/api/settings") {
+    if (req.method === "GET") {
+      const s = await getSettings(env.DB);
+      return json({ tz: s.tz, digest_enabled: s.digest_enabled, digest_time: s.digest_time });
+    }
+    if (req.method === "PUT") {
+      const b = await readJson(req);
+      if (!b) return err(400, "JSON không hợp lệ");
+      const s = await getSettings(env.DB);
+      const tzChanged = typeof b.tz === "string" && b.tz !== s.tz;
+      if (b.tz !== undefined) { if (!validTimeZone(b.tz)) return err(400, "Múi giờ không hợp lệ"); s.tz = b.tz; }
+      if (b.digest_enabled !== undefined) { if (typeof b.digest_enabled !== "boolean") return err(400, "digest_enabled phải là true/false"); s.digest_enabled = b.digest_enabled; }
+      if (b.digest_time !== undefined) { if (!validTime(b.digest_time)) return err(400, "Giờ tóm tắt phải có dạng HH:MM"); s.digest_time = b.digest_time; }
+      await putSettings(env.DB, s);
+      if (tzChanged) await rebuildReminders(env);
+      return json({ tz: s.tz, digest_enabled: s.digest_enabled, digest_time: s.digest_time });
+    }
+  }
+
+  if (p === "/api/push/subscribe" && req.method === "POST") {
+    const b = await readJson(req);
+    const keys = (b?.keys ?? {}) as Record<string, unknown>;
+    if (!b || !validEndpoint(b.endpoint, env)) return err(400, "Địa chỉ đăng ký thông báo không hợp lệ");
+    if (typeof keys.p256dh !== "string" || typeof keys.auth !== "string") return err(400, "Thiếu khóa đăng ký");
+    try {
+      if (b64u.decode(keys.p256dh).length !== 65 || b64u.decode(keys.auth).length < 16) return err(400, "Khóa đăng ký không hợp lệ");
+    } catch { return err(400, "Khóa đăng ký không hợp lệ"); }
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE endpoint <> ?1").bind(b.endpoint).first<{ n: number }>();
+    if ((count?.n ?? 0) >= 10) return err(400, "Đã có quá nhiều thiết bị đăng ký thông báo");
+    await env.DB.prepare(
+      "INSERT INTO push_subs(endpoint, p256dh, auth, label, created_at) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, label = excluded.label",
+    ).bind(b.endpoint, keys.p256dh, keys.auth, typeof b.label === "string" ? b.label.slice(0, 60) : null, Date.now()).run();
+    // Ghi nhớ địa chỉ của chính máy chủ để làm "sub" trong VAPID, và múi giờ của thiết bị (nếu có).
+    const s = await getSettings(env.DB);
+    let changed = false;
+    if (url.protocol === "https:" && s.origin !== url.origin) { s.origin = url.origin; changed = true; }
+    const tzChanged = validTimeZone(b.tz) && b.tz !== s.tz;
+    if (tzChanged) { s.tz = b.tz as string; changed = true; }
+    if (changed) await putSettings(env.DB, s);
+    if (tzChanged) await rebuildReminders(env);
+    return json({ ok: true });
+  }
+
+  if (p === "/api/push/unsubscribe" && req.method === "POST") {
+    const b = await readJson(req);
+    if (!b || typeof b.endpoint !== "string") return err(400, "Thiếu endpoint");
+    await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?1").bind(b.endpoint).run();
+    return json({ ok: true });
+  }
+
+  if (p === "/api/push/test" && req.method === "POST") {
+    const res = await notifyAll(env, { title: "PersonalOS", body: "Thông báo thử: nếu bạn thấy dòng này thì nhắc việc đã hoạt động.", tag: "test" });
+    return json(res);
+  }
+  return null;
+}
+
 export default {
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduled(env).catch((e) => console.error("scheduled", e)));
+  },
+
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
@@ -153,6 +257,10 @@ export default {
       }
       if (url.pathname === "/api/push" && req.method === "POST") return await handlePush(req, env);
       if (url.pathname === "/api/pull" && req.method === "GET") return await handlePull(url, env);
+      if (url.pathname.startsWith("/api/push/") || url.pathname === "/api/settings") {
+        const r = await handleReminders(req, url, env);
+        if (r) return r;
+      }
       return err(404, "Không tìm thấy");
     } catch (e) {
       console.error(e);

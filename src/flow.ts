@@ -70,3 +70,20 @@ export function dateText(t: TaskCard): string {
   const one = end || start;
   return one ? f(one) : "";
 }
+
+const WD = ["", "T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+/** Mô tả ngắn luật lặp (JSON): "Hằng ngày", "Mỗi 2 tuần (T2, T4)", "Hằng tháng"; rỗng nếu không lặp. */
+export function recurLabel(json: string | null): string {
+  if (!json) return "";
+  try {
+    const r = JSON.parse(json) as { freq?: string; interval?: number; days?: number[] };
+    const n = r.interval && r.interval > 1 ? r.interval : 1;
+    if (r.freq === "daily") return n === 1 ? "Hằng ngày" : `Mỗi ${n} ngày`;
+    if (r.freq === "weekly") {
+      const d = r.days && r.days.length ? ` (${[...r.days].sort().map((x) => WD[x]).join(", ")})` : "";
+      return (n === 1 ? "Hằng tuần" : `Mỗi ${n} tuần`) + d;
+    }
+    if (r.freq === "monthly") return n === 1 ? "Hằng tháng" : `Mỗi ${n} tháng`;
+  } catch { /* luật hỏng: coi như không lặp */ }
+  return "";
+}

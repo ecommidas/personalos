@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import Editor from "./Editor";
+import Notify from "./Notify";
 import { longDate } from "./fmt";
 import { AuthError, type KV, Store, today } from "./store";
 import { Icon, Sheet } from "./ui";
@@ -124,6 +125,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
       {menu && (
         <Sheet title="Menu" onClose={() => setMenu(false)}>
           <p className="hint">{state}{store.lastOk ? ` · lần cuối ${new Date(store.lastOk).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
+          <Notify store={store} />
           <div className="opts">
             <button className="opt" onClick={() => { setMenu(false); void store.pull(); }}><span>Đồng bộ ngay</span></button>
             <button className="opt bad" onClick={() => { setMenu(false); onLogout(); }}><span>Thoát và xóa dữ liệu trên máy này</span></button>

@@ -1,16 +1,22 @@
 import { useState } from "react";
 import { addDays, minutesText } from "./fmt";
+import { parseRule } from "./recur";
 import { type Store, statusLabel, today } from "./store";
 import { Icon, Progress } from "./ui";
 
 const EST = [15, 30, 45, 60, 90, 120];
+const REMIND = ["08:00", "09:00", "12:00", "17:00", "20:00"];
+const WEEKDAYS: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
+const FREQS: [string, string][] = [["none", "Không lặp"], ["daily", "Hằng ngày"], ["weekly", "Hằng tuần"], ["monthly", "Hằng tháng"]];
 
 /** Khung sửa việc (hiện từ dưới lên). `id = null` là tạo việc mới. */
 export default function Editor({ store, id, defaults, onClose }: {
   store: Store; id: string | null; defaults: { planned_date: string; status: string }; onClose: () => void;
 }) {
   const t = id ? store.task(id) : undefined;
+  const rule = parseRule(t?.recur);
   const init = {
+    freq: (rule?.freq ?? "none") as string, interval: String(rule?.interval ?? 1), days: rule?.days ?? ([] as number[]), remind: t?.remind_time ?? "",
     title: t?.title ?? "", status: t?.status ?? defaults.status, cat: t?.category_id ?? "", section: t?.section ?? "",
     planned: t?.planned_date ?? defaults.planned_date, start: t?.start_date ?? "", due: t?.due_date ?? "",
     est: String(t?.est_minutes ?? 30), notes: t?.notes ?? "",
@@ -33,7 +39,15 @@ export default function Editor({ store, id, defaults, onClose }: {
     if (!f.title.trim()) return setErr("Cần nhập tên việc");
     if (f.start && f.due && f.start > f.due) return setErr("Ngày bắt đầu không được sau hạn hoàn thành");
     const minutes = Math.min(1440, Math.max(1, Math.round(Number(f.est) || 30)));
+    const anchor = f.due || f.planned;
+    if (f.freq !== "none" && !anchor) return setErr("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
+    const recur = f.freq === "none" ? "" : JSON.stringify({
+      freq: f.freq, interval: Math.min(365, Math.max(1, Math.round(Number(f.interval) || 1))),
+      ...(f.freq === "weekly" && f.days.length > 0 ? { days: [...f.days].sort() } : {}),
+      ...(f.freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
+    });
     const patch = {
+      recur, remind_time: f.remind,
       title: f.title, status: f.status, category_id: f.cat || null, section: f.section.trim().slice(0, 60), planned_date: f.planned,
       start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
     };
@@ -107,6 +121,38 @@ export default function Editor({ store, id, defaults, onClose }: {
               {quick("due")}
               {date("Bắt đầu", "start")}
             </div>
+          </div>
+
+          <div className="fgroup">
+            <div className="flabel">Lặp lại</div>
+            <div className="chips wrap" role="radiogroup" aria-label="Lặp lại">
+              {FREQS.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={f.freq === v} className={`chip${f.freq === v ? " on" : ""}`} onClick={() => set("freq", v)}>{l}</button>)}
+            </div>
+            {f.freq !== "none" && (
+              <>
+                <label className="custom">mỗi <input type="number" inputMode="numeric" min={1} max={365} value={f.interval} aria-label="Chu kỳ lặp" onChange={(e) => set("interval", e.target.value)} />
+                  {f.freq === "daily" ? "ngày" : f.freq === "weekly" ? "tuần" : "tháng"}</label>
+                {f.freq === "weekly" && (
+                  <div className="chips wrap" role="group" aria-label="Các thứ trong tuần">
+                    {WEEKDAYS.map(([n, l]) => (
+                      <button type="button" key={n} aria-pressed={f.days.includes(n)} className={`chip sm${f.days.includes(n) ? " on" : ""}`}
+                        onClick={() => set("days", f.days.includes(n) ? f.days.filter((x) => x !== n) : [...f.days, n])}>{l}</button>
+                    ))}
+                  </div>
+                )}
+                <small className="hint">Khi bạn hoàn thành việc này, việc kế tiếp sẽ tự được tạo (kèm việc con).</small>
+              </>
+            )}
+          </div>
+
+          <div className="fgroup">
+            <div className="flabel">Nhắc lúc</div>
+            <div className="chips wrap" role="radiogroup" aria-label="Giờ nhắc">
+              <button type="button" role="radio" aria-checked={f.remind === ""} className={`chip${f.remind === "" ? " on" : ""}`} onClick={() => set("remind", "")}>Không nhắc</button>
+              {REMIND.map((r) => <button type="button" key={r} role="radio" aria-checked={f.remind === r} className={`chip${f.remind === r ? " on" : ""}`} onClick={() => set("remind", r)}>{r}</button>)}
+              <label className="custom">giờ khác <input type="time" value={f.remind} aria-label="Giờ nhắc" onChange={(e) => set("remind", e.target.value)} /></label>
+            </div>
+            <small className="hint">Nhắc vào ngày hạn (hoặc ngày lên lịch) của việc. Cần bật thông báo trong menu ⋯.</small>
           </div>
 
           <div className="fgroup">

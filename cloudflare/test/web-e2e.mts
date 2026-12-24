@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Store, type KV } from "../web/src/store.ts";
 
 const [base, pw, idsPath] = process.argv.slice(2);
-const ids = JSON.parse(readFileSync(idsPath, "utf8")) as { t1: string; t2: string; t3: string; item1: string; cat: string };
+const ids = JSON.parse(readFileSync(idsPath, "utf8")) as { t1: string; t2: string; t3: string; item1: string; cat: string; rec1: string; rec2: string; rec3: string };
 let failed = 0;
 const check = (name: string, ok: boolean, extra = "") => { console.log(`${ok ? "OK  " : "LỖI"} ${name}${ok ? "" : " " + extra}`); if (!ok) failed++; };
 
@@ -20,6 +20,17 @@ check("đọc việc từ PC: tên, trạng thái, section, hạn, ghi chú, ư�
 check("đọc việc con và chủ đề", web.items(ids.t1).length === 1 && web.categories().some((c) => c.id === ids.cat));
 check("đọc cột Bảng tự thêm", web.statuses().join("|") === "todo|doing|Chờ duyệt|done", web.statuses().join("|"));
 check("đọc việc thứ 3", !!web.task(ids.t3));
+
+// Việc lặp lại: PC đã hoàn thành rec2 → iPhone thấy việc kế tiếp; iPhone hoàn thành rec1 và rec3 → tạo việc kế tiếp
+const tmr = ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(new Date(Date.now() + 86_400_000));
+check("đọc việc lặp lại và giờ nhắc từ PC", web.task(ids.rec1)?.recur !== null && web.task(ids.rec1)?.remind_time === "08:15");
+check("PC hoàn thành rec2 → iPhone thấy việc kế tiếp (chưa xong)", web.task(ids.rec2)?.done === true && web.task(`${ids.rec2}:${tmr}`)?.done === false && web.items(`${ids.rec2}:${tmr}`).length === 1);
+web.toggleDone(ids.rec1);
+web.toggleDone(ids.rec3);
+check("iPhone hoàn thành rec1 → tạo việc kế tiếp có việc con và giờ nhắc",
+  web.task(`${ids.rec1}:${tmr}`)?.done === false && web.items(`${ids.rec1}:${tmr}`).length === 1 && web.task(`${ids.rec1}:${tmr}`)?.remind_time === "08:15" && web.task(`${ids.rec1}:${tmr}`)?.planned_date === tmr);
+web.toggleDone(ids.rec1); web.toggleDone(ids.rec1); // bỏ tick rồi tick lại
+check("bỏ tick rồi tick lại không sinh thêm việc", web.tasks().filter((t) => t.series_id === ids.rec1).length === 2);
 
 // Sửa trên "iPhone"
 web.updateTask(ids.t1, { title: "Sửa trên iPhone", notes: "ghi chú iPhone" });

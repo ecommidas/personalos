@@ -12,7 +12,10 @@
     "smoke": "node test/smoke.mjs",
     "web:build": "vite build --config web/vite.config.ts",
     "web:check": "tsc -p web/tsconfig.json --noEmit",
-    "test:web": "tsx test/web-e2e.mts"
+    "test:web": "tsx test/web-e2e.mts",
+    "vapid": "node scripts/vapid.mjs",
+    "test:recur": "tsx test/recur.test.mts",
+    "test:tz": "tsx test/tz.test.mts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251001.0",

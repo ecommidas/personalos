@@ -18,3 +18,26 @@ CREATE TABLE IF NOT EXISTS auth_fail (
   n        INTEGER NOT NULL,
   first_ts INTEGER NOT NULL
 );
+
+-- Nhắc việc bằng thông báo đẩy (Web Push) về iPhone.
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint   TEXT PRIMARY KEY,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  label      TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+-- Mỗi việc có giờ nhắc có một dòng ở đây (máy chủ tự suy ra khi nhận bản ghi `task`).
+CREATE TABLE IF NOT EXISTS reminders (
+  task_id    TEXT PRIMARY KEY,
+  fire_at    INTEGER NOT NULL,            -- ms UTC
+  title      TEXT NOT NULL,
+  body       TEXT NOT NULL,
+  sent       INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(sent, fire_at);

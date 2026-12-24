@@ -2,6 +2,8 @@
  * Kho dữ liệu cho trang web iPhone: kéo/đẩy bản ghi với máy chủ đồng bộ, bản sửa sau cùng thắng.
  * Định dạng bản ghi: docs/SYNC.md (cùng định dạng với ứng dụng PC). Không phụ thuộc DOM nên chạy được trong Node.
  */
+import { diffDays, nextOnOrAfter, parseRule, shiftDate } from "./recur";
+
 export type Kind = "task" | "task_item" | "category" | "goal" | "setting";
 const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting"];
 
@@ -38,6 +40,11 @@ export interface Task {
   sort_order: number;
   notes: string | null;
   created_at: number;
+  /** Luật lặp lại (JSON, xem recur.ts) hoặc null. */
+  recur: string | null;
+  series_id: string | null;
+  /** "HH:MM" hoặc rỗng: giờ nhắc trên iPhone vào ngày của việc. */
+  remind_time: string;
 }
 export interface Item { id: string; task_id: string; title: string; done: boolean; sort_order: number }
 export interface Category { id: string; name: string; color: string | null; kind: string; sort_order: number }
@@ -115,6 +122,11 @@ export class Store {
     if (res.status === 429) throw new Error("Đăng nhập sai quá nhiều lần, thử lại sau 15 phút");
     if (!res.ok) throw new Error(`Máy chủ trả về lỗi ${res.status}`);
     return res.json();
+  }
+
+  /** Gọi một API của máy chủ (đã kèm mật khẩu); dùng cho cài đặt nhắc việc. */
+  request(method: string, path: string, body?: unknown): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+    return this.http(method, path, body);
   }
 
   /** Kiểm tra mật khẩu và đo độ lệch đồng hồ với máy chủ. */
@@ -282,7 +294,7 @@ export class Store {
   }
 
   // ------------------------------------------------------------ Sửa dữ liệu
-  createTask(p: Partial<Omit<Task, "id" | "created_at" | "done" | "done_at">>): string {
+  createTask(p: Partial<Omit<Task, "id" | "created_at" | "done" | "done_at" | "series_id">>): string {
     const id = uuid();
     const status = p.status ?? "todo";
     const maxOrder = this.tasks().reduce((m, t) => Math.max(m, t.sort_order), 0);
@@ -291,21 +303,58 @@ export class Store {
       est_minutes: p.est_minutes ?? 30, planned_date: p.planned_date ?? "", start_date: p.start_date ?? "", due_date: p.due_date ?? "",
       status, section: p.section ?? "", done: status === "done" ? 1 : 0, done_at: status === "done" ? this.now() : null,
       sort_order: p.sort_order ?? maxOrder + 10, notes: p.notes ?? null, created_at: this.now(),
+      recur: p.recur || null, series_id: p.recur ? id : null, remind_time: p.remind_time ?? "",
     });
     return id;
   }
 
-  updateTask(id: string, patch: Partial<Omit<Task, "id" | "created_at" | "done" | "done_at">>): void {
+  updateTask(id: string, patch: Partial<Omit<Task, "id" | "created_at" | "done" | "done_at" | "series_id">>): void {
     const r = this.recs.get(key("task", id));
     if (!r || r.deleted) return;
     const next: Payload = { ...r.payload, ...patch };
     if (typeof patch.title === "string") next.title = patch.title.trim() || r.payload.title;
+    if (patch.recur !== undefined) {
+      next.recur = patch.recur || null;
+      if (next.recur && !next.series_id) next.series_id = id;
+    }
+    const wasDone = r.payload.done === 1 || r.payload.done === true;
     if (patch.status !== undefined) {
       const done = patch.status === "done";
       next.done = done ? 1 : 0;
       next.done_at = done ? (r.payload.done_at ?? this.now()) : null;
     }
     this.save("task", id, next);
+    // Việc lặp lại vừa được hoàn thành: tạo lần lặp kế tiếp.
+    if (patch.status === "done" && !wasDone) this.spawnNext(id);
+  }
+
+  /**
+   * Tạo lần lặp kế tiếp của một việc lặp lại. Mã của việc mới suy ra từ chuỗi lặp và ngày (`series:ngày`) nên nếu PC và
+   * iPhone cùng hoàn thành một lần lặp thì cả hai tạo ra đúng cùng một bản ghi (không bị nhân đôi); việc đã bị xóa không bị tạo lại.
+   * Giống hệt `spawn_next` trong src-tauri/src/planner.rs.
+   */
+  private spawnNext(id: string): void {
+    const r = this.recs.get(key("task", id));
+    if (!r || r.deleted) return;
+    const rule = parseRule(r.payload.recur as string | null);
+    const planned = String(r.payload.planned_date ?? ""), due = String(r.payload.due_date ?? ""), start = String(r.payload.start_date ?? "");
+    const anchor = due || planned;
+    if (!rule || !anchor) return;
+    const next = nextOnOrAfter(rule, anchor, today());
+    if (!next) return;
+    const shift = diffDays(next, anchor);
+    const series = String(r.payload.series_id || id);
+    const newId = `${series}:${next}`;
+    if (this.recs.has(key("task", newId))) return;
+    this.save("task", newId, {
+      origin_device: this.deviceId, title: r.payload.title, category_id: r.payload.category_id ?? null, est_minutes: r.payload.est_minutes ?? 30,
+      planned_date: shiftDate(planned, shift), start_date: shiftDate(start, shift), due_date: shiftDate(due, shift),
+      status: "todo", section: r.payload.section ?? "", done: 0, done_at: null, sort_order: r.payload.sort_order ?? 0, notes: r.payload.notes ?? null,
+      created_at: this.now(), recur: r.payload.recur, series_id: series, remind_time: r.payload.remind_time ?? "",
+    });
+    this.items(id).forEach((it, i) =>
+      this.save("task_item", `${newId}:${i}`, { origin_device: this.deviceId, task_id: newId, title: it.title, done: 0, sort_order: it.sort_order, created_at: this.now() }),
+    );
   }
 
   setStatus_(id: string, status: string): void { this.updateTask(id, { status }); }
@@ -342,6 +391,9 @@ function taskOf(r: Rec): Task {
     status: String(p.status ?? "todo"), section: String(p.section ?? ""), done: p.done === 1 || p.done === true,
     done_at: (p.done_at as number | null) ?? null, sort_order: Number(p.sort_order ?? 0), notes: (p.notes as string | null) ?? null,
     created_at: Number(p.created_at ?? r.updated_at),
+    recur: typeof p.recur === "string" && p.recur !== "" ? p.recur : null,
+    series_id: (p.series_id as string | null) ?? null,
+    remind_time: String(p.remind_time ?? ""),
   };
 }
 

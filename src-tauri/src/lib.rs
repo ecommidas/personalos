@@ -3,6 +3,7 @@ mod ai;
 mod browser;
 mod classifier;
 mod cloudsync;
+mod recur;
 mod ios;
 mod db;
 mod logger;

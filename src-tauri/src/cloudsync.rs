@@ -234,7 +234,8 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
     let mut st = conn
         .prepare(
             "SELECT x.id, x.updated_at, x.deleted, x.device_id, x.title, x.category_id, x.est_minutes, x.planned_date,
-                    x.start_date, x.due_date, x.status, x.section, x.done, x.done_at, x.sort_order, x.notes, x.created_at
+                    x.start_date, x.due_date, x.status, x.section, x.done, x.done_at, x.sort_order, x.notes, x.created_at,
+                    x.recur, x.series_id, x.remind_time
              FROM tasks x LEFT JOIN sync_meta m ON m.kind='task' AND m.id=x.id
              WHERE m.id IS NULL OR x.updated_at > m.updated_at ORDER BY x.updated_at LIMIT ?1",
         )
@@ -254,6 +255,8 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
                     "section": r.get::<_, String>(11)?, "done": r.get::<_, i64>(12)?,
                     "done_at": r.get::<_, Option<i64>>(13)?, "sort_order": r.get::<_, i64>(14)?,
                     "notes": r.get::<_, Option<String>>(15)?, "created_at": r.get::<_, i64>(16)?,
+                    "recur": r.get::<_, Option<String>>(17)?, "series_id": r.get::<_, Option<String>>(18)?,
+                    "remind_time": r.get::<_, String>(19)?,
                 }),
             })
         })
@@ -420,18 +423,20 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
             let cat = gs(p, "category_id").filter(|c| exists(tx, "work_categories", c));
             tx.execute(
                 "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,status,section,
-                                   done,done_at,sort_order,notes,deleted,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
+                                   done,done_at,sort_order,notes,deleted,created_at,updated_at,recur,series_id,remind_time)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)
                  ON CONFLICT(id) DO UPDATE SET title=excluded.title, category_id=excluded.category_id,
                    est_minutes=excluded.est_minutes, planned_date=excluded.planned_date, start_date=excluded.start_date,
                    due_date=excluded.due_date, status=excluded.status, section=excluded.section, done=excluded.done,
                    done_at=excluded.done_at, sort_order=excluded.sort_order, notes=excluded.notes,
-                   deleted=excluded.deleted, updated_at=excluded.updated_at",
+                   deleted=excluded.deleted, updated_at=excluded.updated_at,
+                   recur=excluded.recur, series_id=excluded.series_id, remind_time=excluded.remind_time",
                 params![r.id, origin, title, cat, gi(p, "est_minutes").unwrap_or(30), gs(p, "planned_date").unwrap_or_default(),
                         gs(p, "start_date").unwrap_or_default(), gs(p, "due_date").unwrap_or_default(),
                         gs(p, "status").unwrap_or_else(|| "todo".into()), gs(p, "section").unwrap_or_default(),
                         gi(p, "done").unwrap_or(0), gi(p, "done_at"), gi(p, "sort_order").unwrap_or(0), gs(p, "notes"),
-                        r.deleted, created, r.updated_at],
+                        r.deleted, created, r.updated_at,
+                        gs(p, "recur").filter(|s| !s.is_empty()), gs(p, "series_id").filter(|s| !s.is_empty()), gs(p, "remind_time").unwrap_or_default()],
             )
             .map_err(es)?;
         }

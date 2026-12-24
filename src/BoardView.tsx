@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type TaskCard, type TaskStatus } from "./api";
-import { dateText, dragId, dropHighlight, insertBefore, isBuiltinStatus, isOverdue, statusLabel, type FlowProps } from "./flow";
+import { dateText, recurLabel, dragId, dropHighlight, insertBefore, isBuiltinStatus, isOverdue, statusLabel, type FlowProps } from "./flow";
 import { fmtDuration } from "./format";
 import { QuickAdd } from "./ListView";
 import { CheckCircle, Tag } from "./ui";
@@ -142,6 +142,8 @@ function Card({ t, today, onOpen, onToggle, onDropOn }: Pick<FlowProps, "today" 
         {t.section && <span>{t.section}</span>}
         {t.items_total > 0 && <span>{t.items_done}/{t.items_total} việc con</span>}
         <span>≈ {fmtDuration(t.est_minutes * 60000)}</span>
+        {t.recur && <span title="Việc lặp lại">↻ {recurLabel(t.recur)}</span>}
+        {t.remind_time && <span title="Giờ nhắc trên iPhone">⏰ {t.remind_time}</span>}
       </div>
     </div>
   );

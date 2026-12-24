@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { statusLabel } from "./flow";
+
+const WEEKDAYS: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
 import { api, errText, type Category, type TaskItem, type TaskStatus } from "./api";
 import { Modal } from "./widgets";
 
@@ -32,6 +34,10 @@ export default function TaskDrawer({
   const [section, setSection] = useState("");
   const [start, setStart] = useState("");
   const [due, setDue] = useState("");
+  const [freq, setFreq] = useState<"none" | "daily" | "weekly" | "monthly">("none");
+  const [interval, setIntervalN] = useState(1);
+  const [days, setDays] = useState<number[]>([]);
+  const [remind, setRemind] = useState("");
   const [items, setItems] = useState<TaskItem[]>([]);
   const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
   const [newItem, setNewItem] = useState("");
@@ -48,6 +54,13 @@ export default function TaskDrawer({
     setSection(d.card.section);
     setStart(d.card.start_date ?? "");
     setDue(d.card.due_date ?? "");
+    setRemind(d.card.remind_time);
+    try {
+      const r = d.card.recur ? (JSON.parse(d.card.recur) as { freq: "daily" | "weekly" | "monthly"; interval?: number; days?: number[] }) : null;
+      setFreq(r ? r.freq : "none");
+      setIntervalN(r?.interval ?? 1);
+      setDays(r?.days ?? []);
+    } catch { setFreq("none"); }
     setItems(d.items);
   };
   useEffect(() => { if (id) load(id).catch((e) => notify(errText(e))); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -56,7 +69,14 @@ export default function TaskDrawer({
 
   const save = () =>
     run(async () => {
-      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due });
+      const anchor = due || date;
+      if (freq !== "none" && !anchor) throw new Error("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
+      const recur = freq === "none" ? "" : JSON.stringify({
+        freq, interval: Math.max(1, interval),
+        ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
+        ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
+      });
+      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -108,6 +128,36 @@ export default function TaskDrawer({
           <input type="date" value={due} min={start || undefined} onChange={(e) => setDue(e.target.value)} />
         </label>
       </div>
+      <div className="row-inline">
+        <label className="fld">Lặp lại
+          <select value={freq} onChange={(e) => setFreq(e.target.value as typeof freq)}>
+            <option value="none">Không lặp</option>
+            <option value="daily">Hằng ngày</option>
+            <option value="weekly">Hằng tuần</option>
+            <option value="monthly">Hằng tháng</option>
+          </select>
+        </label>
+        {freq !== "none" && (
+          <label className="fld">Mỗi (số {freq === "daily" ? "ngày" : freq === "weekly" ? "tuần" : "tháng"})
+            <input type="number" min={1} max={365} value={interval} onChange={(e) => setIntervalN(Math.max(1, Math.min(365, Number(e.target.value) || 1)))} />
+          </label>
+        )}
+        <label className="fld">Nhắc trên iPhone lúc
+          <span className="row-inline">
+            <input type="time" value={remind} onChange={(e) => setRemind(e.target.value)} />
+            {remind && <button type="button" className="link" onClick={() => setRemind("")}>Bỏ</button>}
+          </span>
+        </label>
+      </div>
+      {freq === "weekly" && (
+        <div className="seg-btns" role="group" aria-label="Các thứ trong tuần">
+          {WEEKDAYS.map(([n, l]) => (
+            <button key={n} type="button" className={days.includes(n) ? "chipbtn on" : "chipbtn"} aria-pressed={days.includes(n)}
+              onClick={() => setDays((d) => (d.includes(n) ? d.filter((x) => x !== n) : [...d, n]))}>{l}</button>
+          ))}
+        </div>
+      )}
+      {freq !== "none" && <small className="hint">Khi bạn hoàn thành việc này, việc kế tiếp sẽ tự được tạo (kèm việc con). Bỏ chọn “Không lặp” để dừng chuỗi.</small>}
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>

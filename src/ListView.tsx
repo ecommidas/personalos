@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, type TaskCard, type TaskStatus } from "./api";
-import { dragId, dropHighlight, insertBefore, isOverdue, statusLabel, type FlowProps } from "./flow";
+import { dragId, dropHighlight, insertBefore, isOverdue, recurLabel, statusLabel, type FlowProps } from "./flow";
 import { fmtDuration } from "./format";
 import { CheckCircle, Tag } from "./ui";
 
@@ -118,7 +118,7 @@ function Row({ t, today, onOpen, onToggle, run, statuses, onDropOn }: Pick<FlowP
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove("dragover"); const id = dragId(e); if (id && id !== t.id) onDropOn(id); }}
     >
       <CheckCircle checked={t.done} label={`Hoàn thành: ${t.title}`} onChange={(v) => onToggle(t.id, v)} />
-      <button className="ltitle" onClick={() => onOpen(t.id)} title={t.title}>{t.title}</button>
+      <button className="ltitle" onClick={() => onOpen(t.id)} title={t.title}>{t.title}{t.recur && <i className="rec" title={`Lặp lại: ${recurLabel(t.recur)}`}> ↻</i>}</button>
       <span className="lcat">{t.category_name && <Tag name={t.category_name} color={t.color ?? "#9aa7a3"} />}</span>
       <select value={t.status} aria-label="Trạng thái" onChange={(e) => run(() => api.setTaskStatus(t.id, e.target.value as TaskStatus))}>
         {(statuses.includes(t.status) ? statuses : [...statuses, t.status]).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}

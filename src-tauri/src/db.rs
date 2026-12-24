@@ -247,6 +247,18 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 13 {
+        // Việc lặp lại và giờ nhắc: `recur` là luật lặp dạng JSON (NULL = không lặp), `series_id` nối các lần lặp
+        // của cùng một việc, `remind_time` = "HH:MM" để iPhone nhắc vào ngày của việc.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN recur TEXT;
+             ALTER TABLE tasks ADD COLUMN series_id TEXT;
+             ALTER TABLE tasks ADD COLUMN remind_time TEXT NOT NULL DEFAULT '';
+             PRAGMA user_version = 13;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

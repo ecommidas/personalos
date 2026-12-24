@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayLabel, minutesText, taskDate } from "./fmt";
+import { describeRule, parseRule } from "./recur";
 import { type Category, type Store, type Task, deadline, isOverdue, statusLabel, today, ymd } from "./store";
 import { CheckCircle, Icon, Progress, Sheet, Tag } from "./ui";
 
@@ -59,6 +60,8 @@ function TaskRow({ t, store, counts, cats, onOpen, onStatus, day, card = false }
           {date && <span className={`m${over ? " over" : ""}`}><Icon name="calendar" />{date}</span>}
           {t.est_minutes > 0 && <span className="m"><Icon name="clock" />{minutesText(t.est_minutes)}</span>}
           {sub && sub.total > 0 && <span className="m"><Icon name="subtasks" />{sub.done}/{sub.total}</span>}
+          {t.recur && parseRule(t.recur) && <span className="m"><Icon name="repeat" />{describeRule(parseRule(t.recur)!)}</span>}
+          {t.remind_time && <span className="m"><Icon name="bell" />{t.remind_time}</span>}
           {t.notes && <span className="m" title="Có ghi chú"><Icon name="note" /></span>}
         </span>
       </button>

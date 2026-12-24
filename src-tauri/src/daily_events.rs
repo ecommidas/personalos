@@ -1,7 +1,7 @@
 //! Daily Event: hoạt động một lần, độc lập với Routine và Project Task.
 use crate::{agent::{lock_db, Shared}, db};
 use chrono::NaiveDate;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -51,7 +51,7 @@ pub fn save_many(sh:&Shared,items:Vec<DailyEventInput>)->Result<usize,String>{
         tx.execute("INSERT INTO daily_events(id,device_id,day,start_time,end_time,title,details,project_task_id,color_key,done,done_at,deleted,created_at,updated_at)
           VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,CASE WHEN ?10=1 THEN ?11 ELSE NULL END,0,?11,?11)
           ON CONFLICT(id) DO UPDATE SET day=excluded.day,start_time=excluded.start_time,end_time=excluded.end_time,title=excluded.title,details=excluded.details,project_task_id=excluded.project_task_id,color_key=excluded.color_key,done=excluded.done,done_at=excluded.done_at,deleted=0,updated_at=excluded.updated_at",
-          params![id,sh.device_id,x.day,x.start_time,x.end_time,x.title.trim(),x.details.as_deref().unwrap_or(""),x.project_task_id,x.color_key.as_deref().unwrap_or(""),x.done.unwrap_or(false) as i64,now]).map_err(|e|e.to_string())?;
+          params![id,sh.device_id,x.day,x.start_time,x.end_time,x.title.trim(),x.details.as_deref().unwrap_or(""),x.project_task_id.as_deref(),x.color_key.as_deref().unwrap_or(""),x.done.unwrap_or(false) as i64,now]).map_err(|e|e.to_string())?;
     }
     tx.commit().map_err(|e|e.to_string())?;
     Ok(items.len())

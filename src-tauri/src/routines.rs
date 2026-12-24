@@ -103,9 +103,46 @@ pub fn save_template(sh: &Shared, input: RoutineInput) -> Result<String, String>
     }
     let mut weekdays = input.weekdays;
     weekdays.sort_unstable(); weekdays.dedup();
-    let id = input.id.filter(|s| !s.is_empty()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let requested_id = input.id.filter(|s| !s.is_empty());
     let now = db::now_ms();
     let conn = lock_db(sh);
+
+    // Sửa Routine từ một ngày hiệu lực trở đi: đóng phiên bản cũ ở ngày liền trước
+    // và tạo phiên bản mới. Occurrence cũ vẫn tham chiếu phiên bản cũ, không bị di chuyển.
+    let id = if let Some(old_id) = requested_id {
+        if !from.is_empty() {
+            let old: Option<(String,String,i64)> = conn.query_row(
+                "SELECT active_from,active_until,deleted FROM routine_templates WHERE id=?1",
+                [&old_id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+            ).optional().map_err(|e| e.to_string())?;
+            if let Some((old_from,old_until,deleted)) = old {
+                if deleted != 0 { return Err("Routine đã bị xóa".into()); }
+                if !old_from.is_empty() && from < old_from {
+                    return Err("Ngày áp dụng mới không được trước ngày bắt đầu phiên bản hiện tại".into());
+                }
+                if from > old_from {
+                    let effective = NaiveDate::parse_from_str(&from, "%Y-%m-%d").map_err(|_| "Ngày hiệu lực không hợp lệ")?;
+                    let previous = effective.pred_opt().ok_or("Ngày hiệu lực không hợp lệ")?.format("%Y-%m-%d").to_string();
+                    conn.execute(
+                        "UPDATE routine_templates SET active_until=?1,updated_at=?2 WHERE id=?3",
+                        params![previous,now,old_id]
+                    ).map_err(|e| e.to_string())?;
+                    let new_id = uuid::Uuid::new_v4().to_string();
+                    conn.execute(
+                        "INSERT INTO routine_templates(id,device_id,title,start_time,duration_minutes,weekdays,category_id,project_task_id,active_from,active_until,enabled,color_key,created_at,updated_at)
+                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)",
+                        params![new_id,sh.device_id,title,input.start_time,input.duration_minutes,serde_json::to_string(&weekdays).unwrap(),
+                            input.category_id,input.project_task_id,from,old_until,input.enabled.unwrap_or(true) as i64,color_key,now]
+                    ).map_err(|e| e.to_string())?;
+                    return Ok(new_id);
+                }
+            }
+        }
+        old_id
+    } else {
+        uuid::Uuid::new_v4().to_string()
+    };
+
     conn.execute(
         "INSERT INTO routine_templates(id,device_id,title,start_time,duration_minutes,weekdays,category_id,project_task_id,active_from,active_until,enabled,color_key,created_at,updated_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)

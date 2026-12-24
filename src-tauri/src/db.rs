@@ -301,6 +301,23 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 16 {
+        // Hoạt động một lần trong Daily; tách biệt Routine và Project Task.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE daily_events (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, day TEXT NOT NULL,
+               start_time TEXT NOT NULL, end_time TEXT NOT NULL, title TEXT NOT NULL,
+               details TEXT NOT NULL DEFAULT '', project_task_id TEXT REFERENCES tasks(id),
+               color_key TEXT NOT NULL DEFAULT '', done INTEGER NOT NULL DEFAULT 0, done_at INTEGER,
+               deleted INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_daily_events_day ON daily_events(day);
+             CREATE INDEX idx_daily_events_updated ON daily_events(updated_at);
+             PRAGMA user_version = 16;"
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

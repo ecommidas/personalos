@@ -602,3 +602,6 @@ button.link.left { text-align: left; padding: 0; }
 .daily-now-line{position:absolute;left:64px;right:0;border-top:2px solid #d84b4b;z-index:4;pointer-events:none}
 .daily-unscheduled{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:7px}.daily-unscheduled h4{font-size:13px;margin:7px 0 2px}.daily-unscheduled>small{color:var(--ink2)}.daily-task-card{display:flex;align-items:center;gap:9px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);cursor:pointer}.daily-task-card span{flex:1;font-size:13px}.daily-task-card small{color:var(--ink2)}
 @media(max-width:680px){.daily-agenda{padding:12px;border-radius:13px}.daily-agenda-head{align-items:flex-start;flex-direction:column}.daily-timeline{min-width:490px}.daily-event{right:6px}.daily-actions{width:100%}.daily-actions button{flex:1}}
+
+.daily-import-preview{display:grid;gap:5px;font-size:12px}.daily-import-preview>div{display:grid;grid-template-columns:100px minmax(120px,1fr) minmax(140px,2fr);gap:8px;padding:6px 8px;background:var(--panel);border-radius:6px}.daily-import-preview span{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.daily-import-preview strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.daily-event-links .danger{color:#b33}

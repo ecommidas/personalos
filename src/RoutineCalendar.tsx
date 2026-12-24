@@ -81,31 +81,12 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     const [h,m]=r.start_time.split(":").map(Number);
     const top=(h*60+m-startHour*60)*pxPerMinute;
     const color=content[r.id]?.color||r.color_key;
-    return {...r,top,height:Math.max(48,r.duration_minutes*pxPerMinute),color,key:"r:"+r.id,kind:"routine" as const};
+    return {...r,top,height:r.duration_minutes*pxPerMinute,color,key:"r:"+r.id,kind:"routine" as const};
   }).filter(r=>r.top+r.height>0&&r.top<(endHour-startHour)*60*pxPerMinute+120);
   const rawEvents=events.map(ev=>{
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);
-    return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:Math.max(44,(eh*60+em-h*60-m)*pxPerMinute),key:"e:"+ev.id,kind:"event" as const};
+    return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:(eh*60+em-h*60-m)*pxPerMinute,key:"e:"+ev.id,kind:"event" as const};
   }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);
-  const allBlocks=[...rawTimed,...rawEvents].sort((a,b)=>a.top-b.top||a.height-b.height);
-  const blockLayout=new Map<string,{lane:number;lanes:number}>();
-  for(let i=0;i<allBlocks.length;){
-    let j=i+1,clusterEnd=allBlocks[i].top+allBlocks[i].height;
-    while(j<allBlocks.length&&allBlocks[j].top<clusterEnd){clusterEnd=Math.max(clusterEnd,allBlocks[j].top+allBlocks[j].height);j++;}
-    const laneEnds:number[]=[];
-    const cluster=allBlocks.slice(i,j).map(item=>{
-      let lane=laneEnds.findIndex(end=>end<=item.top);
-      if(lane<0)lane=laneEnds.length;
-      laneEnds[lane]=item.top+item.height;
-      return {...item,lane};
-    });
-    cluster.forEach(item=>blockLayout.set(item.key,{lane:item.lane,lanes:laneEnds.length}));
-    i=j;
-  }
-  const laneStyle=(key:string)=>{
-    const x=blockLayout.get(key)??{lane:0,lanes:1};
-    return {left:`calc(132px + ${x.lane/x.lanes*100}% - ${x.lane/x.lanes*140}px)`,width:`calc(${100/x.lanes}% - ${140/x.lanes+6}px)`};
-  };
   const dayLabel=new Date(day+"T00:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
   return <section className="daily-agenda">
     <header className="daily-agenda-head">
@@ -162,7 +143,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);
-          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle("r:"+r.id)}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">
+          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",left:132,width:"calc(100% - 138px)"}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
             <button className="daily-event-main" onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
               <b>{r.content_title||r.title}</b>
@@ -183,7 +164,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         })}
         {rawEvents.map(ev=>{
           const info=colorInfo(ev.color_key);
-          return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
+          return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",left:132,width:"calc(100% - 138px)"}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
             <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
             <div className="daily-event-main"><b>{ev.title}</b><small>{ev.details}</small>{ev.details.match(/https?:\/\/[^\s]+/)&&<a href={ev.details.match(/https?:\/\/[^\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</div>
             {ev.project_task_id&&<button className="daily-event-edit" onClick={()=>onOpenTask(ev.project_task_id!)}>Project ↗</button>}

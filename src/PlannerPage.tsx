@@ -35,7 +35,7 @@ const loadMode = (): Mode => {
     if (v === "timeline") return "projects";
     if (v === "list" || v === "board") return "all";
   } catch { /* localStorage không dùng được: dùng mặc định */ }
-  return "calendar";
+  return "daily";
 };
 
 /** Lịch: việc xuất hiện ở ngày lên lịch; việc chưa lên lịch nhưng có hạn thì xuất hiện ở ngày hạn. */

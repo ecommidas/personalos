@@ -134,6 +134,16 @@ pub fn save_template(sh: &Shared, input: RoutineInput) -> Result<String, String>
                         params![new_id,sh.device_id,title,input.start_time,input.duration_minutes,serde_json::to_string(&weekdays).unwrap(),
                             input.category_id,input.project_task_id,from,old_until,input.enabled.unwrap_or(true) as i64,color_key,now]
                     ).map_err(|e| e.to_string())?;
+                    // Sao chép Occurrence từ ngày hiệu lực trở đi sang phiên bản mới.
+                    // Bản gốc vẫn được giữ nguyên để bảo toàn lịch sử; bản mới hiển thị đúng
+                    // nội dung đã nhập cho ngày bắt đầu chuyển phiên bản.
+                    conn.execute(
+                        "INSERT OR IGNORE INTO routine_occurrences
+                         (id,device_id,routine_id,day,content_title,content_url,notes,done,done_at,deleted,created_at,updated_at,color_override)
+                         SELECT ?1 || ':' || day,device_id,?1,day,content_title,content_url,notes,done,done_at,deleted,created_at,?4,color_override
+                         FROM routine_occurrences WHERE routine_id=?2 AND day>=?3 AND deleted=0",
+                        params![new_id,old_id,from,now]
+                    ).map_err(|e| e.to_string())?;
                     return Ok(new_id);
                 }
             }

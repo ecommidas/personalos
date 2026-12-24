@@ -1,0 +1,141 @@
+//! Routine Calendar: mẫu lịch lặp và nội dung/thực hiện riêng theo từng ngày.
+use crate::{agent::{lock_db, Shared}, db};
+use chrono::{Datelike, NaiveDate};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize)]
+pub struct RoutineDto {
+    pub id: String,
+    pub title: String,
+    pub start_time: String,
+    pub duration_minutes: i64,
+    pub content_title: String,
+    pub content_url: String,
+    pub notes: String,
+    pub done: bool,
+    pub project_task_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct RoutineInput {
+    pub id: Option<String>,
+    pub title: String,
+    pub start_time: String,
+    pub duration_minutes: i64,
+    pub weekdays: Vec<u8>,
+    pub category_id: Option<String>,
+    pub project_task_id: Option<String>,
+    pub active_from: Option<String>,
+    pub active_until: Option<String>,
+    pub enabled: Option<bool>,
+}
+
+#[derive(Deserialize)]
+pub struct OccurrenceInput {
+    pub routine_id: String,
+    pub day: String,
+    pub content_title: String,
+    pub content_url: Option<String>,
+    pub notes: Option<String>,
+    pub done: Option<bool>,
+}
+
+fn valid_date(s: &str) -> bool {
+    s.is_empty() || NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
+}
+fn valid_time(s: &str) -> bool {
+    let p: Vec<&str> = s.split(':').collect();
+    p.len() == 2 && p[0].parse::<u8>().map_or(false, |h| h < 24)
+        && p[1].parse::<u8>().map_or(false, |m| m < 60)
+}
+
+pub fn list_day(sh: &Shared, day: &str) -> Result<Vec<RoutineDto>, String> {
+    let date = NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
+    let weekday = date.weekday().num_days_from_monday() + 1;
+    let conn = lock_db(sh);
+    let mut st = conn.prepare(
+        "SELECT id,title,start_time,duration_minutes,weekdays,project_task_id
+         FROM routine_templates WHERE deleted=0 AND enabled=1
+           AND (active_from='' OR active_from<=?1) AND (active_until='' OR active_until>=?1)
+         ORDER BY start_time,sort_order,created_at"
+    ).map_err(|e| e.to_string())?;
+    let rows = st.query_map([day], |r| Ok((
+        r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?,
+        r.get::<_,i64>(3)?, r.get::<_,String>(4)?, r.get::<_,Option<String>>(5)?
+    ))).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id,title,start_time,duration,days,project_task_id) = row.map_err(|e| e.to_string())?;
+        let weekdays: Vec<u8> = serde_json::from_str(&days).unwrap_or_default();
+        if !weekdays.contains(&(weekday as u8)) { continue; }
+        let occurrence: Option<(String,String,String,i64)> = conn.query_row(
+            "SELECT content_title,content_url,notes,done FROM routine_occurrences
+             WHERE routine_id=?1 AND day=?2 AND deleted=0",
+            params![id,day], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
+        ).optional().map_err(|e| e.to_string())?;
+        let (content_title,content_url,notes,done) = occurrence.unwrap_or_default();
+        out.push(RoutineDto {
+            id,title,start_time,duration_minutes:duration,
+            content_title,content_url,notes,done:done != 0,project_task_id
+        });
+    }
+    Ok(out)
+}
+
+pub fn save_template(sh: &Shared, input: RoutineInput) -> Result<String, String> {
+    let title = input.title.trim();
+    if title.is_empty() || title.chars().count() > 120 { return Err("Tên Routine phải từ 1 đến 120 ký tự".into()); }
+    if !valid_time(&input.start_time) { return Err("Giờ bắt đầu không hợp lệ".into()); }
+    if !(1..=1440).contains(&input.duration_minutes) { return Err("Thời lượng phải từ 1 đến 1440 phút".into()); }
+    if input.weekdays.is_empty() || input.weekdays.iter().any(|d| !(1..=7).contains(d)) { return Err("Chọn ít nhất một ngày trong tuần".into()); }
+    let from = input.active_from.unwrap_or_default();
+    let until = input.active_until.unwrap_or_default();
+    if !valid_date(&from) || !valid_date(&until) || (!from.is_empty() && !until.is_empty() && from > until) {
+        return Err("Khoảng ngày hiệu lực không hợp lệ".into());
+    }
+    let mut weekdays = input.weekdays;
+    weekdays.sort_unstable(); weekdays.dedup();
+    let id = input.id.filter(|s| !s.is_empty()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let now = db::now_ms();
+    let conn = lock_db(sh);
+    conn.execute(
+        "INSERT INTO routine_templates(id,device_id,title,start_time,duration_minutes,weekdays,category_id,project_task_id,active_from,active_until,enabled,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)
+         ON CONFLICT(id) DO UPDATE SET title=excluded.title,start_time=excluded.start_time,duration_minutes=excluded.duration_minutes,
+           weekdays=excluded.weekdays,category_id=excluded.category_id,project_task_id=excluded.project_task_id,
+           active_from=excluded.active_from,active_until=excluded.active_until,enabled=excluded.enabled,updated_at=excluded.updated_at",
+        params![id,sh.device_id,title,input.start_time,input.duration_minutes,serde_json::to_string(&weekdays).unwrap(),
+            input.category_id,input.project_task_id,from,until,input.enabled.unwrap_or(true) as i64,now]
+    ).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+pub fn save_occurrence(sh: &Shared, input: OccurrenceInput) -> Result<(), String> {
+    if NaiveDate::parse_from_str(&input.day, "%Y-%m-%d").is_err() { return Err("Ngày không hợp lệ".into()); }
+    if input.content_title.chars().count() > 300 || input.content_url.as_deref().unwrap_or("").len() > 2000 || input.notes.as_deref().unwrap_or("").len() > 10000 {
+        return Err("Nội dung Routine quá dài".into());
+    }
+    let conn = lock_db(sh);
+    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM routine_templates WHERE id=?1 AND deleted=0)", [&input.routine_id], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if !exists { return Err("Routine không tồn tại".into()); }
+    let now = db::now_ms();
+    let id = uuid::Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO routine_occurrences(id,device_id,routine_id,day,content_title,content_url,notes,done,done_at,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8=1 THEN ?9 ELSE NULL END,?9,?9)
+         ON CONFLICT(routine_id,day) DO UPDATE SET content_title=excluded.content_title,content_url=excluded.content_url,
+           notes=excluded.notes,done=excluded.done,done_at=excluded.done_at,deleted=0,updated_at=excluded.updated_at",
+        params![id,sh.device_id,input.routine_id,input.day,input.content_title.trim(),
+            input.content_url.unwrap_or_default(),input.notes.unwrap_or_default(),input.done.unwrap_or(false) as i64,now]
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn delete_template(sh: &Shared, id: &str) -> Result<(), String> {
+    let conn = lock_db(sh);
+    let now = db::now_ms();
+    conn.execute("UPDATE routine_templates SET deleted=1,updated_at=?1 WHERE id=?2",params![now,id]).map_err(|e| e.to_string())?;
+    conn.execute("UPDATE routine_occurrences SET deleted=1,updated_at=?1 WHERE routine_id=?2",params![now,id]).map_err(|e| e.to_string())?;
+    Ok(())
+}

@@ -87,12 +87,26 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
   const isToday=day===today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
   const nowTop=(today.getHours()*60+today.getMinutes()-startHour*60)*pxPerMinute;
   const hours=useMemo(()=>Array.from({length:endHour-startHour+1},(_,i)=>startHour+i),[]);
-  const timed=rows.map(r=>{
+  const rawTimed=rows.map(r=>{
     const [h,m]=r.start_time.split(":").map(Number);
     const top=(h*60+m-startHour*60)*pxPerMinute;
     const color=content[r.id]?.color||r.color_key;
     return {...r,top,height:Math.max(48,r.duration_minutes*pxPerMinute),color};
   }).filter(r=>r.top+r.height>0&&r.top<(endHour-startHour)*60*pxPerMinute+120).sort((a,b)=>a.top-b.top);
+  const timed:{id:string;title:string;start_time:string;duration_minutes:number;done:boolean;content_title:string;content_url:string;notes:string;project_task_id:string|null;color_key:ActivityColor;color_override:ActivityColor;weekdays:number[];top:number;height:number;color:ActivityColor;lane:number;lanes:number}[]=[];
+  for(let i=0;i<rawTimed.length;){
+    let j=i+1,clusterEnd=rawTimed[i].top+rawTimed[i].height;
+    while(j<rawTimed.length&&rawTimed[j].top<clusterEnd){clusterEnd=Math.max(clusterEnd,rawTimed[j].top+rawTimed[j].height);j++;}
+    const laneEnds:number[]=[];
+    const cluster=rawTimed.slice(i,j).map(item=>{
+      let lane=laneEnds.findIndex(end=>end<=item.top);
+      if(lane<0)lane=laneEnds.length;
+      laneEnds[lane]=item.top+item.height;
+      return {...item,lane};
+    });
+    cluster.forEach(item=>timed.push({...item,lanes:laneEnds.length}));
+    i=j;
+  }
   const dayLabel=new Date(day+"T00:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
   return <section className="daily-agenda">
     <header className="daily-agenda-head">
@@ -129,7 +143,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
         {timed.map(r=>{
           const info=colorInfo(r.color);
-          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",left:"132px"}}>
+          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",left:`calc(132px + (100% - 140px) * ${r.lane/r.lanes})`,width:`calc((100% - 140px) / ${r.lanes} - 6px)`}}>
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
             <button className="daily-event-main" onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
               <b>{r.content_title||r.title}</b><small>{r.start_time} · {r.duration_minutes} phút{r.content_title?" · "+r.title:""}</small>
@@ -142,7 +156,8 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
               <label>Đổi màu ngày<select value={content[r.id]?.color??""} onChange={e=>setContent({...content,[r.id]:{...(content[r.id]??{title:"",url:"",notes:"",color:""}),color:e.target.value as ActivityColor}})}><option value="">Theo Routine</option>{COLORS.map(c=><option value={c.key} key={c.key}>{c.label}</option>)}</select></label>
               <div className="daily-event-links"><button className="primary" onClick={async()=>{try{await saveDay(r);await load();onChanged();notify("Đã lưu nội dung ngày");}catch(e){notify(errText(e));}}}>Lưu ngày</button>
                 <button onClick={()=>{editTemplate(r);}}>Sửa Routine</button>
-                {r.content_url&&<a href={r.content_url} target="_blank" rel="noreferrer">Mở audio</a>}
+                <button className="danger" onClick={async()=>{if(!confirm("Xóa Routine này và nội dung các ngày?"))return;try{await api.deleteRoutine(r.id);setExpanded(null);await load();onChanged();}catch(e){notify(errText(e));}}}>Xóa Routine</button>
+                {content[r.id]?.url&&<a href={content[r.id].url} target="_blank" rel="noreferrer">Mở audio / tài liệu</a>}
               </div>
             </div>}
           </article>;

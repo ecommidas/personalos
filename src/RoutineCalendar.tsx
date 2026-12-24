@@ -102,6 +102,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     </header>
     <div className="daily-color-legend">{COLORS.map(c=><span key={c.key}><i style={{background:c.hex}}/>{c.label}</span>)}</div>
     {draft&&<div className="routine-editor">
+      <small>Áp dụng từ ngày đang xem: <b>{day}</b>. Khi sửa Routine cũ, hệ thống tạo phiên bản mới từ ngày này và giữ nguyên lịch sử trước đó.</small>
       <label>Tên hoạt động<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})} placeholder="Ví dụ: IELTS – Shadowing"/></label>
       <div className="routine-fields">
         <label>Giờ bắt đầu<input type="time" value={draft.start_time} onChange={e=>setDraft({...draft,start_time:e.target.value})}/></label>

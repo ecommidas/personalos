@@ -72,7 +72,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     setImporting(true);try{const count=await api.importDailyEvents(payload);setImportText("");setImportOpen(false);await load();onChanged();notify("Đã nhập "+count+" Daily Event");}
     catch(e){notify("Import thất bại; không lưu dở dữ liệu: "+errText(e));}finally{setImporting(false);}
   };
-  const startHour=6,endHour=23,pxPerMinute=1.15;
+  const startHour=6,endHour=23,pxPerMinute=1.6;
   const today=new Date();
   const isToday=day===today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
   const nowTop=(today.getHours()*60+today.getMinutes()-startHour*60)*pxPerMinute;

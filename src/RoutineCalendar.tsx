@@ -70,7 +70,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
   const today=new Date();
   const isToday=day===today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
   const nowTop=(today.getHours()*60+today.getMinutes()-startHour*60)*pxPerMinute;
-  const hours=useMemo(()=>Array.from({length:endHour-startHour+1},(_,i)=>startHour+i),[]);
+  const ticks=useMemo(()=>Array.from({length:(endHour-startHour)*2+1},(_,i)=>({minute:i*30,label:String(startHour+Math.floor(i/2)).padStart(2,"0")+":"+(i%2?"30":"00")})),[]);
   const rawTimed=rows.map(r=>{
     const [h,m]=r.start_time.split(":").map(Number);
     const top=(h*60+m-startHour*60)*pxPerMinute;
@@ -128,15 +128,15 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     </div>}
     <div className="daily-timeline-scroll">
       <div className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>
-        <div className="daily-hour-labels">{hours.map(h=><div key={h} style={{top:(h-startHour)*60*pxPerMinute}}>{String(h).padStart(2,"0")}:00</div>)}</div>
-        <div className="daily-hour-grid">{hours.map(h=><i key={h} style={{top:(h-startHour)*60*pxPerMinute}}/>)}</div>
+        <div className="daily-hour-labels">{ticks.map(t=><div key={t.minute} style={{top:t.minute*pxPerMinute}}>{t.label}</div>)}</div>
+        <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
         {timed.map(r=>{
           const info=colorInfo(r.color);
           return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",left:`calc(132px + ${r.lane/r.lanes*100}% - ${r.lane/r.lanes*140}px)`,width:`calc(${100/r.lanes}% - ${140/r.lanes+6}px)`}}>
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
             <button className="daily-event-main" onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
-              <b>{r.content_title||r.title}</b><small>{r.start_time} · {r.duration_minutes} phút{r.content_title?" · "+r.title:""}</small>
+              <b>{r.content_title||r.title}</b>
             </button>
             <button className="daily-event-edit" onClick={()=>{editTemplate(r);setExpanded(r.id);}}>•••</button>
             {expanded===r.id&&<div className="daily-event-details">
@@ -157,7 +157,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
           const top=(h*60+m-startHour*60)*pxPerMinute,height=Math.max(44,(eh*60+em-h*60-m)*pxPerMinute),info=colorInfo(ev.color_key);
           return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top,height,left:132,right:8,background:info?.hex??"#edf0ef"}}>
             <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
-            <div className="daily-event-main"><b>{ev.title}</b><small>{ev.start_time}–{ev.end_time} · Daily Event</small><small>{ev.details}</small>{ev.details.match(/https?:\/\/[^\s]+/)&&<a href={ev.details.match(/https?:\/\/[^\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</div>
+            <div className="daily-event-main"><b>{ev.title}</b><small>{ev.details}</small>{ev.details.match(/https?:\/\/[^\s]+/)&&<a href={ev.details.match(/https?:\/\/[^\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</div>
             {ev.project_task_id&&<button className="daily-event-edit" onClick={()=>onOpenTask(ev.project_task_id!)}>Project ↗</button>}
             <button className="daily-event-edit" onClick={async()=>{if(!confirm("Xóa hoạt động này khỏi Daily?"))return;try{await api.deleteDailyEvent(ev.id);await load();onChanged();}catch(err){notify(errText(err));}}}>×</button>
           </article>;

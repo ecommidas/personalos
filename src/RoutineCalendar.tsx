@@ -48,7 +48,7 @@ export default function RoutineCalendar({ day, tasks, onChanged, notify }: {
   };
   const editTemplate = (r: Routine) => {
     setDraft({id:r.id,title:r.title,start_time:r.start_time,duration_minutes:r.duration_minutes,
-      weekdays:[1,2,3,4,5,6,7],project_task_id:r.project_task_id ?? ""});
+      weekdays:r.weekdays,project_task_id:r.project_task_id ?? ""});
     setEditing(r.id);
   };
 

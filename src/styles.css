@@ -554,3 +554,35 @@ button.link.left { text-align: left; padding: 0; }
 .pf .chipbtn { white-space: nowrap; padding: 4px 12px; }
 
 .rec { font-style: normal; color: var(--accent); }
+
+/* Routine Calendar */
+.routine-calendar { margin: 12px 0 18px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.routine-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.routine-head h3 { margin:0; font-size:15px; }
+.routine-head small,.routine-row small { color:var(--ink2); }
+.routine-editor,.routine-day-editor { display:flex; flex-direction:column; gap:10px; padding:12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); margin:10px 0; }
+.routine-editor label,.routine-day-editor label { display:flex; flex-direction:column; gap:4px; color:var(--ink2); font-size:12px; }
+.routine-editor input,.routine-editor select,.routine-day-editor input,.routine-day-editor textarea { width:100%; min-width:0; }
+.routine-fields { display:grid; grid-template-columns: minmax(110px,150px) minmax(120px,170px) minmax(180px,1fr); gap:10px; }
+.routine-days,.routine-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.routine-actions { justify-content:flex-end; }
+.routine-list { display:flex; flex-direction:column; }
+.routine-row { display:grid; grid-template-columns:88px minmax(0,1fr) auto; gap:12px; padding:12px 4px; border-top:1px solid var(--line); align-items:start; }
+.routine-time { display:flex; flex-direction:column; gap:3px; }
+.routine-time b { font-size:15px; font-variant-numeric:tabular-nums; }
+.routine-main { min-width:0; display:flex; flex-direction:column; gap:5px; }
+.routine-title { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.routine-title label { display:flex; align-items:center; gap:8px; min-width:0; }
+.routine-title b { overflow-wrap:anywhere; }
+.routine-content { font-size:13px; }
+.routine-row.done .routine-title b { text-decoration:line-through; color:var(--ink2); }
+.routine-tools { display:flex; gap:8px; white-space:nowrap; }
+.routine-day-editor { margin-top:8px; }
+.routine-day-editor a { font-size:12px; }
+@media (max-width:700px) {
+ .routine-fields { grid-template-columns:1fr 1fr; }
+ .routine-fields label:last-child { grid-column:1/-1; }
+ .routine-row { grid-template-columns:64px minmax(0,1fr); }
+ .routine-tools { grid-column:2; }
+ .routine-title { align-items:flex-start; flex-direction:column; }
+}

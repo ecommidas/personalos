@@ -160,7 +160,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         <div className="daily-hour-labels">{ticks.map(t=><div key={t.minute} style={{top:t.minute*pxPerMinute}}>{t.label}</div>)}</div>
         <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
-        {timed.map(r=>{
+        {rawTimed.map(r=>{
           const info=colorInfo(r.color);
           return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle("r:"+r.id)}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>

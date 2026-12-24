@@ -16,6 +16,8 @@ pub struct RoutineDto {
     pub notes: String,
     pub done: bool,
     pub project_task_id: Option<String>,
+    pub color_key: String,
+    pub color_override: String,
 }
 
 #[derive(Deserialize)]
@@ -27,6 +29,7 @@ pub struct RoutineInput {
     pub weekdays: Vec<u8>,
     pub category_id: Option<String>,
     pub project_task_id: Option<String>,
+    pub color_key: Option<String>,
     pub active_from: Option<String>,
     pub active_until: Option<String>,
     pub enabled: Option<bool>,
@@ -40,6 +43,7 @@ pub struct OccurrenceInput {
     pub content_url: Option<String>,
     pub notes: Option<String>,
     pub done: Option<bool>,
+    pub color_override: Option<String>,
 }
 
 fn valid_date(s: &str) -> bool {
@@ -56,29 +60,29 @@ pub fn list_day(sh: &Shared, day: &str) -> Result<Vec<RoutineDto>, String> {
     let weekday = date.weekday().num_days_from_monday() + 1;
     let conn = lock_db(sh);
     let mut st = conn.prepare(
-        "SELECT id,title,start_time,duration_minutes,weekdays,project_task_id
+        "SELECT id,title,start_time,duration_minutes,weekdays,project_task_id,color_key
          FROM routine_templates WHERE deleted=0 AND enabled=1
            AND (active_from='' OR active_from<=?1) AND (active_until='' OR active_until>=?1)
          ORDER BY start_time,sort_order,created_at"
     ).map_err(|e| e.to_string())?;
     let rows = st.query_map([day], |r| Ok((
         r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?,
-        r.get::<_,i64>(3)?, r.get::<_,String>(4)?, r.get::<_,Option<String>>(5)?
+        r.get::<_,i64>(3)?, r.get::<_,String>(4)?, r.get::<_,Option<String>>(5)?, r.get::<_,String>(6)?
     ))).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for row in rows {
-        let (id,title,start_time,duration,days,project_task_id) = row.map_err(|e| e.to_string())?;
+        let (id,title,start_time,duration,days,project_task_id,color_key) = row.map_err(|e| e.to_string())?;
         let weekdays: Vec<u8> = serde_json::from_str(&days).unwrap_or_default();
         if !weekdays.contains(&(weekday as u8)) { continue; }
-        let occurrence: Option<(String,String,String,i64)> = conn.query_row(
-            "SELECT content_title,content_url,notes,done FROM routine_occurrences
+        let occurrence: Option<(String,String,String,i64,String)> = conn.query_row(
+            "SELECT content_title,content_url,notes,done,color_override FROM routine_occurrences
              WHERE routine_id=?1 AND day=?2 AND deleted=0",
-            params![id,day], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
+            params![id,day], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))
         ).optional().map_err(|e| e.to_string())?;
-        let (content_title,content_url,notes,done) = occurrence.unwrap_or_default();
+        let (content_title,content_url,notes,done,color_override) = occurrence.unwrap_or_default();
         out.push(RoutineDto {
             id,title,start_time,duration_minutes:duration, weekdays,
-            content_title,content_url,notes,done:done != 0,project_task_id
+            content_title,content_url,notes,done:done != 0,project_task_id,color_key,color_override
         });
     }
     Ok(out)
@@ -88,6 +92,8 @@ pub fn save_template(sh: &Shared, input: RoutineInput) -> Result<String, String>
     let title = input.title.trim();
     if title.is_empty() || title.chars().count() > 120 { return Err("Tên Routine phải từ 1 đến 120 ký tự".into()); }
     if !valid_time(&input.start_time) { return Err("Giờ bắt đầu không hợp lệ".into()); }
+    let color_key = input.color_key.unwrap_or_default();
+    if !["", "blue", "red", "green", "white", "yellow"].contains(&color_key.as_str()) { return Err("Nhóm màu không hợp lệ".into()); }
     if !(1..=1440).contains(&input.duration_minutes) { return Err("Thời lượng phải từ 1 đến 1440 phút".into()); }
     if input.weekdays.is_empty() || input.weekdays.iter().any(|d| !(1..=7).contains(d)) { return Err("Chọn ít nhất một ngày trong tuần".into()); }
     let from = input.active_from.unwrap_or_default();
@@ -101,19 +107,21 @@ pub fn save_template(sh: &Shared, input: RoutineInput) -> Result<String, String>
     let now = db::now_ms();
     let conn = lock_db(sh);
     conn.execute(
-        "INSERT INTO routine_templates(id,device_id,title,start_time,duration_minutes,weekdays,category_id,project_task_id,active_from,active_until,enabled,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)
+        "INSERT INTO routine_templates(id,device_id,title,start_time,duration_minutes,weekdays,category_id,project_task_id,active_from,active_until,enabled,color_key,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)
          ON CONFLICT(id) DO UPDATE SET title=excluded.title,start_time=excluded.start_time,duration_minutes=excluded.duration_minutes,
            weekdays=excluded.weekdays,category_id=excluded.category_id,project_task_id=excluded.project_task_id,
-           active_from=excluded.active_from,active_until=excluded.active_until,enabled=excluded.enabled,updated_at=excluded.updated_at",
+           active_from=excluded.active_from,active_until=excluded.active_until,enabled=excluded.enabled,color_key=excluded.color_key,deleted=0,updated_at=excluded.updated_at",
         params![id,sh.device_id,title,input.start_time,input.duration_minutes,serde_json::to_string(&weekdays).unwrap(),
-            input.category_id,input.project_task_id,from,until,input.enabled.unwrap_or(true) as i64,now]
+            input.category_id,input.project_task_id,from,until,input.enabled.unwrap_or(true) as i64,color_key,now]
     ).map_err(|e| e.to_string())?;
     Ok(id)
 }
 
 pub fn save_occurrence(sh: &Shared, input: OccurrenceInput) -> Result<(), String> {
     if NaiveDate::parse_from_str(&input.day, "%Y-%m-%d").is_err() { return Err("Ngày không hợp lệ".into()); }
+    let color_override = input.color_override.unwrap_or_default();
+    if !["", "blue", "red", "green", "white", "yellow"].contains(&color_override.as_str()) { return Err("Nhóm màu không hợp lệ".into()); }
     if input.content_title.chars().count() > 300 || input.content_url.as_deref().unwrap_or("").len() > 2000 || input.notes.as_deref().unwrap_or("").len() > 10000 {
         return Err("Nội dung Routine quá dài".into());
     }
@@ -123,12 +131,12 @@ pub fn save_occurrence(sh: &Shared, input: OccurrenceInput) -> Result<(), String
     let now = db::now_ms();
     let id = format!("{}:{}", input.routine_id, input.day);
     conn.execute(
-        "INSERT INTO routine_occurrences(id,device_id,routine_id,day,content_title,content_url,notes,done,done_at,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8=1 THEN ?9 ELSE NULL END,?9,?9)
+        "INSERT INTO routine_occurrences(id,device_id,routine_id,day,content_title,content_url,notes,done,done_at,color_override,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8=1 THEN ?9 ELSE NULL END,?10,?10,?10)
          ON CONFLICT(routine_id,day) DO UPDATE SET content_title=excluded.content_title,content_url=excluded.content_url,
-           notes=excluded.notes,done=excluded.done,done_at=excluded.done_at,deleted=0,updated_at=excluded.updated_at",
+           notes=excluded.notes,done=excluded.done,done_at=excluded.done_at,color_override=excluded.color_override,deleted=0,updated_at=excluded.updated_at",
         params![id,sh.device_id,input.routine_id,input.day,input.content_title.trim(),
-            input.content_url.unwrap_or_default(),input.notes.unwrap_or_default(),input.done.unwrap_or(false) as i64,now]
+            input.content_url.unwrap_or_default(),input.notes.unwrap_or_default(),input.done.unwrap_or(false) as i64,color_override,now]
     ).map_err(|e| e.to_string())?;
     Ok(())
 }

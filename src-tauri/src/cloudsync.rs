@@ -86,7 +86,8 @@ const PENDING_FROM: [(&str, &str); 7] = [
     ("category", "work_categories"),
     ("goal", "goals"),
     ("routine_template", "routine_templates"),
-    ("routine_occurrence", "routine_occurrences"),\n    ("daily_event", "daily_events"),
+    ("routine_occurrence", "routine_occurrences"),
+    ("daily_event", "daily_events"),
 ];
 
 fn pending_count(conn: &Connection) -> i64 {

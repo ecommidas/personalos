@@ -100,6 +100,14 @@ export type TaskQuery = {
   limit?: number;
 };
 export type ActivityColor = "blue" | "red" | "green" | "white" | "yellow" | "";
+export type DailyEvent = {
+  id: string; day: string; start_time: string; end_time: string; title: string; details: string;
+  project_task_id: string | null; color_key: ActivityColor; done: boolean;
+};
+export type DailyEventInput = {
+  day: string; start_time: string; end_time: string; title: string; details?: string;
+  project_task_id?: string | null; color_key?: ActivityColor; done?: boolean;
+};
 export type Routine = {
   id: string; title: string; start_time: string; duration_minutes: number; weekdays: number[];
   content_title: string; content_url: string; notes: string; done: boolean;
@@ -278,6 +286,10 @@ export const api = {
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
   saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string }) => invoke<string>("save_task", { task }),
+  dailyEventsForDay: (day: string) => invoke<DailyEvent[]>("get_daily_events", { day }),
+  importDailyEvents: (events: DailyEventInput[]) => invoke<number>("import_daily_events", { events }),
+  setDailyEventDone: (id: string, done: boolean) => invoke<void>("set_daily_event_done", { id, done }),
+  deleteDailyEvent: (id: string) => invoke<void>("delete_daily_event", { id }),
   routinesForDay: (day: string) => invoke<Routine[]>("get_routines_for_day", { day }),
   saveRoutine: (routine: RoutineInput) => invoke<string>("save_routine", { routine }),
   saveRoutineOccurrence: (occurrence: { routine_id: string; day: string; content_title: string; content_url?: string; notes?: string; done?: boolean; color_override?: ActivityColor }) => invoke<void>("save_routine_occurrence", { occurrence }),

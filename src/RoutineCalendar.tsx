@@ -67,13 +67,15 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     if(!parsed.length){notify("Chưa có dòng dữ liệu để nhập");return;}
     const invalid=parsed.filter(x=>!ymdValid(x.day)||!x.routine||!x.title);
     if(invalid.length){notify("Có dòng thiếu ngày YYYY-MM-DD, tên Routine hoặc nội dung. Hãy sửa trước khi nhập.");return;}
-    const lookup=new Map(rows.map(r=>[r.title.trim().toLocaleLowerCase(),r]));
-    const missing=parsed.filter(x=>!lookup.has(x.routine.toLocaleLowerCase()));
-    if(missing.length){notify("Routine chưa tồn tại trong ngày đang mở: "+[...new Set(missing.map(x=>x.routine))].join(", "));return;}
     setImporting(true);
     try{
-      for(const x of parsed){
-        const routine=lookup.get(x.routine.toLocaleLowerCase())!;
+      const byDate=new Map<string,Routine[]>();
+      await Promise.all([...new Set(parsed.map(x=>x.day))].map(async d=>byDate.set(d,await api.routinesForDay(d))));
+      const resolved=parsed.map(x=>({row:x,routine:byDate.get(x.day)?.find(r=>r.title.trim().toLocaleLowerCase()===x.routine.toLocaleLowerCase())}));
+      const missing=resolved.filter(x=>!x.routine);
+      if(missing.length){notify("Không tìm thấy Routine đúng lịch trong các ngày: "+[...new Set(missing.map(x=>x.row.day+" · "+x.row.routine))].join("; "));return;}
+      for(const item of resolved){
+        const x=item.row,routine=item.routine!;
         await api.saveRoutineOccurrence({routine_id:routine.id,day:x.day,content_title:x.title,content_url:x.url,notes:x.notes,done:false,color_override:""});
       }
       setImportText("");setImportOpen(false);await load();onChanged();notify("Đã nhập "+parsed.length+" Daily Occurrence");
@@ -117,7 +119,8 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
       <b>Import Daily (mỗi dòng một nội dung)</b>
       <small>Thứ tự cột: YYYY-MM-DD, Tên Routine, Nội dung, Link, Ghi chú. Có thể dán từ Excel (tab-separated) hoặc CSV.</small>
       <textarea rows={6} value={importText} onChange={e=>setImportText(e.target.value)} placeholder={"2026-12-28, IELTS – Shadowing, Bài nghe A, https://..., Ghi chú\n2026-12-29, IELTS – Shadowing, Bài nghe B, https://..., Ghi chú"}/>
-      <div className="daily-import-actions"><span>{parseImport(importText).length} dòng dữ liệu</span><button disabled={importing||!importText.trim()} className="primary" onClick={doImport}>{importing?"Đang nhập…":"Kiểm tra và nhập"}</button><button onClick={()=>setImportOpen(false)}>Đóng</button></div>
+      <div className="daily-import-preview"><b>Xem trước</b>{parseImport(importText).slice(0,8).map((x,i)=><div key={i}><span>{x.day}</span><span>{x.routine}</span><strong>{x.title}</strong></div>)}{parseImport(importText).length>8&&<small>… và {parseImport(importText).length-8} dòng nữa</small>}</div>
+      <div className="daily-import-actions"><span>{parseImport(importText).length} dòng dữ liệu</span><button disabled={importing||!importText.trim()} className="primary" onClick={doImport}>{importing?"Đang nhập…":"Xác nhận import"}</button><button onClick={()=>setImportOpen(false)}>Đóng</button></div>
     </div>}
     <div className="daily-timeline-scroll">
       <div className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>

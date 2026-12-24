@@ -117,6 +117,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     {importOpen&&<div className="daily-import">
       <b>Import Daily – lịch một lần cho ngày {day}</b>
       <small>CSV/TXT: Thời gian, Công việc, Chi tiết. Ví dụ: 07:20-08:00, Nghe IELTS, BBC 6 Minute English: https://...</small>
+      <label className="daily-file-import">Chọn file CSV/TXT<input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={async e=>{const file=e.target.files?.[0];if(file){try{setImportText(await file.text());}catch{notify("Không đọc được file");}}}}/></label>
       <textarea rows={6} value={importText} onChange={e=>setImportText(e.target.value)} placeholder={"Thời gian,Công việc,Chi tiết\n07:20-08:00,Nghe IELTS,BBC 6 Minute English: https://example.com/audio\n09:00-10:00,Story Factory,Viết chương 1"}/>
       <div className="routine-fields">
         <label>Nhóm màu<select value={importColor} onChange={e=>setImportColor(e.target.value as Exclude<ActivityColor,"">)}>{COLORS.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>

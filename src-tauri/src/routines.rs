@@ -10,6 +10,7 @@ pub struct RoutineDto {
     pub title: String,
     pub start_time: String,
     pub duration_minutes: i64,
+    pub weekdays: Vec<u8>,
     pub content_title: String,
     pub content_url: String,
     pub notes: String,
@@ -76,7 +77,7 @@ pub fn list_day(sh: &Shared, day: &str) -> Result<Vec<RoutineDto>, String> {
         ).optional().map_err(|e| e.to_string())?;
         let (content_title,content_url,notes,done) = occurrence.unwrap_or_default();
         out.push(RoutineDto {
-            id,title,start_time,duration_minutes:duration,
+            id,title,start_time,duration_minutes:duration, weekdays,
             content_title,content_url,notes,done:done != 0,project_task_id
         });
     }

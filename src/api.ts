@@ -100,7 +100,7 @@ export type TaskQuery = {
   limit?: number;
 };
 export type Routine = {
-  id: string; title: string; start_time: string; duration_minutes: number;
+  id: string; title: string; start_time: string; duration_minutes: number; weekdays: number[];
   content_title: string; content_url: string; notes: string; done: boolean;
   project_task_id: string | null;
 };

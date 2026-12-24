@@ -5,6 +5,7 @@ import { fmtDuration } from "./format";
 import { DayView, MonthView, WeekView, type Handlers } from "./PlannerViews";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
+import RoutineCalendar from "./RoutineCalendar";
 import TimelineView from "./TimelineView";
 import { Icon, Popover } from "./ui";
 import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, statusLabel } from "./flow";
@@ -52,6 +53,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const [view, setView] = useState<View>("day");
   const [anchor, setAnchor] = useState<Date>(new Date());
   const [cards, setCards] = useState<TaskCard[]>([]);
+  const [projectTasks, setProjectTasks] = useState<TaskCard[]>([]);
   const [overdue, setOverdue] = useState<TaskCard[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
   const [fCat, setFCat] = useState("");
@@ -80,11 +82,12 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
 
   const load = useCallback(async () => {
     try {
-      const [c, o, sec, dbCols] = await Promise.all([
+      const [c, o, sec, dbCols, projectRows] = await Promise.all([
         mode === "daily" ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
         api.overdueTasks(),
         api.taskSections(),
         api.boardColumns(),
+        api.queryTasks({ limit: 5000, sort: "manual" }),
       ]);
       let cols = dbCols;
       if (cols.length === 0) {
@@ -98,6 +101,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
       }
       setCustom(cols);
       setCards(c);
+      setProjectTasks(projectRows);
       setOverdue(o);
       setSections(sec);
       setFSection((cur) => (cur && !sec.includes(cur) ? "" : cur));
@@ -292,6 +296,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         </div>
       )}
 
+      {isCal && view === "day" && <RoutineCalendar day={toYmd(anchor)} tasks={projectTasks} onChanged={refresh} notify={notify} />}
       {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}

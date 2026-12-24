@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText, type Category, type TaskCard, type TaskStatus } from "./api";
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
 import { fmtDuration } from "./format";
-import { DayView, MonthView, WeekView, type Handlers } from "./PlannerViews";
+import { MonthView, WeekView, type Handlers } from "./PlannerViews";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
 import RoutineCalendar from "./RoutineCalendar";

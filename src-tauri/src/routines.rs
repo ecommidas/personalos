@@ -132,7 +132,7 @@ pub fn save_occurrence(sh: &Shared, input: OccurrenceInput) -> Result<(), String
     let id = format!("{}:{}", input.routine_id, input.day);
     conn.execute(
         "INSERT INTO routine_occurrences(id,device_id,routine_id,day,content_title,content_url,notes,done,done_at,color_override,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8=1 THEN ?9 ELSE NULL END,?10,?10,?10)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8=1 THEN ?9 ELSE NULL END,?10,?11,?11)
          ON CONFLICT(routine_id,day) DO UPDATE SET content_title=excluded.content_title,content_url=excluded.content_url,
            notes=excluded.notes,done=excluded.done,done_at=excluded.done_at,color_override=excluded.color_override,deleted=0,updated_at=excluded.updated_at",
         params![id,sh.device_id,input.routine_id,input.day,input.content_title.trim(),

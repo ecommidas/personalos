@@ -431,7 +431,8 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
         "category" => ("work_categories", "id"),
         "goal" => ("goals", "id"),
         "routine_template" => ("routine_templates", "id"),
-        "routine_occurrence" => ("routine_occurrences", "id"),\n        "daily_event" => ("daily_events", "id"),
+        "routine_occurrence" => ("routine_occurrences", "id"),
+        "daily_event" => ("daily_events", "id"),
         "setting" => ("synced_settings", "key"),
         _ => return Ok(false),
     };

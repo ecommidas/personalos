@@ -105,6 +105,7 @@ export type DailyEvent = {
   project_task_id: string | null; color_key: ActivityColor; done: boolean;
 };
 export type DailyEventInput = {
+  id?: string;
   day: string; start_time: string; end_time: string; title: string; details?: string;
   project_task_id?: string | null; color_key?: ActivityColor; done?: boolean;
 };

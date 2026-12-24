@@ -291,6 +291,16 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 15 {
+        // Phân loại hoạt động Daily theo hệ 5 màu. Giá trị rỗng giữ nguyên Routine cũ chưa được phân loại.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE routine_templates ADD COLUMN color_key TEXT NOT NULL DEFAULT '';
+             ALTER TABLE routine_occurrences ADD COLUMN color_override TEXT NOT NULL DEFAULT '';
+             PRAGMA user_version = 15;"
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

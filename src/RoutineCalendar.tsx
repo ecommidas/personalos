@@ -155,7 +155,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
           const top=(h*60+m-startHour*60)*pxPerMinute,height=Math.max(44,(eh*60+em-h*60-m)*pxPerMinute),info=colorInfo(ev.color_key);
           return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top,height,left:132,right:8,background:info?.hex??"#edf0ef"}}>
             <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
-            <div className="daily-event-main"><b>{ev.title}</b><small>{ev.start_time}–{ev.end_time} · Daily Event</small><small>{ev.details}</small></div>
+            <div className="daily-event-main"><b>{ev.title}</b><small>{ev.start_time}–{ev.end_time} · Daily Event</small><small>{ev.details}</small>{ev.details.match(/https?:\\/\\/[^\\s]+/)&&<a href={ev.details.match(/https?:\\/\\/[^\\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</div>
             {ev.project_task_id&&<button className="daily-event-edit" onClick={()=>onOpenTask(ev.project_task_id!)}>Project ↗</button>}
             <button className="daily-event-edit" onClick={async()=>{if(!confirm("Xóa hoạt động này khỏi Daily?"))return;try{await api.deleteDailyEvent(ev.id);await load();onChanged();}catch(err){notify(errText(err));}}}>×</button>
           </article>;

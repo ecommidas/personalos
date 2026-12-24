@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, type ActivityColor, type Routine, type TaskCard } from "./api";
+import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEventInput, type DailyEvent } from "./api";
 
 const DAYS: [number,string][] = [[1,"T2"],[2,"T3"],[3,"T4"],[4,"T5"],[5,"T6"],[6,"T7"],[7,"CN"]];
 const COLORS: {key: Exclude<ActivityColor,"">; label:string; hex:string}[] = [
@@ -12,24 +12,19 @@ const COLORS: {key: Exclude<ActivityColor,"">; label:string; hex:string}[] = [
 const colorInfo = (key: ActivityColor) => COLORS.find(c=>c.key===key);
 type Draft = { id?: string; title: string; start_time: string; duration_minutes: number; weekdays: number[]; project_task_id: string; color_key: ActivityColor };
 const fresh = (): Draft => ({ title:"",start_time:"07:00",duration_minutes:30,weekdays:[1,2,3,4,5,6,7],project_task_id:"",color_key:"blue" });
-type ImportRow = {day:string;routine:string;title:string;url:string;notes:string;line:number};
-const parseImport = (raw:string): ImportRow[] => {
-  const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  return lines.map((line,i)=>{
-    const sep=line.includes("\t")?"\t":",";
-    const cols=line.split(sep).map(x=>x.trim().replace(/^["']|["']$/g,""));
-    if(i===0 && /^(date|day|ngày)$/i.test(cols[0])) return null;
-    return {day:cols[0]??"",routine:cols[1]??"",title:cols[2]??"",url:cols[3]??"",notes:cols.slice(4).join(sep),line:i+1};
-  }).filter((x):x is ImportRow=>!!x);
-};
-const ymdValid=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(new Date(s+"T00:00:00").getTime());
-
+type ImportRow = {start_time:string;end_time:string;title:string;details:string;line:number};
+const parseClock=(s:string):string|null=>{const m=s.trim().match(/^(\d{1,2})(?::|h)(\d{1,2})?$/i);if(!m)return null;const h=Number(m[1]),n=Number(m[2]??0);if(h>23||n>59)return null;return String(h).padStart(2,"0")+":"+String(n).padStart(2,"0");};
+const splitCsv=(line:string,sep:string)=>{const out:string[]=[];let cur="",q=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'&&line[i+1]==='"'&&q){cur+='"';i++;}else if(ch==='"'){q=!q;}else if(ch===sep&&!q){out.push(cur.trim());cur="";}else cur+=ch;}out.push(cur.trim());return out;};
+const parseImport=(raw:string):ImportRow[]=>raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).flatMap((line,i)=>{const cols=splitCsv(line,line.includes("\t")?"\t":",");if(i===0&&/^(thời gian|time)$/i.test(cols[0]??""))return [];const range=(cols[0]??"").match(/^(.+?)\s*-\s*(.+)$/);if(cols.length>=3&&range){const a=parseClock(range[1]),b=parseClock(range[2]);if(a&&b)return [{start_time:a,end_time:b,title:cols[1]??"",details:cols.slice(2).join(", "),line:i+1}];}const m=line.match(/^(\d{1,2}(?::|h)\d{0,2})\s*-\s*(\d{1,2}(?::|h)\d{0,2})\s*:\s*(.+?)\s*:\s*(.+)$/i);if(m){const a=parseClock(m[1]),b=parseClock(m[2]);if(a&&b)return [{start_time:a,end_time:b,title:m[3].trim(),details:m[4].trim(),line:i+1}];}return [];});
 export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenTask, onToggleTask, onChanged, notify }: {
   day:string; tasks:TaskCard[]; dayTasks:TaskCard[]; backlog:TaskCard[];
   onOpenTask:(id:string)=>void; onToggleTask:(id:string,done:boolean)=>void;
   onChanged:()=>void; notify:(message:string)=>void;
 }) {
   const [rows,setRows]=useState<Routine[]>([]);
+  const [events,setEvents]=useState<DailyEvent[]>([]);
+  const [importProject,setImportProject]=useState("");
+  const [importColor,setImportColor]=useState<Exclude<ActivityColor,"">>("blue");
   const [draft,setDraft]=useState<Draft|null>(null);
   const [content,setContent]=useState<Record<string,{title:string;url:string;notes:string;color:ActivityColor}>>({});
   const [expanded,setExpanded]=useState<string|null>(null);
@@ -38,7 +33,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
   const [importing,setImporting]=useState(false);
   const load=async()=>{
     try{
-      const next=await api.routinesForDay(day);setRows(next);
+      const [next,oneOff]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day)]);setRows(next);setEvents(oneOff);
       setContent(Object.fromEntries(next.map(r=>[r.id,{title:r.content_title,url:r.content_url,notes:r.notes,color:r.color_override}])));
     }catch(e){notify(errText(e));}
   };
@@ -47,7 +42,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     if(!draft)return;
     try{
       await api.saveRoutine({id:draft.id??null,title:draft.title,start_time:draft.start_time,duration_minutes:draft.duration_minutes,
-        weekdays:draft.weekdays,category_id:null,project_task_id:draft.project_task_id||null,color_key:draft.color_key,enabled:true});
+        weekdays:draft.weekdays,category_id:null,project_task_id:draft.project_task_id||null,color_key:draft.color_key,active_from:day,enabled:true});
       setDraft(null);await load();onChanged();notify("Đã lưu Routine");
     }catch(e){notify(errText(e));}
   };
@@ -64,23 +59,12 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
   };
   const doImport=async()=>{
     const parsed=parseImport(importText);
-    if(!parsed.length){notify("Chưa có dòng dữ liệu để nhập");return;}
-    const invalid=parsed.filter(x=>!ymdValid(x.day)||!x.routine||!x.title);
-    if(invalid.length){notify("Có dòng thiếu ngày YYYY-MM-DD, tên Routine hoặc nội dung. Hãy sửa trước khi nhập.");return;}
-    setImporting(true);
-    try{
-      const byDate=new Map<string,Routine[]>();
-      await Promise.all([...new Set(parsed.map(x=>x.day))].map(async d=>byDate.set(d,await api.routinesForDay(d))));
-      const resolved=parsed.map(x=>({row:x,routine:byDate.get(x.day)?.find(r=>r.title.trim().toLocaleLowerCase()===x.routine.toLocaleLowerCase())}));
-      const missing=resolved.filter(x=>!x.routine);
-      if(missing.length){notify("Không tìm thấy Routine đúng lịch trong các ngày: "+[...new Set(missing.map(x=>x.row.day+" · "+x.row.routine))].join("; "));return;}
-      for(const item of resolved){
-        const x=item.row,routine=item.routine!;
-        await api.saveRoutineOccurrence({routine_id:routine.id,day:x.day,content_title:x.title,content_url:x.url,notes:x.notes,done:false,color_override:""});
-      }
-      setImportText("");setImportOpen(false);await load();onChanged();notify("Đã nhập "+parsed.length+" Daily Occurrence");
-    }catch(e){notify("Import dừng giữa chừng: "+errText(e)+". Các dòng đã lưu trước lỗi vẫn được giữ.");}
-    finally{setImporting(false);}
+    if(!parsed.length){notify("Không đọc được dòng nào. Dùng: Thời gian, Công việc, Chi tiết.");return;}
+    const invalid=parsed.filter(x=>!x.title.trim()||x.start_time>=x.end_time);
+    if(invalid.length){notify("Dòng không hợp lệ: "+invalid.map(x=>x.line).join(", "));return;}
+    const payload:DailyEventInput[]=parsed.map(x=>({day,start_time:x.start_time,end_time:x.end_time,title:x.title,details:x.details,project_task_id:importProject||null,color_key:importColor,done:false}));
+    setImporting(true);try{const count=await api.importDailyEvents(payload);setImportText("");setImportOpen(false);await load();onChanged();notify("Đã nhập "+count+" Daily Event");}
+    catch(e){notify("Import thất bại; không lưu dở dữ liệu: "+errText(e));}finally{setImporting(false);}
   };
   const startHour=6,endHour=23,pxPerMinute=1.15;
   const today=new Date();
@@ -130,11 +114,15 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
       <div className="routine-actions"><button className="primary" disabled={!draft.title.trim()||!draft.weekdays.length} onClick={saveTemplate}>Lưu lịch</button><button onClick={()=>setDraft(null)}>Hủy</button></div>
     </div>}
     {importOpen&&<div className="daily-import">
-      <b>Import Daily (mỗi dòng một nội dung)</b>
-      <small>Thứ tự cột: YYYY-MM-DD, Tên Routine, Nội dung, Link, Ghi chú. Có thể dán từ Excel (tab-separated) hoặc CSV.</small>
-      <textarea rows={6} value={importText} onChange={e=>setImportText(e.target.value)} placeholder={"2026-12-28, IELTS – Shadowing, Bài nghe A, https://..., Ghi chú\n2026-12-29, IELTS – Shadowing, Bài nghe B, https://..., Ghi chú"}/>
-      <div className="daily-import-preview"><b>Xem trước</b>{parseImport(importText).slice(0,8).map((x,i)=><div key={i}><span>{x.day}</span><span>{x.routine}</span><strong>{x.title}</strong></div>)}{parseImport(importText).length>8&&<small>… và {parseImport(importText).length-8} dòng nữa</small>}</div>
-      <div className="daily-import-actions"><span>{parseImport(importText).length} dòng dữ liệu</span><button disabled={importing||!importText.trim()} className="primary" onClick={doImport}>{importing?"Đang nhập…":"Xác nhận import"}</button><button onClick={()=>setImportOpen(false)}>Đóng</button></div>
+      <b>Import Daily – lịch một lần cho ngày {day}</b>
+      <small>CSV/TXT: Thời gian, Công việc, Chi tiết. Ví dụ: 07:20-08:00, Nghe IELTS, BBC 6 Minute English: https://...</small>
+      <textarea rows={6} value={importText} onChange={e=>setImportText(e.target.value)} placeholder={"Thời gian,Công việc,Chi tiết\n07:20-08:00,Nghe IELTS,BBC 6 Minute English: https://example.com/audio\n09:00-10:00,Story Factory,Viết chương 1"}/>
+      <div className="routine-fields">
+        <label>Nhóm màu<select value={importColor} onChange={e=>setImportColor(e.target.value as Exclude<ActivityColor,"">)}>{COLORS.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
+        <label>Project Task (tùy chọn)<select value={importProject} onChange={e=>setImportProject(e.target.value)}><option value="">Không liên kết</option>{tasks.map(x=><option key={x.id} value={x.id}>{x.section?x.section+" · ":""}{x.title}</option>)}</select></label>
+      </div>
+      <div className="daily-import-preview"><b>Xem trước</b>{parseImport(importText).slice(0,10).map((x,i)=><div key={i}><span>{x.start_time}–{x.end_time}</span><strong>{x.title}</strong><span>{x.details}</span></div>)}</div>
+      <div className="daily-import-actions"><span>{parseImport(importText).length} dòng · {day}</span><button disabled={importing||!importText.trim()} className="primary" onClick={doImport}>{importing?"Đang nhập…":"Xác nhận import"}</button><button onClick={()=>setImportOpen(false)}>Đóng</button></div>
     </div>}
     <div className="daily-timeline-scroll">
       <div className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>

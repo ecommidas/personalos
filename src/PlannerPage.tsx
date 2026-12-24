@@ -3,7 +3,6 @@ import { api, errText, type Category, type TaskCard, type TaskStatus } from "./a
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
 import { fmtDuration } from "./format";
 import { DayView, MonthView, WeekView, type Handlers } from "./PlannerViews";
-import BoardView from "./BoardView";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
 import TimelineView from "./TimelineView";
@@ -11,10 +10,10 @@ import { Icon, Popover } from "./ui";
 import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, statusLabel } from "./flow";
 
 type View = "day" | "week" | "month";
-type Mode = "list" | "board" | "timeline" | "calendar";
+type Mode = "daily" | "projects" | "all";
 type StatusFilter = "all" | TaskStatus;
 
-const MODES: [Mode, string][] = [["list", "Danh sách"], ["board", "Bảng"], ["timeline", "Timeline"], ["calendar", "Lịch"]];
+const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project Timeline"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
 const SORTS: [Sort, string][] = [["manual", "Thứ tự thủ công"], ["due", "Hạn gần nhất"], ["name", "Tên A–Z"]];
 const SORT_KEY = "personalos.planner.sort";
@@ -30,7 +29,11 @@ const MODE_KEY = "personalos.planner.mode";
 const loadMode = (): Mode => {
   try {
     const v = localStorage.getItem(MODE_KEY);
-    if (v === "list" || v === "board" || v === "timeline" || v === "calendar") return v;
+    if (v === "daily" || v === "projects" || v === "all") return v;
+    // Migrate the previous view preference without changing task data.
+    if (v === "calendar") return "daily";
+    if (v === "timeline") return "projects";
+    if (v === "list" || v === "board") return "all";
   } catch { /* localStorage không dùng được: dùng mặc định */ }
   return "calendar";
 };
@@ -46,7 +49,7 @@ async function loadCalendar(r: { from: string; to: string; backlog: boolean }): 
 
 export default function PlannerPage({ onChanged, notify }: { onChanged: () => void; notify: (m: string) => void }) {
   const [mode, setModeState] = useState<Mode>(loadMode);
-  const [view, setView] = useState<View>("week");
+  const [view, setView] = useState<View>("day");
   const [anchor, setAnchor] = useState<Date>(new Date());
   const [cards, setCards] = useState<TaskCard[]>([]);
   const [overdue, setOverdue] = useState<TaskCard[]>([]);
@@ -62,7 +65,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const [q, setQ] = useState("");
   const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
   const today = toYmd(new Date());
-  const isCal = mode === "calendar";
+  const isCal = mode === "daily";
   const setMode = (m: Mode) => {
     setModeState(m);
     try { localStorage.setItem(MODE_KEY, m); } catch { /* bỏ qua */ }
@@ -78,7 +81,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const load = useCallback(async () => {
     try {
       const [c, o, sec, dbCols] = await Promise.all([
-        isCal ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
+        mode === "daily" ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
         api.overdueTasks(),
         api.taskSections(),
         api.boardColumns(),
@@ -101,7 +104,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
     } catch (e) {
       notify(errText(e));
     }
-  }, [isCal, range, notify]);
+  }, [mode, isCal, range, notify]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.categories().then(setCats); }, []);
 
@@ -289,9 +292,8 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         </div>
       )}
 
-      {mode === "list" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} onAddColumn={addColumn} onRenameColumn={renameColumn} onDeleteColumn={deleteColumn} />}
-      {mode === "timeline" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}

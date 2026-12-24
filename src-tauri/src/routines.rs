@@ -120,7 +120,7 @@ pub fn save_occurrence(sh: &Shared, input: OccurrenceInput) -> Result<(), String
     let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM routine_templates WHERE id=?1 AND deleted=0)", [&input.routine_id], |r| r.get(0)).map_err(|e| e.to_string())?;
     if !exists { return Err("Routine không tồn tại".into()); }
     let now = db::now_ms();
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = format!("{}:{}", input.routine_id, input.day);
     conn.execute(
         "INSERT INTO routine_occurrences(id,device_id,routine_id,day,content_title,content_url,notes,done,done_at,created_at,updated_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8=1 THEN ?9 ELSE NULL END,?9,?9)

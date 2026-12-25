@@ -20,7 +20,7 @@ const MAX_PULL_PAGES: usize = 500;
 const MAX_SKEW_MS: i64 = 5 * 60_000;
 const INTERVAL_SECS: u64 = 60;
 /// Thứ tự áp dụng khi kéo về: chủ đề trước việc, việc trước việc con.
-const KIND_ORDER: [&str; 8] = ["category", "task", "task_item", "routine_template", "routine_occurrence", "daily_event", "goal", "setting"];
+const KIND_ORDER: [&str; 9] = ["category", "task", "task_item", "routine_template", "routine_occurrence", "daily_event", "schedule_session", "goal", "setting"];
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -80,7 +80,7 @@ pub struct SyncSummary {
     pub rejected: usize,
 }
 
-const PENDING_FROM: [(&str, &str); 7] = [
+const PENDING_FROM: [(&str, &str); 8] = [
     ("task", "tasks"),
     ("task_item", "task_items"),
     ("category", "work_categories"),
@@ -88,6 +88,7 @@ const PENDING_FROM: [(&str, &str); 7] = [
     ("routine_template", "routine_templates"),
     ("routine_occurrence", "routine_occurrences"),
     ("daily_event", "daily_events"),
+    ("schedule_session", "schedule_sessions"),
 ];
 
 fn pending_count(conn: &Connection) -> i64 {
@@ -395,6 +396,29 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
     })).map_err(es)?;
     for r in rows { out.push(r.map_err(es)?); }
 
+    // Schedule Sessions carry their task allocations in the same versioned record.
+    // This keeps grouped Micro Task blocks atomic across devices.
+    let mut st = conn.prepare(
+        "SELECT x.id,x.updated_at,x.deleted,x.device_id,x.task_id,x.day,x.start_time,x.end_time,x.duration_minutes,x.source,x.locked,x.created_at
+         FROM schedule_sessions x LEFT JOIN sync_meta m ON m.kind='schedule_session' AND m.id=x.id
+         WHERE m.id IS NULL OR x.updated_at>m.updated_at ORDER BY x.updated_at LIMIT ?1"
+    ).map_err(es)?;
+    let rows = st.query_map([PENDING_LIMIT], |r| Ok((
+        r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?,
+        r.get::<_,Option<String>>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,
+        r.get::<_,i64>(8)?,r.get::<_,String>(9)?,r.get::<_,i64>(10)?,r.get::<_,i64>(11)?
+    ))).map_err(es)?;
+    for row in rows {
+        let (id,updated_at,deleted,device_id,task_id,day,start_time,end_time,duration,source,locked,created_at)=row.map_err(es)?;
+        let mut links=conn.prepare("SELECT task_id,minutes FROM schedule_session_tasks WHERE session_id=?1 ORDER BY task_id").map_err(es)?;
+        let allocations=links.query_map([&id],|r|Ok(json!({"task_id":r.get::<_,String>(0)?,"minutes":r.get::<_,i64>(1)?}))).map_err(es)?
+            .collect::<Result<Vec<_>,_>>().map_err(es)?;
+        out.push(Rec{kind:"schedule_session",id,updated_at,deleted,payload:json!({
+            "origin_device":device_id,"task_id":task_id,"day":day,"start_time":start_time,"end_time":end_time,
+            "duration_minutes":duration,"source":source,"locked":locked,"created_at":created_at,"allocations":allocations
+        })});
+    }
+
     let mut st = conn
         .prepare(
             "SELECT x.key, x.updated_at, x.value FROM synced_settings x
@@ -435,6 +459,7 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
         "routine_template" => ("routine_templates", "id"),
         "routine_occurrence" => ("routine_occurrences", "id"),
         "daily_event" => ("daily_events", "id"),
+        "schedule_session" => ("schedule_sessions", "id"),
         "setting" => ("synced_settings", "key"),
         _ => return Ok(false),
     };
@@ -558,6 +583,34 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
                     gs(p,"project_task_id").filter(|id|exists(tx,"tasks",id)),gs(p,"color_key").unwrap_or_default(),
                     gi(p,"done").unwrap_or(0),gi(p,"done_at"),r.deleted,created,r.updated_at]
             ).map_err(es)?;
+        }
+        "schedule_session" => {
+            let (Some(day),Some(start),Some(end))=(gs(p,"day"),gs(p,"start_time"),gs(p,"end_time")) else { return Ok(false) };
+            let duration=gi(p,"duration_minutes").unwrap_or(0);
+            if duration<=0 || duration>720 || start>=end { return Ok(false); }
+            let allocations=p.get("allocations").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut clean=Vec::new();
+            for allocation in allocations {
+                let Some(task_id)=gs(&allocation,"task_id") else { return Ok(false) };
+                let minutes=gi(&allocation,"minutes").unwrap_or(0);
+                if minutes<=0 || !exists(tx,"tasks",&task_id) { return Ok(false); }
+                clean.push((task_id,minutes));
+            }
+            if clean.is_empty() || clean.iter().map(|x|x.1).sum::<i64>()!=duration { return Ok(false); }
+            let primary=gs(p,"task_id").filter(|id|exists(tx,"tasks",id)).or_else(||clean.first().map(|x|x.0.clone()));
+            tx.execute(
+                "INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,run_id)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL)
+                 ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,day=excluded.day,start_time=excluded.start_time,
+                   end_time=excluded.end_time,duration_minutes=excluded.duration_minutes,source=excluded.source,
+                   locked=excluded.locked,deleted=excluded.deleted,updated_at=excluded.updated_at",
+                params![r.id,primary,day,start,end,duration,gs(p,"source").filter(|v|["scheduler","manual"].contains(&v.as_str())).unwrap_or_else(||"manual".into()),
+                    gi(p,"locked").unwrap_or(0).clamp(0,1),r.deleted,created,r.updated_at]
+            ).map_err(es)?;
+            tx.execute("DELETE FROM schedule_session_tasks WHERE session_id=?1",[&r.id]).map_err(es)?;
+            for (task_id,minutes) in clean {
+                tx.execute("INSERT INTO schedule_session_tasks(session_id,task_id,minutes) VALUES(?1,?2,?3)",params![r.id,task_id,minutes]).map_err(es)?;
+            }
         }
         "goal" => {
             let (Some(cat), Some(period)) = (gs(p, "category_id"), gs(p, "period")) else { return Ok(false) };

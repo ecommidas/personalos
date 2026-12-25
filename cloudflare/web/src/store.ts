@@ -54,7 +54,7 @@ export type ActivityColor = "blue" | "red" | "green" | "white" | "yellow" | "";
 export interface Routine {
   id: string; title: string; start_time: string; duration_minutes: number; weekdays: number[];
   category_id: string | null; project_task_id: string | null; active_from: string; active_until: string;
-  enabled: boolean; color_key: ActivityColor; sort_order: number;
+  enabled: boolean; color_key: ActivityColor; sort_order: number; occurrence?: RoutineOccurrence;
 }
 export interface RoutineOccurrence {
   id: string; routine_id: string; day: string; content_title: string; content_url: string;
@@ -324,8 +324,7 @@ export class Store {
       notes:String(r.payload.notes??""),done:r.payload.done===1||r.payload.done===true,
       color_override:(r.payload.color_override as ActivityColor)??"",
     })).filter(o=>o.day===day).map(o=>[o.routine_id,o]));
-    return templates.map(r=>({...r, ...({} as Partial<Routine>)})).sort((a,b)=>a.start_time.localeCompare(b.start_time)||a.sort_order-b.sort_order)
-      .map(r=>Object.assign(r,{occurrence:occurrences.get(r.id)} as object) as Routine & {occurrence?:RoutineOccurrence});
+    return templates.map(r=>({...r,occurrence:occurrences.get(r.id)})).sort((a,b)=>a.start_time.localeCompare(b.start_time)||a.sort_order-b.sort_order);
   }
   dailyEventsForDay(day: string): DailyEvent[] {
     return this.live("daily_event",(r):DailyEvent=>({

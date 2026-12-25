@@ -63,3 +63,25 @@ the scheduling engine are not part of this stage.
 - Khi kéo về PC, Schedule Session chỉ được áp dụng sau Task và Routine Template liên quan. Phiên có allocations tham chiếu Task chưa tồn tại hoặc dữ liệu thời lượng không hợp lệ sẽ bị bỏ qua thay vì tạo liên kết mồ côi.
 - Web Daily hiển thị các phiên đã đồng bộ, cho phép khóa/mở khóa và đổi giờ; đổi giờ chuyển phiên thành manual + locked để lần Apply sau không ghi đè.
 - Push notification cho Schedule Session không được tự bật trong PR5. Nhắc việc tiếp tục theo cấu hình hiện có; không tự đặt nhắc 5 phút cho mọi phiên.
+
+
+## Kiểm thử hai chiều Schedule Session trên Windows
+
+Để kiểm chứng luồng thực tế (không chỉ giả lập POST từ PC), chạy Worker local bằng `npm run dev` và ứng dụng PersonalOS Windows đã bật Sync tới cùng địa chỉ. Không cần mở Worker ra Internet.
+
+Trong PowerShell tại thư mục `cloudflare`:
+
+```powershell
+$env:SYNC_PASSWORD = 'mật_khẩu_sync'
+node test/schedule-session-pc-e2e.mjs http://127.0.0.1:8787 'C:\duong-dan-den-data\personalos.db'
+```
+
+Script cần Node.js và Python 3 (module SQLite có sẵn trong Python). Đường dẫn DB là file `personalos.db` mà ứng dụng đang dùng; thường nằm trong thư mục `data` cạnh EXE, `PersonalOS_Data\data`, hoặc `%APPDATA%\PersonalOS\data`.
+
+Bài test sẽ:
+1. Tạo một Schedule Session test trên Worker, tham chiếu một Project Task hiện có; người dùng bấm **Đồng bộ ngay** trên PC để xác minh record thực sự được ghi vào SQLite.
+2. Sửa giờ và khóa phiên trên Worker; bấm đồng bộ trên PC và xác minh SQLite nhận đúng bản mới.
+3. Sửa bản ghi test trong SQLite để mô phỏng chỉnh sửa tại PC; bấm đồng bộ và xác minh Worker nhận payload do PC đẩy lên.
+4. Gửi tombstone cho record test; bấm đồng bộ và xác minh PC áp dụng `deleted=1`.
+
+Chỉ thao tác trên một ID ngẫu nhiên có tiền tố `pc-e2e-`; không sửa Project Task thật. Khi hoàn tất, record test được đánh dấu xóa ở cả hai phía. Mật khẩu lấy từ biến môi trường, không truyền trực tiếp trong tham số lệnh và không được ghi vào log.

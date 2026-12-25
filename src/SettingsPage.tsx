@@ -1,8 +1,9 @@
 import SyncSettings from "./SyncSettings";
+import AvailabilityPage from "./AvailabilityPage";
 import { useEffect, useState } from "react";
 import { api, errText, type Settings } from "./api";
 
-type Tab = "general" | "ai";
+type Tab = "general" | "ai" | "availability";
 const lines = (s: string) => s.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
 
 export default function SettingsPage({ notify }: { notify: (m: string) => void }) {
@@ -50,6 +51,7 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
         <button role="tab" aria-selected={tab === "ai"} className={tab === "ai" ? "tab on" : "tab"} onClick={() => setTab("ai")}>
           AI phân loại{s.ai_enabled ? " (đang bật)" : ""}
         </button>
+        <button role="tab" aria-selected={tab === "availability"} className={tab === "availability" ? "tab on" : "tab"} onClick={() => setTab("availability")}>Lịch sinh hoạt</button>
       </div>
       {tab === "general" && (<>
       <p className="hint">Các thay đổi áp dụng sau khi thoát (Exit ở khay hệ thống) và mở lại PersonalOS.</p>
@@ -105,6 +107,8 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
 
       <SyncSettings notify={notify} />
       </>)}
+
+      {tab === "availability" && <AvailabilityPage notify={notify} />}
 
       {tab === "ai" && (<>
       <h2 className="sec">AI phân loại (tùy chọn)</h2>

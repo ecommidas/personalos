@@ -125,6 +125,8 @@ export type RoutineInput = {
 };
 export type TaskItem = { id: string; title: string; done: boolean };
 export type TaskDetail = { card: TaskCard; items: TaskItem[] };
+export type AppliedSchedule = { run_id:string; day:string; sessions_created:number; task_links_created:number; preserved_sessions:number };
+export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; tasks:{task_id:string;title:string;minutes:number}[] };
 export type SchedulerPreview = {
   day: string; context: "home" | "outside" | null;
   sessions: { start_time: string; end_time: string; duration_minutes: number; availability_type: string; scheduling_type: string; title: string; tasks: { task_id: string; title: string; minutes: number }[] }[];
@@ -316,6 +318,8 @@ export const api = {
   saveSyncConfig: (url: string, password: string | null, enabled: boolean) => invoke<void>("save_sync_config", { url, password, enabled }),
   syncNow: () => invoke<SyncSummary>("sync_now"),
   previewAutoSchedule: (day: string, context: "home" | "outside" | null) => invoke<SchedulerPreview>("preview_auto_schedule", { input: { day, context } }),
+  applyAutoSchedule: (day:string, context:"home"|"outside"|null) => invoke<AppliedSchedule>("apply_auto_schedule",{input:{day,context}}),
+  scheduleSessions: (day:string) => invoke<ScheduleSession[]>("get_schedule_sessions",{day}),
   availabilityConfig: () => invoke<string>("get_availability_config"),
   saveAvailabilityConfig: (configJson: string) => invoke<void>("save_availability_config", { configJson }),
   boardColumns: () => invoke<string[]>("get_board_columns"),

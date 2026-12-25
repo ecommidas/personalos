@@ -12,7 +12,7 @@
  * Cron mỗi phút: gửi thông báo cho việc đến giờ nhắc (xem reminders.ts).
  */
 
-import { applyReminders, getSettings, notifyAll, putSettings, rebuildDailyReminders, rebuildReminders, runScheduled, validTime, validTimeZone } from "./reminders";
+import { applyReminders, getSettings, notifyAll, putSettings, rebuildReminders, runScheduled, validTime, validTimeZone } from "./reminders";
 import { b64u } from "./webpush";
 
 export interface Env {
@@ -131,7 +131,6 @@ async function handlePush(req: Request, env: Env): Promise<Response> {
     // Cập nhật giờ nhắc cho các việc vừa nhận; lỗi ở đây không được làm hỏng việc đồng bộ.
     try {
       await applyReminders(env, valid.filter((v, i) => v.rec.kind === "task" && (out[i].meta.changes ?? 0) > 0).map((v) => ({ id: v.rec.id, deleted: v.rec.deleted, payload: v.rec.payload })));
-      if (valid.some((v,i)=>["routine_template","daily_event","routine_occurrence"].includes(v.rec.kind)&&(out[i].meta.changes??0)>0)) await rebuildDailyReminders(env,now);
     } catch (e) { console.error("applyReminders", e); }
   }
   return json({ results, rev: await currentRev(env), server_time: now });

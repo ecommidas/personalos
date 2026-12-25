@@ -118,9 +118,10 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         let raw=conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'",[],|r|r.get::<_,String>(0))
             .unwrap_or_else(|_|r#"{"templates":[],"exceptions":[]}"#.to_string());
         let config:Value=serde_json::from_str(&raw).unwrap_or_else(|_|serde_json::json!({"templates":[],"exceptions":[]}));
-        let mut st=conn.prepare("SELECT id,title,est_minutes,scheduling_type,priority,min_session_minutes,start_date,due_date,sort_order,created_at
-          FROM tasks WHERE deleted=0 AND done=0 AND status<>'done' AND execution_mode='scheduled' AND planned_date=''
-          ORDER BY due_date, CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, sort_order, created_at, id").map_err(|e|e.to_string())?;
+        let mut st=conn.prepare("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0),0)),t.scheduling_type,t.priority,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at
+          FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled' AND t.planned_date=''
+            AND t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0),0)
+          ORDER BY t.due_date, CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, t.sort_order, t.created_at, t.id").map_err(|e|e.to_string())?;
         let rows=st.query_map([],|r|Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,kind:r.get(3)?,priority:r.get(4)?,
           min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?})).map_err(|e|e.to_string())?;
         let mut ts=Vec::new();for row in rows{ts.push(row.map_err(|e|e.to_string())?);} (config,ts)

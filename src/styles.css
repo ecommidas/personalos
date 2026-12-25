@@ -623,3 +623,6 @@ button.link.left { text-align: left; padding: 0; }
 
 .daily-routine-availability{overflow:hidden}
 .daily-routine-availability .daily-event-main{cursor:default}
+
+.daily-event-kind{font-size:11px;font-weight:500;white-space:nowrap}
+.daily-event-main select{max-width:100%;font:inherit;font-size:11px;color:#34445b;background:#ffffffb8;border:1px solid #34445b30;border-radius:5px;padding:2px 4px;cursor:pointer}

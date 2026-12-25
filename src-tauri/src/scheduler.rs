@@ -213,7 +213,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
         for row in rows { let (a,b)=row.map_err(|e|e.to_string())?; if let (Some(a),Some(b))=(parse_time(&a),parse_time(&b)){blockers.push((a,b));} }
     }
-    for e in daily_events::list_day(sh,&input.day)?{if let (Some(a),Some(b))=(parse_time(&e.start_time),parse_time(&e.end_time)){blockers.push((a,b));}}
+    for e in daily_events::list_day(sh,&input.day)?{if daily_events::is_availability_event(&e){continue;} if let (Some(a),Some(b))=(parse_time(&e.start_time),parse_time(&e.end_time)){blockers.push((a,b));}}
     blockers.sort();let mut merged:Vec<(i64,i64)>=Vec::new();
     for (a,b) in blockers{if b<=a{continue;}if let Some(last)=merged.last_mut(){if a<=last.1{last.1=last.1.max(b);continue;}}merged.push((a,b));}
     let fixed_minutes:i64=windows.iter().map(|w|merged.iter().map(|(a,b)|(w.end.min(*b)-w.start.max(*a)).max(0)).sum::<i64>()).sum();
@@ -383,6 +383,7 @@ pub fn set_session_locked(sh:&Shared,id:&str,locked:bool)->Result<(),String>{
 }
 
 fn clock_minutes(value:&str)->Option<i64>{
+  if value=="24:00"{return Some(1440);}
  let mut parts=value.split(':');
  let h=parts.next()?.parse::<i64>().ok()?;
  let m=parts.next()?.parse::<i64>().ok()?;
@@ -442,6 +443,7 @@ pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Re
  }
  let events=daily_events::list_day(sh,&day)?;
  for e in events{
+  if daily_events::is_availability_event(&e){continue;}
   let a=clock_minutes(&e.start_time).unwrap_or(0);
   let b=clock_minutes(&e.end_time).unwrap_or(0);
   if start<b&&end>a{return Err(format!("Trùng Daily Event: {}",e.title));}

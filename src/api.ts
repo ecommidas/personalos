@@ -302,6 +302,7 @@ export const api = {
   saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string; scheduling_type?: "deep_work" | "flexible" | "micro"; priority?: "high" | "medium" | "low"; min_session_minutes?: number; execution_mode?: "scheduled" | "background" }) => invoke<string>("save_task", { task }),
   dailyEventsForDay: (day: string) => invoke<DailyEvent[]>("get_daily_events", { day }),
   importDailyEvents: (events: DailyEventInput[]) => invoke<number>("import_daily_events", { events }),
+  syncAvailabilityDaily: (day:string, events:DailyEventInput[]) => invoke<number>("sync_availability_daily", {day,events}),
   setDailyEventDone: (id: string, done: boolean) => invoke<void>("set_daily_event_done", { id, done }),
   deleteDailyEvent: (id: string) => invoke<void>("delete_daily_event", { id }),
   routinesForDay: (day: string) => invoke<Routine[]>("get_routines_for_day", { day }),

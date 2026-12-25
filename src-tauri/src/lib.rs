@@ -266,6 +266,10 @@ fn import_daily_events(sh: State<'_, Arc<Shared>>, events: Vec<daily_events::Dai
     daily_events::save_many(&sh, events)
 }
 #[tauri::command]
+fn sync_availability_daily(sh: State<'_, Arc<Shared>>, day: String, events: Vec<daily_events::DailyEventInput>) -> Result<usize, String> {
+    daily_events::sync_availability(&sh, &day, events)
+}
+#[tauri::command]
 fn set_daily_event_done(sh: State<'_, Arc<Shared>>, id: String, done: bool) -> Result<(), String> {
     daily_events::set_done(&sh, &id, done)
 }
@@ -490,7 +494,7 @@ pub fn run() {
             query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections,
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
-            get_daily_events, import_daily_events, set_daily_event_done, delete_daily_event,
+            get_daily_events, import_daily_events, sync_availability_daily, set_daily_event_done, delete_daily_event,
             preview_auto_schedule, apply_auto_schedule, get_schedule_sessions, set_schedule_session_locked, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
         ])
         .on_window_event(|window, event| {

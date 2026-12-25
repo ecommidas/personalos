@@ -531,7 +531,13 @@ mod tests{
   assert_eq!(flexible_take(60,20,25),0);
   assert_eq!(flexible_take(60,60,25),60);
  }
- #[test]fn proposal_validation_rejects_overlaps_and_bad_task_allocations(){
+ #[test]fn micro_work_prefers_dedicated_micro_windows(){
+  let t=Task{id:"1".into(),title:"x".into(),estimate:15,kind:"micro".into(),priority:"medium".into(),min_session:5,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let micro=Window{start:600,end:720,kind:"micro".into(),allowed:vec!["micro".into()],capacity:120};
+  let flex=Window{start:480,end:600,kind:"flexible".into(),allowed:vec!["micro".into()],capacity:120};
+  assert!(window_fit_rank(&t,&micro)<window_fit_rank(&t,&flex));
+ }
+  #[test]fn proposal_validation_rejects_overlaps_and_bad_task_allocations(){
   let make=|start:&str,end:&str,minutes:i64|ProposedSession{start_time:start.into(),end_time:end.into(),duration_minutes:minutes,availability_type:"deep_work".into(),scheduling_type:"deep_work".into(),title:"x".into(),tasks:vec![TaskAllocation{task_id:"1".into(),title:"x".into(),minutes}]};
   assert!(validate_sessions(&[make("09:00","10:00",60),make("09:30","10:30",60)]).is_err());
   assert!(validate_sessions(&[make("09:00","10:00",50)]).is_err());

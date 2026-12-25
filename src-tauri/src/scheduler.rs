@@ -6,7 +6,9 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize)]
-pub struct PreviewInput { pub day: String, #[serde(default)] pub context: Option<String> }
+pub struct PreviewInput { pub day: String, #[serde(default)] pub context: Option<String>, #[serde(default)] pub choices: Vec<SlotChoice> }
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SlotChoice { pub start_time:String, pub end_time:String, pub context:String }
 #[derive(Clone, Serialize)]
 pub struct TaskAllocation { pub task_id: String, pub title: String, pub minutes: i64 }
 #[derive(Serialize)]
@@ -26,8 +28,15 @@ pub struct PreviewSummary {
     pub fixed_minutes: i64, pub scheduled_tasks: usize, pub unscheduled_tasks: usize,
 }
 #[derive(Serialize)]
+pub struct PreviewWindow {
+    pub start_time:String, pub end_time:String, pub kind:String,
+    pub available_minutes:i64, pub capacity_minutes:i64,
+}
+#[derive(Serialize)]
 pub struct PreviewResult {
     pub day: String, pub context: Option<String>, pub sessions: Vec<ProposedSession>,
+    pub choices: Vec<SlotChoice>,
+    pub windows: Vec<PreviewWindow>,
     pub unscheduled: Vec<UnscheduledTask>, pub warnings: Vec<String>, pub summary: PreviewSummary,
 }
 #[derive(Clone)]
@@ -54,6 +63,26 @@ fn strings(v:&Value,k:&str)->Vec<String> {
 }
 fn context_matches(condition:&str,context:Option<&str>)->bool { condition=="any" || context==Some(condition) }
 fn condition_applies(condition:&str,context:Option<&str>,locked:bool)->bool { context_matches(condition,context)||(context.is_none()&&locked) }
+fn slot_context<'a>(start:i64,end:i64,choices:&'a [SlotChoice],fallback:Option<&'a str>)->Option<&'a str> {
+    choices.iter().find(|c|matches!((parse_time(&c.start_time),parse_time(&c.end_time)),(Some(a),Some(b)) if a<=start&&end<=b))
+        .map(|c|c.context.as_str()).or(fallback)
+}
+fn context_ranges(start:i64,end:i64,condition:&str,locked:bool,choices:&[SlotChoice],fallback:Option<&str>)->Vec<(i64,i64)> {
+    if condition=="any"{return vec![(start,end)];}
+    let mut points=vec![start,end];
+    for c in choices {
+        if let (Some(a),Some(b))=(parse_time(&c.start_time),parse_time(&c.end_time)){
+            if start<a&&a<end{points.push(a);} if start<b&&b<end{points.push(b);}
+        }
+    }
+    points.sort_unstable();points.dedup();
+    points.windows(2).filter_map(|p|if condition_applies(condition,slot_context(p[0],p[1],choices,fallback),locked){Some((p[0],p[1]))}else{None}).collect()
+}
+fn selected_windows(w:&Window,ranges:&[(i64,i64)])->Vec<Window>{
+    let mut left=w.capacity;
+    ranges.iter().map(|&(start,end)|{let capacity=left.min(end-start);left-=capacity;
+        Window{start,end,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity}}).collect()
+}
 fn priority_rank(p:&str)->i32 { match p {"high"=>0,"medium"=>1,_=>2} }
 fn minimum_session(t:&Task)->i64 { t.min_session.clamp(5,180) }
 fn window_fit_rank(t:&Task,w:&Window)->i32 {
@@ -158,6 +187,16 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let date=NaiveDate::parse_from_str(&input.day,"%Y-%m-%d").map_err(|_|"Ngày lập lịch không hợp lệ")?;
     if input.day < planner::date_string(0) { return Err("Auto Scheduler chỉ lập kế hoạch từ hôm nay trở đi; không thay đổi ngày trong quá khứ.".into()); }
     if let Some(c)=input.context.as_deref(){if !["home","outside"].contains(&c){return Err("Ngữ cảnh phải là home hoặc outside".into());}}
+    if input.choices.len()>500{return Err("Quá nhiều lựa chọn ngữ cảnh".into());}
+    let mut choice_ranges=HashSet::new();
+    for c in &input.choices {
+        let (Some(a),Some(b))=(parse_time(&c.start_time),parse_time(&c.end_time)) else{return Err("Khung giờ ngữ cảnh không hợp lệ".into());};
+        if a>=b||!["home","outside"].contains(&c.context.as_str())||!choice_ranges.insert((a,b)){
+            return Err("Lựa chọn ngữ cảnh không hợp lệ hoặc trùng giờ".into());
+        }
+    }
+    let mut ordered:Vec<_>=choice_ranges.iter().copied().collect();ordered.sort_unstable();
+    if ordered.windows(2).any(|p|p[0].1>p[1].0){return Err("Các lựa chọn ngữ cảnh bị chồng giờ".into());}
     let weekday=date.weekday().num_days_from_monday() as i64+1;
     let cutoff=if input.day==planner::date_string(0){chrono::Local::now().format("%H:%M").to_string()}else{"00:00".to_string()};
     let (config,tasks)={
@@ -184,8 +223,10 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
             let from=s(t,"active_from","");let until=s(t,"active_until","");
             if (!from.is_empty()&&from>input.day.as_str())||(!until.is_empty()&&until<input.day.as_str()){continue;}
             let kind=s(t,"availability_type","flexible");
-            if !condition_applies(s(t,"condition","any"),input.context.as_deref(),kind=="locked"){continue;}
-            if let Some(w)=window(t){if w.kind=="locked"{blockers.push((w.start,w.end));}else{add_window(&mut windows,w);}}
+            if let Some(w)=window(t){
+                let ranges=context_ranges(w.start,w.end,s(t,"condition","any"),kind=="locked",&input.choices,input.context.as_deref());
+                if w.kind=="locked"{blockers.extend(ranges);}else{for part in selected_windows(&w,&ranges){add_window(&mut windows,part);}}
+            }
         }
     }
     if let Some(es)=config.get("exceptions").and_then(Value::as_array){
@@ -193,15 +234,14 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
             if s(e,"day","")!=input.day{continue;}
             let action=s(e,"action","lock");
             let condition=s(e,"condition","any");
-            if condition!="any"&&input.context.is_none()&&action!="lock"{continue;}
-            if !context_matches(condition,input.context.as_deref())&&!(input.context.is_none()&&action=="lock"){continue;}
             let start=if s(e,"start_time","").is_empty(){0}else{parse_time(s(e,"start_time","")).unwrap_or(0)};
             let end=if s(e,"end_time","").is_empty(){1440}else{parse_time(s(e,"end_time","")).unwrap_or(1440)};
             if end<=start{continue;}
+            let ranges=context_ranges(start,end,condition,action=="lock",&input.choices,input.context.as_deref());
             match action{
-                "lock"=>blockers.push((start,end)),
-                "replace"=>{replace_window(&mut windows,start,end);if let Some(w)=window(e){if w.kind!="locked"{add_window(&mut windows,w);}}},
-                "add"=>{if let Some(w)=window(e){if w.kind!="locked"{add_window(&mut windows,w);}}},
+                "lock"=>blockers.extend(ranges),
+                "replace"=>{for &(a,b) in &ranges{replace_window(&mut windows,a,b);}if let Some(w)=window(e){if w.kind!="locked"{for part in selected_windows(&w,&ranges){add_window(&mut windows,part);}}}},
+                "add"=>{if let Some(w)=window(e){if w.kind!="locked"{for part in selected_windows(&w,&ranges){add_window(&mut windows,part);}}}},
                 _=>{}
             }
         }
@@ -230,6 +270,10 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let mut free_by_window=vec![0_i64;windows.len()];
     for slot in &slots{free_by_window[slot.window]+=slot.end-slot.start;}
     let available_minutes:i64=free_by_window.iter().enumerate().map(|(i,n)|(*n).min(windows[i].capacity)).sum();
+    let preview_windows:Vec<PreviewWindow>=windows.iter().enumerate().map(|(i,w)|PreviewWindow{
+        start_time:fmt_time(w.start),end_time:fmt_time(w.end),kind:w.kind.clone(),
+        available_minutes:free_by_window[i].min(w.capacity),capacity_minutes:w.capacity
+    }).collect();
     let mut capacity:Vec<i64>=windows.iter().map(|w|w.capacity).collect();
     let mut sessions=Vec::new();let mut allocated:HashMap<String,i64>=HashMap::new();let mut reasons:HashMap<String,String>=HashMap::new();
     let mut eligible=Vec::new();
@@ -328,14 +372,14 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     })) {
         warnings.push("Một số phiên Deep Work ngắn hơn mức tối thiểu vì phần việc còn lại nhỏ hơn mức đó.".into());
     }
-    Ok(PreviewResult{day:input.day,context:input.context,sessions,unscheduled,warnings,
+    Ok(PreviewResult{day:input.day,context:input.context,choices:input.choices,windows:preview_windows,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
         unscheduled_tasks:unscheduled_count}})
 }
 
 
 #[derive(Deserialize)]
-pub struct ApplyInput { pub day: String, #[serde(default)] pub context: Option<String> }
+pub struct ApplyInput { pub day: String, #[serde(default)] pub context: Option<String>, #[serde(default)] pub choices: Vec<SlotChoice> }
 #[derive(Serialize)]
 pub struct AppliedResult { pub run_id: String, pub day: String, pub sessions_created: usize, pub task_links_created: usize, pub preserved_sessions: usize }
 #[derive(Serialize)]
@@ -345,7 +389,7 @@ pub struct StoredSession {
     pub source:String, pub locked:bool, pub tasks:Vec<TaskAllocation>
 }
 pub fn apply(sh:&Shared,input:ApplyInput)->Result<AppliedResult,String>{
-    let proposal=preview(sh,PreviewInput{day:input.day.clone(),context:input.context.clone()})?;
+    let proposal=preview(sh,PreviewInput{day:input.day.clone(),context:input.context.clone(),choices:input.choices.clone()})?;
     let now=chrono::Local::now();
     let cutoff=if input.day==planner::date_string(0){now.format("%H:%M").to_string()}else{"00:00".to_string()};
     let conn=lock_db(sh);
@@ -509,6 +553,13 @@ pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn per_slot_context_overrides_default_and_preserves_conservative_locks(){
+  let choices=vec![SlotChoice{start_time:"09:00".into(),end_time:"10:30".into(),context:"outside".into()}];
+  assert_eq!(context_ranges(540,630,"home",false,&choices,Some("home")),vec![]);
+  assert_eq!(context_ranges(540,630,"outside",false,&choices,Some("home")),vec![(540,630)]);
+  assert_eq!(context_ranges(480,660,"home",true,&choices,None),vec![(480,540),(630,660)]);
+  assert_eq!(context_ranges(480,660,"any",false,&choices,None),vec![(480,660)]);
+ }
  #[test]fn clock_parser_rejects_invalid_and_accepts_valid_times(){assert_eq!(clock_minutes("09:30"),Some(570));assert_eq!(clock_minutes("23:59"),Some(1439));assert_eq!(clock_minutes("24:00"),None);assert_eq!(clock_minutes("9:60"),None);assert_eq!(clock_minutes("09:30:00"),None);}
  #[test]fn subtract_splits_slot(){let mut v=vec![(480,720)];subtract(&mut v,540,600);assert_eq!(v,vec![(480,540),(600,720)]);}
  #[test]fn time_validation(){assert_eq!(parse_time("25:00"),None);assert_eq!(parse_time("10:30"),Some(630));}

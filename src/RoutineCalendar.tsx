@@ -25,11 +25,12 @@ function assignOverlapLanes<T extends TimedBlock>(items:T[]):(T & {lane:number;l
 }
 type Draft = { id?: string; title: string; start_time: string; duration_minutes: number; weekdays: number[]; project_task_id: string; color_key: ActivityColor };
 const fresh = (): Draft => ({ title:"",start_time:"07:00",duration_minutes:30,weekdays:[1,2,3,4,5,6,7],project_task_id:"",color_key:"blue" });
-export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availabilityContext, onOpenTask, onToggleTask, onChanged, notify }: {
+export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availabilityContext, onOpenTask, onToggleTask, onChanged, onAvailabilityChoiceChanged, notify }: {
   day:string; tasks:TaskCard[]; dayTasks:TaskCard[]; backlog:TaskCard[];
   availabilityContext:"home"|"outside"|"";
   onOpenTask:(id:string)=>void; onToggleTask:(id:string,done:boolean)=>void;
   onChanged:()=>void; notify:(message:string)=>void;
+  onAvailabilityChoiceChanged?:()=>void;
 }) {
   const [rows,setRows]=useState<Routine[]>([]);
   const [events,setEvents]=useState<DailyEvent[]>([]);
@@ -108,7 +109,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
     alternatives.set(current.id,group);return current;
   });
   const selectAlternative=(e:DailyEvent,id:string)=>{
-    const key=groupKey(e);localStorage.setItem("daily-choice:"+key,id);setChoices(c=>({...c,[key]:id}));
+    const key=groupKey(e);localStorage.setItem("daily-choice:"+key,id);setChoices(c=>({...c,[key]:id}));onAvailabilityChoiceChanged?.();
   };
   const rawEvents=visible.map(ev=>{
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { availabilityInputs, availabilityMeta, groupAvailabilityEvents, isAvailabilityEvent } from "../src/availabilityEvents";
+import { availabilityInputs, availabilityMeta, groupAvailabilityEvents, isAvailabilityEvent, schedulerSlotChoices } from "../src/availabilityEvents";
 import type { DailyEvent } from "../src/api";
 import type { Template } from "../src/availabilityImport";
 
@@ -27,4 +27,11 @@ test("midnight and unrecognized metadata are handled safely",async()=>{
  const rows=await availabilityInputs({...config,templates:[{...template,start_time:"21:00",end_time:"24:00"}]},day);
  assert.equal(rows[0].end_time,"24:00");
  assert.equal(availabilityMeta("ordinary notes"),null);
+});
+test("preview uses the chosen context per slot ahead of the global default",async()=>{
+ const events=(await availabilityInputs(config,day)).map(x=>({...x,id:x.id!,details:x.details!,color_key:x.color_key!,project_task_id:null,done:false}) as DailyEvent);
+ const outside=events.find(e=>availabilityMeta(e.details)?.condition==="outside")!;
+ assert.deepEqual(schedulerSlotChoices(events,()=>outside.id,"home"),[{start_time:"09:00",end_time:"10:30",context:"outside"}]);
+ assert.deepEqual(schedulerSlotChoices(events,()=>null,""),[{start_time:"09:00",end_time:"10:30",context:"home"}]);
+ assert.deepEqual(schedulerSlotChoices(events,()=>null,"outside"),[{start_time:"09:00",end_time:"10:30",context:"outside"}]);
 });

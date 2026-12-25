@@ -129,6 +129,8 @@ export type AppliedSchedule = { run_id:string; day:string; sessions_created:numb
 export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; tasks:{task_id:string;title:string;minutes:number}[] };
 export type SchedulerPreview = {
   day: string; context: "home" | "outside" | null;
+  choices: {start_time:string;end_time:string;context:"home"|"outside"}[];
+  windows: {start_time:string;end_time:string;kind:string;available_minutes:number;capacity_minutes:number}[];
   sessions: { start_time: string; end_time: string; duration_minutes: number; availability_type: string; scheduling_type: string; title: string; tasks: { task_id: string; title: string; minutes: number }[] }[];
   unscheduled: { task_id: string; title: string; requested_minutes: number; scheduled_minutes: number; remaining_minutes: number; reason: string }[];
   warnings: string[];
@@ -318,8 +320,8 @@ export const api = {
   syncStatus: () => invoke<SyncStatus>("get_sync_status"),
   saveSyncConfig: (url: string, password: string | null, enabled: boolean) => invoke<void>("save_sync_config", { url, password, enabled }),
   syncNow: () => invoke<SyncSummary>("sync_now"),
-  previewAutoSchedule: (day: string, context: "home" | "outside" | null) => invoke<SchedulerPreview>("preview_auto_schedule", { input: { day, context } }),
-  applyAutoSchedule: (day:string, context:"home"|"outside"|null) => invoke<AppliedSchedule>("apply_auto_schedule",{input:{day,context}}),
+  previewAutoSchedule: (day: string, context: "home" | "outside" | null, choices:SchedulerPreview["choices"]=[]) => invoke<SchedulerPreview>("preview_auto_schedule", { input: { day, context, choices } }),
+  applyAutoSchedule: (day:string, context:"home"|"outside"|null, choices:SchedulerPreview["choices"]=[]) => invoke<AppliedSchedule>("apply_auto_schedule",{input:{day,context,choices}}),
   scheduleSessions: (day:string) => invoke<ScheduleSession[]>("get_schedule_sessions",{day}),
   setScheduleSessionLocked: (id:string,locked:boolean) => invoke<void>("set_schedule_session_locked",{id,locked}),
   updateScheduleSessionTime: (id:string,startTime:string,endTime:string) => invoke<void>("update_schedule_session_time",{id,startTime,endTime}),

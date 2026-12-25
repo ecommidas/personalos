@@ -9,6 +9,7 @@ import RoutineCalendar from "./RoutineCalendar";
 import TimelineView from "./TimelineView";
 import { Icon, Popover } from "./ui";
 import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, statusLabel } from "./flow";
+import { schedulerSlotChoices } from "./availabilityEvents";
 
 type View = "day" | "week" | "month";
 type Mode = "daily" | "projects" | "all";
@@ -21,6 +22,7 @@ const schedulerReasonLabel = (reason: string) => ({
   below_minimum_session: "Thời lượng còn lại thấp hơn thời lượng phiên tối thiểu",
   capacity_or_no_micro_window: "Không có khung Micro phù hợp",
 }[reason] ?? reason);
+const schedulerKindLabel=(kind:string)=>({deep_work:"Deep Work",flexible:"Flexible",micro:"Micro",low_focus:"Low Focus",passive:"Passive",locked:"Khóa"}[kind]??kind);
 
 const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
@@ -81,6 +83,8 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [schedulerRefresh, setSchedulerRefresh] = useState(0);
   const [schedulerError, setSchedulerError] = useState("");
   const today = toYmd(new Date());
+  const selectedDay=toYmd(anchor);
+  useEffect(()=>{setSchedulerPreview(null);setSchedulerError("");},[selectedDay]);
   const isCal = mode === "daily";
   const setMode = (m: Mode) => {
     setModeState(m);
@@ -212,14 +216,19 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
     if (!schedulerPreview || schedulerBusy) return;
     if (!confirm("Áp dụng lịch đề xuất cho "+schedulerPreview.day+"? Các phiên đã qua, phiên thủ công và phiên đã khóa sẽ được giữ nguyên.")) return;
     setSchedulerBusy(true); setSchedulerError("");
-    try { const result=await api.applyAutoSchedule(schedulerPreview.day,schedulerPreview.context); setSchedulerPreview(null); setSchedulerRefresh(v=>v+1); refresh(); notify("Đã áp dụng "+result.sessions_created+" phiên; giữ nguyên "+result.preserved_sessions+" phiên hiện có."); }
+    try { const result=await api.applyAutoSchedule(schedulerPreview.day,schedulerPreview.context,schedulerPreview.choices); setSchedulerPreview(null); setSchedulerRefresh(v=>v+1); refresh(); notify("Đã áp dụng "+result.sessions_created+" phiên; giữ nguyên "+result.preserved_sessions+" phiên hiện có."); }
     catch(e){setSchedulerError(errText(e));}
     finally{setSchedulerBusy(false);}
   };
 
   const runSchedulerPreview = async () => {
     setSchedulerBusy(true); setSchedulerError(""); setSchedulerPreview(null);
-    try { setSchedulerPreview(await api.previewAutoSchedule(toYmd(anchor), schedulerContext || null)); }
+    try {
+      const day=toYmd(anchor);
+      const events=await api.dailyEventsForDay(day);
+      const choices=schedulerSlotChoices(events,key=>localStorage.getItem("daily-choice:"+key),schedulerContext);
+      setSchedulerPreview(await api.previewAutoSchedule(day,schedulerContext||null,choices));
+    }
     catch (e) { setSchedulerError(errText(e)); }
     finally { setSchedulerBusy(false); }
   };
@@ -270,8 +279,8 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         </div>
         <div className="ptools-r">
           {!compact && <>
-            <select aria-label="Ngữ cảnh Auto Scheduler" value={schedulerContext} onChange={e=>setSchedulerContext(e.target.value as typeof schedulerContext)}>
-              <option value="">Không phụ thuộc ngữ cảnh</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option>
+            <select aria-label="Ngữ cảnh mặc định Auto Scheduler" value={schedulerContext} onChange={e=>{setSchedulerContext(e.target.value as typeof schedulerContext);setSchedulerPreview(null);}}>
+              <option value="">Theo từng khung giờ</option><option value="home">Mặc định ở nhà</option><option value="outside">Mặc định ở ngoài</option>
             </select>
             <button className="tbtn add" disabled={schedulerBusy} onClick={runSchedulerPreview}>{schedulerBusy ? "Đang tính…" : "Auto Schedule Preview"}</button>
           </>}
@@ -337,7 +346,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         <div className="overdue-banner" style={{display:"block",margin:"12px 0",padding:16}}>
           <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
             <b>Auto Schedule Preview · {schedulerPreview.day}</b>
-            <div style={{display:"flex",gap:8}}><button className="tbtn" disabled={schedulerBusy} onClick={applyScheduler}>{schedulerBusy?"Đang lưu…":"Apply lịch"}</button><button className="tbtn" onClick={()=>setSchedulerPreview(null)}>Đóng</button></div>
+            <div style={{display:"flex",gap:8}}><button className="tbtn" disabled={schedulerBusy||!schedulerPreview.sessions.length} onClick={applyScheduler}>{schedulerBusy?"Đang lưu…":"Apply lịch"}</button><button className="tbtn" onClick={()=>setSchedulerPreview(null)}>Đóng</button></div>
           </div>
           <div style={{display:"flex",gap:16,flexWrap:"wrap",margin:"10px 0"}}>
             <span>Khả dụng: <b>{schedulerPreview.summary.available_minutes}′</b></span>
@@ -348,6 +357,11 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
             <span>Chưa xếp: <b>{schedulerPreview.summary.unscheduled_tasks}</b></span>
           </div>
           {schedulerPreview.warnings.map((w,i)=><p key={i} role="alert">{w}</p>)}
+          {!!schedulerPreview.choices.length&&<p className="hint">Ngữ cảnh theo khung giờ · {schedulerPreview.choices.map(c=>c.start_time+"–"+c.end_time+" "+(c.context==="home"?"Ở nhà":"Ở ngoài")).join(" · ")}</p>}
+          <details><summary>Khung giờ khả dụng và giới hạn</summary>
+            {schedulerPreview.windows.length===0?<p>Không có khung giờ phù hợp.</p>:schedulerPreview.windows.map((w,i)=><p key={i}>{w.start_time}–{w.end_time} · {schedulerKindLabel(w.kind)} · còn {w.available_minutes}′ / giới hạn {w.capacity_minutes}′</p>)}
+            <small>Phút khả dụng đã trừ thời gian qua, lịch cố định và giới hạn của từng khung.</small>
+          </details>
           {schedulerPreview.sessions.length===0 ? <p>Chưa có phiên phù hợp với Availability và Routine của ngày này.</p> : schedulerPreview.sessions.map((s,i)=>(
             <div key={i} style={{display:"flex",gap:12,justifyContent:"space-between",padding:"8px 0",borderTop:"1px solid var(--line,#ddd)"}}>
               <b style={{minWidth:105}}>{s.start_time}–{s.end_time}</b>
@@ -363,7 +377,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         </div>
       )}
       {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
-        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={refresh} notify={notify} />}
+        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} />}
       {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       

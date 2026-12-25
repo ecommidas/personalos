@@ -39,3 +39,15 @@ export function availabilityOptionLabel(a:DailyAvailability|AvailabilityMeta):st
  return a.condition==="outside"||a.kind==="passive"?"Passive (Ở ngoài)":
   a.condition==="home"?"Active (Ở nhà)":a.kind;
 }
+export type SchedulerSlotChoice={start_time:string;end_time:string;context:"home"|"outside"};
+export const availabilityGroupKey=(e:DailyEvent)=>e.day+":"+e.start_time+":"+e.end_time;
+export function selectedAvailability(group:DailyEvent[],stored:string|null|undefined,context:"home"|"outside"|""):DailyEvent {
+ return group.find(e=>e.id===stored)??group.find(e=>availabilityMeta(e.details)?.condition===(context||"home"))??group[0];
+}
+export function schedulerSlotChoices(events:DailyEvent[],readChoice:(key:string)=>string|null,context:"home"|"outside"|""):SchedulerSlotChoice[] {
+ return groupAvailabilityEvents(events).filter(g=>g.length>1).flatMap(group=>{
+  const e=selectedAvailability(group,readChoice(availabilityGroupKey(group[0])),context);
+  const condition=availabilityMeta(e.details)?.condition;
+  return condition==="home"||condition==="outside"?[{start_time:e.start_time,end_time:e.end_time,context:condition}]:[];
+ });
+}

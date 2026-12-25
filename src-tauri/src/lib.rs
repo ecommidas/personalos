@@ -292,7 +292,7 @@ fn delete_routine(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> 
 fn get_availability_config(sh: State<'_, Arc<Shared>>) -> String {
     let conn = agent::lock_db(&sh);
     conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'", [], |r| r.get::<_, String>(0))
-        .unwrap_or_else(|_| "{\\"templates\\":[],\\"exceptions\\":[]}".to_string())
+        .unwrap_or_else(|_| r#"{"templates":[],"exceptions":[]}"#.to_string())
 }
 
 #[tauri::command]

@@ -7,6 +7,7 @@ import { Icon, Sheet } from "./ui";
 import { ListView, TodayView } from "./views";
 import DailyCalendar from "./DailyCalendar";
 import ProjectTimeline from "./ProjectTimeline";
+import Availability from "./Availability";
 
 const kv: KV = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -75,6 +76,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const [menu, setMenu] = useState(false);
+  const [availabilityOpen, setAvailabilityOpen] = useState(false);
   const busy = useRef(false);
 
   useEffect(() => store.subscribe(tick), [store]);
@@ -125,10 +127,14 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
         ))}
       </nav>
       {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "daily" ? today() : "", status: "todo" }} />}
+      {availabilityOpen && <Availability store={store} onClose={() => setAvailabilityOpen(false)} />}
       {menu && (
         <Sheet title="Menu" onClose={() => setMenu(false)}>
           <p className="hint">{state}{store.lastOk ? ` · lần cuối ${new Date(store.lastOk).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
           <Notify store={store} />
+          <div className="opts">
+            <button className="opt" onClick={() => { setMenu(false); setAvailabilityOpen(true); }}><span>Lịch sinh hoạt & thời gian khả dụng</span></button>
+          </div>
           <div className="opts">
             <button className="opt" onClick={() => { setMenu(false); void store.pull(); }}><span>Đồng bộ ngay</span></button>
             <button className="opt bad" onClick={() => { setMenu(false); onLogout(); }}><span>Thoát và xóa dữ liệu trên máy này</span></button>

@@ -18,6 +18,7 @@ const schedulerReasonLabel = (reason: string) => ({
   starts_later: "Chưa đến ngày bắt đầu",
   no_compatible_window: "Không có khung giờ phù hợp",
   capacity_or_min_session: "Không đủ sức chứa hoặc phiên tối thiểu",
+  below_minimum_session: "Thời lượng còn lại thấp hơn thời lượng phiên tối thiểu",
   capacity_or_no_micro_window: "Không có khung Micro phù hợp",
 }[reason] ?? reason);
 

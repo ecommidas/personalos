@@ -399,22 +399,22 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
     // Schedule Sessions carry their task allocations in the same versioned record.
     // This keeps grouped Micro Task blocks atomic across devices.
     let mut st = conn.prepare(
-        "SELECT x.id,x.updated_at,x.deleted,x.device_id,x.task_id,x.day,x.start_time,x.end_time,x.duration_minutes,x.source,x.locked,x.created_at
+        "SELECT x.id,x.updated_at,x.deleted,x.task_id,x.day,x.start_time,x.end_time,x.duration_minutes,x.source,x.locked,x.created_at
          FROM schedule_sessions x LEFT JOIN sync_meta m ON m.kind='schedule_session' AND m.id=x.id
          WHERE m.id IS NULL OR x.updated_at>m.updated_at ORDER BY x.updated_at LIMIT ?1"
     ).map_err(es)?;
     let rows = st.query_map([PENDING_LIMIT], |r| Ok((
-        r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?,
-        r.get::<_,Option<String>>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,String>(7)?,
-        r.get::<_,i64>(8)?,r.get::<_,String>(9)?,r.get::<_,i64>(10)?,r.get::<_,i64>(11)?
+        r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,Option<String>>(3)?,
+        r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,i64>(7)?,
+        r.get::<_,String>(8)?,r.get::<_,i64>(9)?,r.get::<_,i64>(10)?
     ))).map_err(es)?;
     for row in rows {
-        let (id,updated_at,deleted,device_id,task_id,day,start_time,end_time,duration,source,locked,created_at)=row.map_err(es)?;
+        let (id,updated_at,deleted,task_id,day,start_time,end_time,duration,source,locked,created_at)=row.map_err(es)?;
         let mut links=conn.prepare("SELECT task_id,minutes FROM schedule_session_tasks WHERE session_id=?1 ORDER BY task_id").map_err(es)?;
         let allocations=links.query_map([&id],|r|Ok(json!({"task_id":r.get::<_,String>(0)?,"minutes":r.get::<_,i64>(1)?}))).map_err(es)?
             .collect::<Result<Vec<_>,_>>().map_err(es)?;
         out.push(Rec{kind:"schedule_session",id,updated_at,deleted,payload:json!({
-            "origin_device":device_id,"task_id":task_id,"day":day,"start_time":start_time,"end_time":end_time,
+            "task_id":task_id,"day":day,"start_time":start_time,"end_time":end_time,
             "duration_minutes":duration,"source":source,"locked":locked,"created_at":created_at,"allocations":allocations
         })});
     }

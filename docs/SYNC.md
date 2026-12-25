@@ -9,7 +9,7 @@ Mỗi dòng cần đồng bộ là một bản ghi:
 
 | Trường       | Ý nghĩa |
 |--------------|---------|
-| `kind`       | `task` · `task_item` · `category` · `goal` · `setting` |
+| `kind`       | `task` · `task_item` · `category` · `goal` · `setting` · `routine_template` · `routine_occurrence` · `daily_event` · `schedule_session` |
 | `id`         | UUID của dòng (với `setting`: khóa, ví dụ `board_columns`) |
 | `updated_at` | Thời điểm sửa cuối (ms). Dùng để chọn bản thắng |
 | `deleted`    | 1 = đã xóa (xóa mềm, vẫn đồng bộ để máy khác biết) |
@@ -29,7 +29,11 @@ Bản thắng ghi đè toàn bộ dòng. Bản ghi `deleted = 1` thắng/thua th
 - `task_item`: task_id, title, done, sort_order, created_at
 - `category` (work_categories): name, color, kind, sort_order, created_at
 - `goal`: category_id, period, scope, target_minutes, created_at
-- `setting` (synced_settings): value (hiện chỉ có `board_columns`: JSON mảng tên cột)
+- `setting` (synced_settings): value (`board_columns`, `availability.v1`)
+- `routine_template`: lịch lặp chuẩn, gồm giờ, thời lượng, thứ áp dụng, khoảng hiệu lực, liên kết Project Task và màu
+- `routine_occurrence`: nội dung/thực hiện riêng theo ngày, gồm tiêu đề, URL, ghi chú, hoàn thành và màu ghi đè
+- `daily_event`: hoạt động một lần theo ngày, gồm giờ, nội dung, liên kết Project Task và trạng thái
+- `schedule_session`: phiên được xếp lịch, gồm ngày/giờ, thời lượng, nguồn, khóa và `allocations` (danh sách `{ task_id, minutes }`). Các allocations được đồng bộ cùng phiên để nhóm Micro Tasks không bị tách hoặc mất liên kết.
 
 ## Phía PC
 
@@ -49,3 +53,13 @@ adding a new server record kind.
 The web editor validates same-day time ranges and prevents overlapping enabled templates
 for the same weekday. The first UI supports full-day exceptions; partial-day overrides and
 the scheduling engine are not part of this stage.
+
+
+## Daily và Schedule Sessions (PR5)
+
+- PC và web dùng cùng envelope và quy tắc last-write-wins cho Routine Occurrences, Daily Events và Schedule Sessions.
+- Một Schedule Session là một bản ghi nguyên tử; payload chứa toàn bộ allocations tới Project Task gốc. Không tạo Project Task mới khi đồng bộ.
+- `source=scheduler` phân biệt phiên do Scheduler tạo; `source=manual` hoặc `locked=1` giữ dấu vết người dùng đã chỉnh/khóa. Các bản ghi xóa dùng tombstone để thiết bị còn lại cũng xóa phiên.
+- Khi kéo về PC, Schedule Session chỉ được áp dụng sau Task và Routine Template liên quan. Phiên có allocations tham chiếu Task chưa tồn tại hoặc dữ liệu thời lượng không hợp lệ sẽ bị bỏ qua thay vì tạo liên kết mồ côi.
+- Web Daily hiển thị các phiên đã đồng bộ, cho phép khóa/mở khóa và đổi giờ; đổi giờ chuyển phiên thành manual + locked để lần Apply sau không ghi đè.
+- Push notification cho Schedule Session không được tự bật trong PR5. Nhắc việc tiếp tục theo cấu hình hiện có; không tự đặt nhắc 5 phút cho mọi phiên.

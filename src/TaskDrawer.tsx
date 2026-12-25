@@ -38,6 +38,9 @@ export default function TaskDrawer({
   const [interval, setIntervalN] = useState(1);
   const [days, setDays] = useState<number[]>([]);
   const [remind, setRemind] = useState("");
+  const [schedulingType, setSchedulingType] = useState<"deep_work" | "flexible" | "micro">("flexible");
+  const [priority, setPriority] = useState<"high" | "medium" | "low">("medium");
+  const [minSession, setMinSession] = useState(25);
   const [items, setItems] = useState<TaskItem[]>([]);
   const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
   const [newItem, setNewItem] = useState("");
@@ -55,6 +58,9 @@ export default function TaskDrawer({
     setStart(d.card.start_date ?? "");
     setDue(d.card.due_date ?? "");
     setRemind(d.card.remind_time);
+    setSchedulingType(d.card.scheduling_type ?? "flexible");
+    setPriority(d.card.priority ?? "medium");
+    setMinSession(d.card.min_session_minutes ?? 25);
     try {
       const r = d.card.recur ? (JSON.parse(d.card.recur) as { freq: "daily" | "weekly" | "monthly"; interval?: number; days?: number[] }) : null;
       setFreq(r ? r.freq : "none");
@@ -76,7 +82,7 @@ export default function TaskDrawer({
         ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
         ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
       });
-      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind });
+      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, priority, min_session_minutes: minSession });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -158,6 +164,27 @@ export default function TaskDrawer({
         </div>
       )}
       {freq !== "none" && <small className="hint">Khi bạn hoàn thành việc này, việc kế tiếp sẽ tự được tạo (kèm việc con). Bỏ chọn “Không lặp” để dừng chuỗi.</small>}
+      <div className="row-inline">
+        <label className="fld">Loại công việc
+          <select value={schedulingType} onChange={(e) => {
+            const v = e.target.value as typeof schedulingType;
+            setSchedulingType(v);
+            setMinSession(v === "deep_work" ? 50 : v === "micro" ? 5 : 25);
+          }}>
+            <option value="deep_work">Deep Work – cần tập trung</option>
+            <option value="flexible">Flexible – linh hoạt</option>
+            <option value="micro">Micro Task – việc ngắn</option>
+          </select>
+        </label>
+        <label className="fld">Độ ưu tiên
+          <select value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)}>
+            <option value="high">Cao</option><option value="medium">Trung bình</option><option value="low">Thấp</option>
+          </select>
+        </label>
+        <label className="fld">Phiên tối thiểu (phút)
+          <input type="number" min={5} max={180} step={5} value={minSession} onChange={(e) => setMinSession(Math.max(5, Math.min(180, Number(e.target.value) || 5)))} />
+        </label>
+      </div>
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>

@@ -14,7 +14,7 @@ type View = "day" | "week" | "month";
 type Mode = "daily" | "projects" | "all";
 type StatusFilter = "all" | TaskStatus;
 
-const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project Timeline"], ["all", "All"]];
+const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
 const SORTS: [Sort, string][] = [["manual", "Thứ tự thủ công"], ["due", "Hạn gần nhất"], ["name", "Tên A–Z"]];
 const SORT_KEY = "personalos.planner.sort";

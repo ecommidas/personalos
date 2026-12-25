@@ -1,4 +1,4 @@
-import type { AvailabilityType, Condition, Template } from "./availabilityImport";
+import { availabilityColor, type AvailabilityColor, type AvailabilityType, type Condition, type Template } from "./availabilityImport";
 
 type Exception = {
  id:string; day:string; action:"lock"|"replace"|"add"; start_time:string; end_time:string;
@@ -6,7 +6,7 @@ type Exception = {
 };
 export type AvailabilityConfig={templates:Template[];exceptions:Exception[]};
 export type DailyAvailability={
- key:string; title:string; start:number; end:number; kind:AvailabilityType; condition:Condition; capacity:number|null;
+ key:string; title:string; start:number; end:number; kind:AvailabilityType; condition:Condition; capacity:number|null; color:AvailabilityColor;
 };
 const minutes=(s:string):number=>{
  if(!/^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(s))return -1;
@@ -25,7 +25,7 @@ export function availabilityForDay(config:AvailabilityConfig,day:string):DailyAv
   if(!t.enabled||!t.weekdays?.includes(weekday)||(t.active_from&&day<t.active_from)||(t.active_until&&day>t.active_until))continue;
   const start=minutes(t.start_time),end=minutes(t.end_time);
   if(start<0||end<=start)continue;
-  result.push({key:"template:"+t.id,title:t.title||availabilityLabels[t.availability_type],start,end,kind:t.availability_type,condition:t.condition||"any",capacity:t.capacity_minutes});
+  result.push({key:"template:"+t.id,title:t.title||availabilityLabels[t.availability_type],start,end,kind:t.availability_type,condition:t.condition||"any",capacity:t.capacity_minutes,color:availabilityColor(t)});
  }
  for(const e of config.exceptions??[]){
   if(e.day!==day)continue;
@@ -45,7 +45,8 @@ export function availabilityForDay(config:AvailabilityConfig,day:string):DailyAv
   }
   if(e.action==="lock"||e.action==="replace"||e.action==="add"){
    result.push({key:"exception:"+e.id,title:e.note||(e.action==="lock"?"Khóa thời gian":availabilityLabels[e.availability_type]),
-    start,end,kind:e.action==="lock"?"locked":e.availability_type,condition,capacity:e.capacity_minutes});
+    start,end,kind:e.action==="lock"?"locked":e.availability_type,condition,capacity:e.capacity_minutes,
+    color:availabilityColor({title:e.note,availability_type:e.action==="lock"?"locked":e.availability_type})});
   }
  }
  return result.sort((a,b)=>a.start-b.start||a.key.localeCompare(b.key));

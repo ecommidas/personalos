@@ -619,12 +619,7 @@ button.link.left { text-align: left; padding: 0; }
   .planner-compact .daily-event{left:52px!important;width:calc(100% - 58px)!important;padding:5px 6px;gap:5px}
   .planner-compact .daily-event-main b{font-size:12px}
   .planner-compact .daily-event-main small{font-size:10px}
-.daily-availability{position:absolute;z-index:1;box-sizing:border-box;overflow:hidden;border:1px dashed #71819880;border-radius:8px;padding:5px 8px;display:flex;flex-direction:column;gap:3px;background:#e8edf6;color:#34445b;font-size:12px}
-.daily-availability b{line-height:1.2;overflow-wrap:anywhere}
-.daily-availability small{font-size:11px;line-height:1.2}
-.daily-availability.deep_work{background:#dce8fb;border-color:#6f91ce}
-.daily-availability.flexible{background:#e0f1e8;border-color:#72a38b}
-.daily-availability.low_focus,.daily-availability.micro{background:#fff0d5;border-color:#c79a50}
-.daily-availability.passive{background:#e8e2f5;border-color:#9b86bc}
-.daily-availability.locked{background:#e6e7ea;border-color:#9a9da6}
 }
+
+.daily-routine-availability{overflow:hidden}
+.daily-routine-availability .daily-event-main{cursor:default}

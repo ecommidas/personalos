@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errText } from "./api";
-import { parseAvailability, templatesConflict, dailyAvailabilitySample } from "./availabilityImport";
+import { parseAvailability, templatesConflict, dailyAvailabilitySample, activityColors, availabilityColor, type Template, type AvailabilityType, type TaskType, type Condition, type AvailabilityColor } from "./availabilityImport";
 
-type TaskType = "deep_work" | "flexible" | "micro";
-type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
-type Condition = "any" | "home" | "outside";
-type Template = { id:string; title:string; start_time:string; end_time:string; weekdays:number[]; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; enabled:boolean; active_from:string; active_until:string; sort_order:number; };
 type Exception = { id:string; day:string; action:"lock"|"replace"|"add"; start_time:string; end_time:string; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; note:string; };
 type Config = {templates:Template[];exceptions:Exception[]};
 const DAYS=["T2","T3","T4","T5","T6","T7","CN"];
@@ -86,12 +82,14 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   {sorted.length===0?<p className="empty">Chưa có lịch tuần. Hãy thêm các khoảng sinh hoạt.</p>:sorted.map(t=><article className="panel sub" key={t.id}>
    <div className="row-between"><b>{t.start_time}–{t.end_time} · {TYPES.find(x=>x.value===t.availability_type)?.label??t.availability_type}</b><span className="muted">{t.enabled?"Đang bật":"Đã tắt"}</span></div>
    <p className="hint">{(t.title||"Không có ghi chú")+" · "+t.weekdays.map(d=>DAYS[d-1]).join(", ")+" · "+(t.condition==="any"?"Mọi ngữ cảnh":t.condition==="home"?"Ở nhà":"Ở ngoài")+(t.capacity_minutes!==null?" · tối đa "+t.capacity_minutes+" phút":"")}</p>
+   <p className="hint"><span className="daily-color-legend"><span><i style={{background:activityColors.find(c=>c.key===availabilityColor(t))?.hex}}/>{activityColors.find(c=>c.key===availabilityColor(t))?.label}</span></span></p>
    <p className="hint">Cho phép: {t.allowed_task_types.map(x=>TASKS.find(y=>y.value===x)?.label??x).join(", ")||"Không có"}</p>
    <div className="actions"><button onClick={()=>{setDraft({...t});setEditing(true);}}>Chỉnh sửa</button><button onClick={()=>persist({...config,templates:config.templates.map(x=>x.id===t.id?{...x,enabled:!x.enabled}:x)})}>{t.enabled?"Tắt":"Bật"}</button><button onClick={()=>persist({...config,templates:config.templates.filter(x=>x.id!==t.id)})}>Xóa</button></div>
   </article>)}
   {editing&&<div className="panel sub"><h3>{draft.id?"Chỉnh sửa khoảng thời gian":"Khoảng thời gian mới"}</h3>
    <div className="grid-form">
     <label>Tên / ghi chú<input value={draft.title} onChange={e=>updateDraft("title",e.target.value)} /></label>
+    <label>Nhóm màu trong Daily<select value={availabilityColor(draft)} onChange={e=>updateDraft("color_key",e.target.value as AvailabilityColor)}>{activityColors.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
     <label>Loại thời gian<select value={draft.availability_type} onChange={e=>{const v=e.target.value as AvailabilityType;setDraft(d=>({...d,availability_type:v,allowed_task_types:v==="deep_work"?["deep_work"]:v==="passive"||v==="locked"?[]:["flexible","micro"]}));}}>{TYPES.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>
     <label>Bắt đầu<input type="time" value={draft.start_time} onChange={e=>updateDraft("start_time",e.target.value)} /></label>
     <label>Kết thúc<input type="time" value={draft.end_time==="24:00"?"00:00":draft.end_time} onChange={e=>updateDraft("end_time",e.target.value==="00:00"?"24:00":e.target.value)} /></label>
@@ -118,6 +116,6 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   <label className="check"><input type="checkbox" checked={exAction==="lock"&&!exStart&&!exEnd} onChange={e=>{if(e.target.checked){setExStart("");setExEnd("");}else{setExStart("09:00");setExEnd("12:00");}}} disabled={exAction!=="lock"} /> Khóa cả ngày</label>
   {exAction!=="lock"&&<><p className="hint">Loại Task được phép</p><div className="chips">{TASKS.map(t=><button type="button" key={t.value} className={exAllowed.includes(t.value)?"chip on":"chip"} onClick={()=>setExAllowed(old=>toggle(old,t.value))}>{t.label}</button>)}</div></>}
   <div className="actions"><button className="primary" disabled={saving} onClick={addException}>Thêm ngoại lệ</button></div></div>
-  {error&&<p className="err" role="alert">{error}</p>}<p className="hint">{saving?"Đang lưu…":"Lịch được lưu trong dữ liệu đồng bộ. Chưa thay đổi Daily hiện có."}</p>
+  {error&&<p className="err" role="alert">{error}</p>}<p className="hint">{saving?"Đang lưu…":"Lịch được lưu trong dữ liệu đồng bộ và hiển thị theo nhóm màu trong Daily."}</p>
  </section>;
 }

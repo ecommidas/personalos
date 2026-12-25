@@ -2,10 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { availabilityForDay, availabilityClock, type AvailabilityConfig } from "../src/availabilityDaily";
 import type { Template } from "../src/availabilityImport";
+import { availabilityColor } from "../src/availabilityImport";
 
 const template:Template={id:"weekly",title:"Focus",start_time:"14:00",end_time:"16:00",weekdays:[1],
  availability_type:"deep_work",capacity_minutes:null,allowed_task_types:["deep_work"],condition:"any",
  enabled:true,active_from:"2026-01-01",active_until:"",sort_order:0};
+test("existing templates get category colors and explicit choices survive projection",()=>{
+ assert.equal(availabilityColor({...template,title:"Chăm bé"}),"yellow");
+ assert.equal(availabilityColor({...template,title:"Nghe tiếng Anh",availability_type:"passive"}),"blue");
+ assert.equal(availabilityColor({...template,title:"Nấu cơm",availability_type:"locked"}),"green");
+ const rows=availabilityForDay({templates:[{...template,color_key:"white"}],exceptions:[]},"2026-12-28");
+ assert.equal(rows[0].color,"white");
+});
 test("daily selects enabled weekday and effective dates without writing records",()=>{
  const config:AvailabilityConfig={templates:[template,{...template,id:"off",enabled:false}],exceptions:[]};
  const original=JSON.stringify(config);

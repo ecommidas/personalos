@@ -1,7 +1,22 @@
 export type TaskType = "deep_work" | "flexible" | "micro";
 export type AvailabilityType = TaskType | "passive" | "low_focus" | "locked";
 export type Condition = "any" | "home" | "outside";
-export type Template = {id:string; title:string; start_time:string; end_time:string; weekdays:number[]; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; enabled:boolean; active_from:string; active_until:string; sort_order:number};
+export const activityColors = [
+ {key:"blue",label:"Học tập",hex:"#dcecff"},
+ {key:"red",label:"Công việc",hex:"#f8dfe1"},
+ {key:"green",label:"Đời sống",hex:"#dff1e4"},
+ {key:"white",label:"Giá trị",hex:"#f2f3f4"},
+ {key:"yellow",label:"Gia đình",hex:"#fff0c9"},
+] as const;
+export type AvailabilityColor = typeof activityColors[number]["key"];
+export type Template = {id:string; title:string; start_time:string; end_time:string; weekdays:number[]; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; enabled:boolean; active_from:string; active_until:string; sort_order:number; color_key?:AvailabilityColor};
+export function availabilityColor(t:{title:string;availability_type:AvailabilityType;color_key?:AvailabilityColor}):AvailabilityColor {
+ if(activityColors.some(c=>c.key===t.color_key))return t.color_key!;
+ if(/bé|gia đình|chăm con/i.test(t.title))return "yellow";
+ if(t.availability_type==="passive"||/tiếng anh|học/i.test(t.title))return "blue";
+ if(t.availability_type==="deep_work")return "red";
+ return "green";
+}
 
 const types:AvailabilityType[]=["deep_work","flexible","passive","micro","low_focus","locked"];
 const aliases:Record<string,AvailabilityType>={ "deep work":"deep_work", "tập trung":"deep_work", "flexible":"flexible", "linh hoạt":"flexible", "passive":"passive", "micro":"micro", "low focus":"low_focus", "ít tập trung":"low_focus", "locked":"locked", "kín":"locked" };

@@ -1,15 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEventInput, type DailyEvent, type ScheduleSession } from "./api";
 import { availabilityForDay, availabilityClock, availabilityLabels, type AvailabilityConfig } from "./availabilityDaily";
+import { activityColors } from "./availabilityImport";
 
 const DAYS: [number,string][] = [[1,"T2"],[2,"T3"],[3,"T4"],[4,"T5"],[5,"T6"],[6,"T7"],[7,"CN"]];
-const COLORS: {key: Exclude<ActivityColor,"">; label:string; hex:string}[] = [
-  {key:"blue",label:"Học tập",hex:"#dcecff"},
-  {key:"red",label:"Công việc",hex:"#f8dfe1"},
-  {key:"green",label:"Đời sống",hex:"#dff1e4"},
-  {key:"white",label:"Giá trị",hex:"#f2f3f4"},
-  {key:"yellow",label:"Gia đình",hex:"#fff0c9"},
-];
+const COLORS = activityColors;
 const colorInfo = (key: ActivityColor) => COLORS.find(c=>c.key===key);
 type TimedBlock = { key:string; top:number; height:number };
 function assignOverlapLanes<T extends TimedBlock>(items:T[]):(T & {lane:number;lanes:number})[]{
@@ -187,11 +182,11 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
         <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
         <div className="daily-category-grid" aria-hidden="true"><i/><i/><i/><i/><i/></div>
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
-        {rawAvailability.map(a=><article key={a.key} className={"daily-availability "+a.kindType}
-          style={{top:a.top,height:a.height,...laneStyle(a.key)}} title="Nguồn: Cài đặt → Lịch sinh hoạt">
-          <b>{a.title}</b><small>{availabilityClock(a.start)}–{availabilityClock(a.end)} · {availabilityLabels[a.kindType]}
+        {rawAvailability.map(a=><article key={a.key} className="daily-event daily-routine-availability"
+          style={{top:a.top,height:a.height,background:colorInfo(a.color)?.hex,...laneStyle(a.key)}} title="Nguồn: Cài đặt → Lịch sinh hoạt">
+          <div className="daily-event-main" style={{gridColumnStart:categoryColumn(a.color)}}><b>{a.title}</b><small>{availabilityClock(a.start)}–{availabilityClock(a.end)} · {availabilityLabels[a.kindType]}
             {a.condition!=="any"?" · "+(a.condition==="home"?"Ở nhà":"Ở ngoài"):""}
-            {a.capacity!==null?" · tối đa "+a.capacity+" phút":""}</small>
+            {a.capacity!==null?" · tối đa "+a.capacity+" phút":""}</small></div>
         </article>)}
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);

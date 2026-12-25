@@ -248,3 +248,18 @@ main { padding: 0; }
 @media(min-width:720px){.web-project{padding-left:20px;padding-right:20px;}}
 
 .web-daily-reminder{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;font-size:13px;color:#40504a}.web-daily-reminder select{max-width:180px;border:1px solid #cbd5d1;border-radius:8px;padding:6px 8px;background:#fff;color:#20302a}
+
+
+/* ---- Availability editor ---- */
+.availability { display:flex; flex-direction:column; gap:12px; max-height:72dvh; overflow:auto; padding-bottom:8px; }
+.availability h3 { font-size:15px; margin-top:8px; }
+.availability-row { display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:12px; padding:9px; background:var(--panel); }
+.availability-row-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.availability-row-main b { font-size:13px; }
+.availability-row-main small { color:var(--ink2); font-size:12px; }
+.availability-form { display:flex; flex-direction:column; gap:10px; border:1px solid var(--line); border-radius:14px; padding:12px; background:var(--panel); }
+.availability-form label { display:flex; flex-direction:column; gap:5px; font-size:13px; color:var(--ink2); }
+.availability-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.availability .primary,.availability .secondary { min-height:42px; border:0; border-radius:11px; padding:9px 14px; font-weight:600; }
+.availability .primary { background:var(--accent); color:var(--onaccent); }
+.availability .secondary { background:var(--soft); color:var(--accent); }

@@ -389,6 +389,18 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 20 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS schedule_session_tasks (
+                session_id TEXT NOT NULL REFERENCES schedule_sessions(id),
+                task_id TEXT NOT NULL REFERENCES tasks(id), minutes INTEGER NOT NULL,
+                PRIMARY KEY(session_id, task_id)
+             );
+             PRAGMA user_version = 20;"
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

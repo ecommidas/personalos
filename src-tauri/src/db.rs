@@ -361,6 +361,29 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 19 {
+        // Generated/manual schedule sessions are separate from Project Tasks and Daily Events.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE schedule_sessions (
+                id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
+                day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+                duration_minutes INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'scheduler',
+                locked INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_schedule_sessions_day ON schedule_sessions(day, deleted, start_time);
+             CREATE INDEX idx_schedule_sessions_task ON schedule_sessions(task_id, deleted);
+             CREATE TABLE schedule_runs (
+                id TEXT PRIMARY KEY, day TEXT NOT NULL, context TEXT,
+                algorithm_version INTEGER NOT NULL DEFAULT 1, applied_at INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0
+             );
+             ALTER TABLE schedule_sessions ADD COLUMN run_id TEXT REFERENCES schedule_runs(id);
+             PRAGMA user_version = 19;"
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

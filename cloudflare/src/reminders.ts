@@ -1,6 +1,6 @@
 /**
- * Nhắc việc: máy chủ tự suy ra giờ nhắc từ bản ghi `task` (remind_time + ngày hạn/lên lịch), lưu vào bảng `reminders`,
- * và một tác vụ định kỳ mỗi phút gửi thông báo đẩy khi đến giờ. Có thêm bản tóm tắt buổi sáng (tùy chọn).
+ * Nhắc việc: chỉ Project Task (`task`) tạo một reminder theo `remind_time` + ngày hạn/lên lịch.
+ * Daily Routine/Event không tạo reminder riêng; Cron mỗi phút gửi Web Push khi đến giờ. Có bản tóm tắt buổi sáng (tùy chọn).
  * Lưu ý: cần đọc được nội dung `task`, nên nếu sau này bật mã hóa đầu cuối thì phần nhắc việc phải đổi cách làm.
  */
 import { localParts, validTimeZone, zonedToUtc } from "./tz";
@@ -85,7 +85,6 @@ export async function rebuildReminders(env: RemEnv): Promise<void> {
     if (d) stmts.push(upsertSql(env.DB, r.id, d, now));
   }
   for (let i = 0; i < stmts.length; i += 90) await env.DB.batch(stmts.slice(i, i + 90));
-  await rebuildDailyReminders(env);
 }
 
 

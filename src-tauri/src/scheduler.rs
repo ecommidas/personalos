@@ -212,7 +212,14 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
         let raw=conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'",[],|r|r.get::<_,String>(0))
             .unwrap_or_else(|_|r#"{"templates":[],"exceptions":[]}"#.to_string());
         let config:Value=serde_json::from_str(&raw).unwrap_or_else(|_|serde_json::json!({"templates":[],"exceptions":[]}));
-        let allocated_filter=if reserved.is_some(){ " AND (?1 IS NOT NULL AND ?2 IS NOT NULL)" }else{ " AND (ss.day<>?1 OR ss.start_time<=?2 OR ss.source<>'scheduler' OR ss.locked=1)" };
+        // Expired, unchecked sessions remain in the calendar as history but do not
+        // consume the task's remaining work. Completed sessions always count.
+        let active_filter=" AND (ss.done=1 OR ss.day>date('now','localtime') OR (ss.day=date('now','localtime') AND ss.end_time>strftime('%H:%M','now','localtime')))";
+        let allocated_filter=if reserved.is_some(){
+            format!("{active_filter} AND (?1 IS NOT NULL AND ?2 IS NOT NULL)")
+        }else{
+            format!("{active_filter} AND (ss.day<>?1 OR ss.start_time<=?2 OR ss.source<>'scheduler' OR ss.locked=1)")
+        };
         let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.priority,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at,t.max_session_minutes,t.max_sessions_per_day
           FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled' AND t.planned_date=''
             AND (t.est_minutes<=0 OR t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0))
@@ -510,9 +517,9 @@ pub fn apply(sh:&Shared,input:ApplyInput)->Result<AppliedResult,String>{
     Ok(AppliedResult{run_id,day:input.day,sessions_created,task_links_created,preserved_sessions})
 }
 pub fn set_session_locked(sh:&Shared,id:&str,locked:bool)->Result<(),String>{
-    let changed=lock_db(sh).execute("UPDATE schedule_sessions SET locked=?1,updated_at=?2 WHERE id=?3 AND deleted=0",
+    let changed=lock_db(sh).execute("UPDATE schedule_sessions SET locked=?1,updated_at=?2 WHERE id=?3 AND deleted=0 AND (done=0 OR ?1=1)",
         rusqlite::params![if locked{1}else{0},crate::db::now_ms(),id]).map_err(|e|e.to_string())?;
-    if changed==0{return Err("Không tìm thấy phiên lịch".into());}
+    if changed==0{return Err("Không tìm thấy phiên hoặc phiên đã hoàn thành".into());}
     Ok(())
 }
 pub fn set_session_done(sh:&Shared,id:&str,done:bool)->Result<(),String>{
@@ -749,5 +756,8 @@ mod horizon_tests {
         set_session_done(&sh,&id,true).unwrap();
         let completed:i64=lock_db(&sh).query_row("SELECT SUM(t.minutes) FROM schedule_session_tasks t JOIN schedule_sessions s ON s.id=t.session_id WHERE s.done=1",[],|r|r.get(0)).unwrap();
         assert_eq!(completed,30);
+        lock_db(&sh).execute("UPDATE schedule_sessions SET day=?1,done=0 WHERE id=?2",
+            rusqlite::params![planner::date_string(-1),id]).unwrap();
+        assert_eq!(apply_horizon(&sh,input()).unwrap().sessions_created,1);
     }
 }

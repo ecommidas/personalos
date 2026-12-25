@@ -851,7 +851,6 @@ mod project_section_tests {
         move_task_project(&conn,"task","B",2).unwrap();
         let row:(String,String)=conn.query_row("SELECT section,category_id FROM tasks WHERE id='task'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
         assert_eq!(row,("B".into(),"two".into()));
-        manage_sections(&conn,"test","create",vec![],Some("A".into()),Some("one".into())).unwrap();
         manage_sections(&conn,"test","set_topic",vec!["B".into()],None,Some("one".into())).unwrap();
         let topic:String=conn.query_row("SELECT category_id FROM tasks WHERE id='task'",[],|r|r.get(0)).unwrap();
         assert_eq!(topic,"one");

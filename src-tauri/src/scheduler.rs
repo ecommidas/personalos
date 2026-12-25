@@ -299,6 +299,12 @@ pub fn apply(sh:&Shared,input:ApplyInput)->Result<AppliedResult,String>{
     tx.commit().map_err(|e|e.to_string())?;
     Ok(AppliedResult{run_id,day:input.day,sessions_created,task_links_created,preserved_sessions})
 }
+pub fn set_session_locked(sh:&Shared,id:&str,locked:bool)->Result<(),String>{
+    let changed=lock_db(sh).execute("UPDATE schedule_sessions SET locked=?1,updated_at=?2 WHERE id=?3 AND deleted=0",
+        rusqlite::params![if locked{1}else{0},crate::db::now_ms(),id]).map_err(|e|e.to_string())?;
+    if changed==0{return Err("Không tìm thấy phiên lịch".into());}
+    Ok(())
+}
 pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
     NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
     let conn=lock_db(sh);

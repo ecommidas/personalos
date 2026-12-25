@@ -504,7 +504,18 @@ mod tests{
   assert_eq!(deep_work_take(40,60,50),40);
   assert_eq!(deep_work_take(120,55,60),0);
  }
- #[test]fn flexible_prefers_flexible_windows_over_premium_focus_windows(){
+ #[test]fn conditional_windows_require_an_explicit_matching_context(){
+  assert!(context_matches("any",None));
+  assert!(!context_matches("home",None));
+  assert!(context_matches("home",Some("home")));
+  assert!(!context_matches("outside",Some("home")));
+ }
+ #[test]fn locked_windows_never_accept_tasks(){
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"flexible".into(),priority:"medium".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let w=Window{start:480,end:600,kind:"locked".into(),allowed:vec!["flexible".into()],capacity:120};
+  assert!(!task_fits(&t,&w));
+ }
+  #[test]fn flexible_prefers_flexible_windows_over_premium_focus_windows(){
   let t=Task{id:"1".into(),title:"x".into(),estimate:30,kind:"flexible".into(),priority:"medium".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let deep=Window{start:480,end:600,kind:"deep_work".into(),allowed:vec!["flexible".into()],capacity:120};
   let flex=Window{start:600,end:720,kind:"flexible".into(),allowed:vec!["flexible".into()],capacity:120};

@@ -423,7 +423,7 @@ pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Re
  let today=planner::date_string(0);
  let now=chrono::Local::now().format("%H:%M").to_string();
  if day<today||(day==today&&old_start<=now){return Err("Không thể chỉnh sửa phiên đã bắt đầu hoặc thuộc ngày trong quá khứ".into());}
- if day==today&&start_time<=now{return Err("Giờ bắt đầu mới phải nằm trong tương lai".into());}
+ if day==today&&start_time<=now.as_str(){return Err("Giờ bắt đầu mới phải nằm trong tương lai".into());}
  if is_locked_interval(sh,&day,start,end)?{return Err("Không thể đặt Schedule Session vào khoảng thời gian Locked".into());}
  let routines=routines::list_day(sh,&day)?;
  for r in routines{

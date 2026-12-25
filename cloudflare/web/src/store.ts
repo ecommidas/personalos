@@ -23,7 +23,7 @@ export interface AvailabilityException {
 export interface AvailabilityConfig { templates: AvailabilityTemplate[]; exceptions: AvailabilityException[] }
 const AVAIL_TYPES: AvailabilityType[] = ["deep_work","flexible","passive","micro","low_focus","locked"];
 function normalizeAvailability(v: any): AvailabilityConfig {
-  const templates = Array.isArray(v?.templates) ? v.templates.filter((x:any)=>x && typeof x.id==="string" && /^\\d{2}:\\d{2}$/.test(x.start_time) && /^\\d{2}:\\d{2}$/.test(x.end_time)).map((x:any)=>({
+  const templates = Array.isArray(v?.templates) ? v.templates.filter((x:any)=>x && typeof x.id==="string" && /^\d{2}:\d{2}$/.test(x.start_time) && /^\d{2}:\d{2}$/.test(x.end_time)).map((x:any)=>({
     id:x.id,title:String(x.title??"").slice(0,100),start_time:x.start_time,end_time:x.end_time,
     weekdays:Array.isArray(x.weekdays)?x.weekdays.filter((n:any)=>Number.isInteger(n)&&n>=1&&n<=7):[1,2,3,4,5,6,7],
     availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"flexible",
@@ -32,7 +32,7 @@ function normalizeAvailability(v: any): AvailabilityConfig {
     condition:["any","home","outside"].includes(x.condition)?x.condition:"any",enabled:x.enabled!==false,
     active_from:String(x.active_from??""),active_until:String(x.active_until??""),sort_order:Number(x.sort_order??0)
   })) : [];
-  const exceptions = Array.isArray(v?.exceptions) ? v.exceptions.filter((x:any)=>x && /^\\d{4}-\\d{2}-\\d{2}$/.test(x.day)).map((x:any)=>({
+  const exceptions = Array.isArray(v?.exceptions) ? v.exceptions.filter((x:any)=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.day)).map((x:any)=>({
     id:String(x.id),day:x.day,action:["lock","replace","add"].includes(x.action)?x.action:"lock",
     start_time:String(x.start_time??""),end_time:String(x.end_time??""),
     availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"locked",

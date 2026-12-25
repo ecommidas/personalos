@@ -208,7 +208,8 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
               <button onClick={()=>setSessionDraft(null)}>Hủy</button>
             </div>
           </div>}
-        </article>)}\n        {rawEvents.map(ev=>{
+        </article>)}
+        {rawEvents.map(ev=>{
           const info=colorInfo(ev.color_key);
           return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
             <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>

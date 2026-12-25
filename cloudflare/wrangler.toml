@@ -12,3 +12,6 @@ binding = "DB"
 database_name = "personalos"
 # Thay bằng database_id in ra khi chạy: npx wrangler d1 create personalos
 database_id = "3b3c3f5c-956a-48ba-9f80-f8faf5e0865a"
+
+[triggers]
+crons = ["* * * * *"]

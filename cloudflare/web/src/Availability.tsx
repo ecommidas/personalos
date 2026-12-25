@@ -30,6 +30,7 @@ export default function Availability({store,onClose}:{store:Store;onClose:()=>vo
   const [exceptionEnd,setExceptionEnd] = useState("12:00");
   const [exceptionType,setExceptionType] = useState<AvailabilityType>("flexible");
   const [exceptionCondition,setExceptionCondition] = useState<"any"|"home"|"outside">("any");
+  const [exceptionAllowed,setExceptionAllowed] = useState<AvailabilityException["allowed_task_types"]>(["flexible","micro"]);
   const sorted = useMemo(()=>[...config.templates].sort((a,b)=>a.start_time.localeCompare(b.start_time)),[config.templates]);
   const change = (next:AvailabilityConfig) => { setConfig(next); store.saveAvailabilityConfig(next); };
   const toggleDay = (d:number) => setDays(old=>old.includes(d)?old.filter(x=>x!==d):old.concat(d).sort());

@@ -13,6 +13,13 @@ import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, st
 type View = "day" | "week" | "month";
 type Mode = "daily" | "projects" | "all";
 type StatusFilter = "all" | TaskStatus;
+const schedulerReasonLabel = (reason: string) => ({
+  missing_estimate: "Chưa có thời lượng ước tính",
+  starts_later: "Chưa đến ngày bắt đầu",
+  no_compatible_window: "Không có khung giờ phù hợp",
+  capacity_or_min_session: "Không đủ sức chứa hoặc phiên tối thiểu",
+  capacity_or_no_micro_window: "Không có khung Micro phù hợp",
+}[reason] ?? reason);
 
 const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
@@ -253,7 +260,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         <div className="ptools-r">
           {!compact && <>
             <select aria-label="Ngữ cảnh Auto Scheduler" value={schedulerContext} onChange={e=>setSchedulerContext(e.target.value as typeof schedulerContext)}>
-              <option value="">Any context</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option>
+              <option value="">Không phụ thuộc ngữ cảnh</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option>
             </select>
             <button className="tbtn add" disabled={schedulerBusy} onClick={runSchedulerPreview}>{schedulerBusy ? "Đang tính…" : "Auto Schedule Preview"}</button>
           </>}
@@ -324,6 +331,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           <div style={{display:"flex",gap:16,flexWrap:"wrap",margin:"10px 0"}}>
             <span>Khả dụng: <b>{schedulerPreview.summary.available_minutes}′</b></span>
             <span>Đã phân bổ: <b>{schedulerPreview.summary.allocated_minutes}′</b></span>
+            <span>Bị chiếm bởi Routine / Event: <b>{schedulerPreview.summary.fixed_minutes}′</b></span>
             <span>Còn trống: <b>{schedulerPreview.summary.remaining_minutes}′</b></span>
             <span>Việc được xếp: <b>{schedulerPreview.summary.scheduled_tasks}</b></span>
             <span>Chưa xếp: <b>{schedulerPreview.summary.unscheduled_tasks}</b></span>
@@ -338,7 +346,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           ))}
           {schedulerPreview.unscheduled.length>0 && <div style={{marginTop:10,borderTop:"1px solid var(--line,#ddd)",paddingTop:8}}>
             <b>Phần chưa được xếp</b>
-            {schedulerPreview.unscheduled.map(t=><p key={t.task_id} style={{margin:"6px 0"}}>{t.title}: còn {t.remaining_minutes}′ · {t.reason}</p>)}
+            {schedulerPreview.unscheduled.map(t=><p key={t.task_id} style={{margin:"6px 0"}}>{t.title}: còn {t.remaining_minutes}′ · {schedulerReasonLabel(t.reason)}</p>)}
           </div>}
           <p style={{opacity:.7,marginBottom:0}}>Đây chỉ là Preview. Chưa ghi vào Daily và chưa thay đổi Project Task.</p>
         </div>

@@ -1,5 +1,5 @@
 //! Deterministic, preview-only Auto Scheduler. No writes are performed here.
-use crate::{agent::{lock_db, Shared}, daily_events, routines};
+use crate::{agent::{lock_db, Shared}, daily_events, planner, routines};
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -109,6 +109,7 @@ fn replace_window(windows:&mut Vec<Window>,start:i64,end:i64) {
 
 pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let date=NaiveDate::parse_from_str(&input.day,"%Y-%m-%d").map_err(|_|"Ngày lập lịch không hợp lệ")?;
+    if input.day < planner::date_string(0) { return Err("Auto Scheduler chỉ lập kế hoạch từ hôm nay trở đi; không thay đổi ngày trong quá khứ.".into()); }
     if let Some(c)=input.context.as_deref(){if !["home","outside"].contains(&c){return Err("Ngữ cảnh phải là home hoặc outside".into());}}
     let weekday=date.weekday().num_days_from_monday() as i64+1;
     let (config,tasks)={
@@ -247,6 +248,12 @@ mod tests{
  use super::*;
  #[test]fn subtract_splits_slot(){let mut v=vec![(480,720)];subtract(&mut v,540,600);assert_eq!(v,vec![(480,540),(600,720)]);}
  #[test]fn time_validation(){assert_eq!(parse_time("25:00"),None);assert_eq!(parse_time("10:30"),Some(630));}
+ #[test]fn replacement_preserves_original_capacity(){
+  let mut v=vec![Window{start:540,end:720,kind:"flexible".into(),allowed:vec!["flexible".into()],capacity:90}];
+  replace_window(&mut v,600,660);
+  assert_eq!(v.iter().map(|w|w.capacity).sum::<i64>(),90);
+  assert_eq!(v.len(),2);
+ }
  #[test]fn deep_work_never_uses_passive_window(){
   let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),priority:"high".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["deep_work".into()],capacity:120};

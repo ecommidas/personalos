@@ -15,7 +15,7 @@ const kv: KV = {
 };
 const PW_KEY = "personalos.web.pw";
 type Tab = "dashboard" | "daily" | "project" | "all";
-const TABS: [Tab, string, string][] = [["dashboard", "Dashboard", "today"], ["daily", "Daily", "calendar"], ["project", "Project", "timeline"], ["all", "All", "list"]];
+const TABS: [Tab, string, string][] = [["dashboard", "Dashboard", "today"], ["daily", "Daily", "calendar"], ["project", "Project", "board"], ["all", "All", "list"]];
 
 export default function App() {
   const [store, setStore] = useState<Store | null>(null);

@@ -48,8 +48,9 @@ async function loadCalendar(r: { from: string; to: string; backlog: boolean }): 
     .sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order);
 }
 
-export default function PlannerPage({ onChanged, notify }: { onChanged: () => void; notify: (m: string) => void }) {
-  const [mode, setModeState] = useState<Mode>(loadMode);
+export default function PlannerPage({ onChanged, notify, compact = false }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean }) {
+  const [modeState, setModeState] = useState<Mode>(loadMode);
+  const mode: Mode = compact ? "daily" : modeState;
   const [view, setView] = useState<View>("day");
   const [anchor, setAnchor] = useState<Date>(new Date());
   const [cards, setCards] = useState<TaskCard[]>([]);
@@ -212,17 +213,17 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const dayCards = scheduled.filter((c) => c.planned_date === toYmd(anchor));
 
   return (
-    <section className="planner asana">
-      <div className="ptabs" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
+    <section className={compact ? "planner asana planner-compact" : "planner asana"}>
+      {!compact && <div className="ptabs" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
         {MODES.map(([m, l]) => (
           <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "ptab on" : "ptab"} onClick={() => setMode(m)}>{l}</button>
         ))}
-      </div>
+      </div>}
 
-      <div className="ptools">
+      <div className={compact ? "ptools compact-tools" : "ptools"}>
         <div className="ptools-l">
-          <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>
-          {isCal && (
+          {!compact && <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>}
+          {isCal && !compact && (
             <>
               <div className="seg-btns" role="tablist" aria-label="Chế độ xem lịch">
                 {([["day", "Ngày"], ["week", "Tuần"], ["month", "Tháng"]] as const).map(([v, l]) => (
@@ -289,7 +290,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         </div>
       </div>
 
-      {overdue.length > 0 && (
+      {!compact && overdue.length > 0 && (
         <div className="overdue-banner" role="alert">
           <span><b>{overdue.length}</b> việc quá hạn (chưa xong, hạn hoặc ngày lên lịch đã qua)</span>
           <button onClick={() => run(async () => notify(await api.moveOverdue(today)))}>Chuyển tất cả sang hôm nay</button>

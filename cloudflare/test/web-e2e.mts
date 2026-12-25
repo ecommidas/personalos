@@ -40,14 +40,32 @@ check("máy chủ nhận Schedule Session từ PC", sessionPushJson?.results?.[0
 await web.pull();
 check("Daily web hiển thị Schedule Session và liên kết Project Task",
   web.scheduleSessionsForDay(tmr).some(s => s.id === sessionId && s.allocations[0]?.task_id === ids.t1));
-web.updateScheduleSessionTime(sessionId, "11:00", "11:30");
-web.setScheduleSessionLocked(sessionId, true);
+const minute = (v: string) => { const [h,m] = v.split(":").map(Number); return h*60+m; };
+const occupied: [number,number][] = [
+  ...web.scheduleSessionsForDay(tmr).filter(s => s.id !== sessionId).map(s => [minute(s.start_time), minute(s.end_time)] as [number,number]),
+  ...web.routinesForDay(tmr).map(r => [minute(r.start_time), minute(r.start_time)+r.duration_minutes] as [number,number]),
+  ...web.dailyEventsForDay(tmr).map(e => [minute(e.start_time), minute(e.end_time)] as [number,number]),
+];
+const weekday = ((new Date(tmr + "T00:00:00").getDay()+6)%7)+1;
+for (const t of web.getAvailabilityConfig().templates) {
+  if (t.enabled && t.availability_type === "locked" && t.weekdays.includes(weekday) && (!t.active_from || t.active_from <= tmr) && (!t.active_until || t.active_until >= tmr))
+    occupied.push([minute(t.start_time),minute(t.end_time)]);
+}
+for (const e of web.getAvailabilityConfig().exceptions) {
+  if (e.day === tmr && (e.action === "lock" || (e.action === "replace" && e.availability_type === "locked")))
+    occupied.push([e.start_time ? minute(e.start_time) : 0,e.end_time ? minute(e.end_time) : 1440]);
+}
+const movedStart = Array.from({length:34},(_,i)=>6*60+i*30).find(a=>a+30<=23*60&&occupied.every(([x,y])=>a>=y||a+30<=x));
+const hhmm = (v: number) => String(Math.floor(v/60)).padStart(2,"0")+":"+String(v%60).padStart(2,"0");
+const moved = movedStart !== undefined && web.updateScheduleSessionTime(sessionId, hhmm(movedStart), hhmm(movedStart+30));
+check("web đổi giờ phiên trong khung còn trống", moved);
+if (moved) web.setScheduleSessionLocked(sessionId, true);
 await web.flush();
 const web2Session = new Store(base, pw, memKV());
 await web2Session.pull();
 const syncedSession = web2Session.scheduleSessionsForDay(tmr).find(s => s.id === sessionId);
 check("sửa giờ/khóa trên web được đồng bộ sang thiết bị khác",
-  !!syncedSession && syncedSession.start_time === "11:00" && syncedSession.end_time === "11:30" && syncedSession.locked && syncedSession.source === "manual",
+  !!moved && !!syncedSession && syncedSession.start_time === hhmm(movedStart!) && syncedSession.end_time === hhmm(movedStart!+30) && syncedSession.locked && syncedSession.source === "manual",
   JSON.stringify(syncedSession));
 
 check("đọc việc lặp lại và giờ nhắc từ PC", web.task(ids.rec1)?.recur !== null && web.task(ids.rec1)?.remind_time === "08:15");

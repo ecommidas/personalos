@@ -52,6 +52,7 @@ fn strings(v:&Value,k:&str)->Vec<String> {
 }
 fn context_matches(condition:&str,context:Option<&str>)->bool { condition=="any" || context==Some(condition) }
 fn priority_rank(p:&str)->i32 { match p {"high"=>0,"medium"=>1,_=>2} }
+fn minimum_session(t:&Task)->i64 { t.min_session.clamp(5,180) }
 fn task_fits(t:&Task,w:&Window)->bool {
     if w.kind=="locked" || !w.allowed.iter().any(|x|x==&t.kind) { return false; }
     match t.kind.as_str() {
@@ -190,7 +191,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     });
     for kind in ["deep_work","flexible"]{
         for t in eligible.iter().filter(|t|t.kind==kind){
-            let mut left=t.estimate;let min=t.min_session.max(25);let mut compatible=false;
+            let mut left=t.estimate;let min=minimum_session(t);let mut compatible=false;
             for si in 0..slots.len(){
                 if left<=0{break;}let slot=slots[si].clone();let w=&windows[slot.window];
                 if !task_fits(t,w){continue;}compatible=true;
@@ -234,13 +235,14 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
           scheduled_minutes:done,remaining_minutes:t.estimate-done,reason:reasons.get(&t.id).cloned().unwrap_or_else(||"capacity_or_no_compatible_window".into())});}}
     let allocated_minutes:i64=sessions.iter().map(|x|x.duration_minutes).sum();
     let remaining_minutes=(available_minutes-allocated_minutes).max(0);
+    let unscheduled_count=unscheduled.len();
     let mut warnings=Vec::new();
     if windows.is_empty(){warnings.push("Chưa có khoảng thời gian khả dụng phù hợp với ngày và ngữ cảnh đã chọn.".into());}
     if eligible.iter().any(|t|!t.due_date.is_empty()&&t.due_date<input.day){
         warnings.push("Có công việc đã quá hạn; Preview chỉ đề xuất thời gian còn khả dụng.".into());}
     Ok(PreviewResult{day:input.day,context:input.context,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
-        unscheduled_tasks:eligible.iter().filter(|t|t.estimate>*allocated.get(&t.id).unwrap_or(&0)).count()}})
+        unscheduled_tasks:unscheduled_count}})
 }
 
 #[cfg(test)]
@@ -258,5 +260,13 @@ mod tests{
   let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),priority:"high".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["deep_work".into()],capacity:120};
   assert!(!task_fits(&t,&w));
+ }
+ #[test]fn flexible_minimum_session_respects_user_value(){
+  let t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:10,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  assert_eq!(minimum_session(&t),10);
+ }
+ #[test]fn minimum_session_is_clamped_to_valid_range(){
+  let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:1,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  assert_eq!(minimum_session(&t),5); t.min_session=999; assert_eq!(minimum_session(&t),180);
  }
 }

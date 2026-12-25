@@ -54,7 +54,7 @@ export type ActivityColor = "blue" | "red" | "green" | "white" | "yellow" | "";
 export interface Routine {
   id: string; title: string; start_time: string; duration_minutes: number; weekdays: number[];
   category_id: string | null; project_task_id: string | null; active_from: string; active_until: string;
-  enabled: boolean; color_key: ActivityColor; sort_order: number; occurrence?: RoutineOccurrence;
+  enabled: boolean; color_key: ActivityColor; sort_order: number; reminder_minutes_before: number; occurrence?: RoutineOccurrence;
 }
 export interface RoutineOccurrence {
   id: string; routine_id: string; day: string; content_title: string; content_url: string;
@@ -62,7 +62,7 @@ export interface RoutineOccurrence {
 }
 export interface DailyEvent {
   id: string; day: string; start_time: string; end_time: string; title: string; details: string;
-  project_task_id: string | null; color_key: ActivityColor; done: boolean;
+  project_task_id: string | null; color_key: ActivityColor; done: boolean; reminder_minutes_before: number;
 }
 
 export const BUILTIN = ["todo", "doing", "done"];
@@ -316,7 +316,7 @@ export class Store {
       category_id:(r.payload.category_id as string|null)??null, project_task_id:(r.payload.project_task_id as string|null)??null,
       active_from:String(r.payload.active_from??""), active_until:String(r.payload.active_until??""),
       enabled:r.payload.enabled===1||r.payload.enabled===true, color_key:(r.payload.color_key as ActivityColor)??"blue",
-      sort_order:Number(r.payload.sort_order??0),
+      sort_order:Number(r.payload.sort_order??0), reminder_minutes_before:Number(r.payload.reminder_minutes_before??0),
     })).filter(r=>r.enabled && (!r.active_from||r.active_from<=day) && (!r.active_until||r.active_until>=day) && r.weekdays.includes(weekday));
     const occurrences = new Map<string,RoutineOccurrence>(this.live("routine_occurrence",(r):RoutineOccurrence=>({
       id:r.id,routine_id:String(r.payload.routine_id??""),day:String(r.payload.day??""),
@@ -331,17 +331,21 @@ export class Store {
       id:r.id,day:String(r.payload.day??""),start_time:String(r.payload.start_time??""),
       end_time:String(r.payload.end_time??""),title:String(r.payload.title??""),details:String(r.payload.details??""),
       project_task_id:(r.payload.project_task_id as string|null)??null,color_key:(r.payload.color_key as ActivityColor)??"",
-      done:r.payload.done===1||r.payload.done===true,
+      done:r.payload.done===1||r.payload.done===true,reminder_minutes_before:Number(r.payload.reminder_minutes_before??0),
     })).filter(e=>e.day===day).sort((a,b)=>a.start_time.localeCompare(b.start_time));
   }
   saveDailyEvent(input: Omit<DailyEvent,"id"|"done"> & {id?:string;done?:boolean}): string {
     const id=input.id??uuid();
     this.save("daily_event",id,{origin_device:this.deviceId,day:input.day,start_time:input.start_time,end_time:input.end_time,
-      title:input.title,details:input.details,project_task_id:input.project_task_id,color_key:input.color_key,done:input.done?1:0,created_at:this.now()});
+      title:input.title,details:input.details,project_task_id:input.project_task_id,color_key:input.color_key,done:input.done?1:0,reminder_minutes_before:input.reminder_minutes_before??0,created_at:this.now()});
     return id;
   }
   setDailyEventDone(id:string,done:boolean):void {
     const r=this.recs.get(key("daily_event",id)); if(r&&!r.deleted)this.save("daily_event",id,{...r.payload,done:done?1:0,done_at:done?this.now():null});
+  }
+  updateRoutineReminder(id:string,minutes:number):void {
+    const r=this.recs.get(key("routine_template",id)); if(!r||r.deleted)return;
+    this.save("routine_template",id,{...r.payload,reminder_minutes_before:Math.max(0,Math.min(1440,Math.round(minutes)))});
   }
   saveRoutineOccurrence(input: Omit<RoutineOccurrence,"id"> & {id?:string}):void {
     const id=input.id??`${input.routine_id}:${input.day}`;

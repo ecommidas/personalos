@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
--- Task reminders + Daily reminders (daily:<kind>:<id>:<date>) share this queue.
+-- Project Task reminders only; one reminder row per Project Task.
 CREATE TABLE IF NOT EXISTS reminders (
   task_id    TEXT PRIMARY KEY,
   fire_at    INTEGER NOT NULL,            -- ms UTC

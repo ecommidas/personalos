@@ -32,19 +32,19 @@ Tất cả dòng phải báo `OK`. Bài kiểm tra ghi vài bản ghi `smoke-…
 ## Trang web Kế hoạch cho iPhone
 
 Worker phục vụ luôn trang web tại cùng địa chỉ (`https://personalos-sync.<tên>.workers.dev`). Mã nguồn ở `web/`,
-bản đã build nằm sẵn trong `public/` nên chỉ cần `npm run deploy` là có trang web.
+mã nguồn ở `web/`; lệnh `npm run deploy` tự build giao diện mới nhất vào `public/` trước khi triển khai Worker.
 
 Trên iPhone: mở địa chỉ bằng Safari → nhập mật khẩu đồng bộ → **Chia sẻ → Thêm vào Màn hình chính** để mở như một ứng dụng.
-Trang có 3 màn hình (Hôm nay, Danh sách, Bảng), thêm/sửa/xóa việc, việc con, đổi trạng thái, section, chủ đề, ngày và ghi chú.
+Trang có 4 màn hình: **Dashboard**, **Daily**, **Project** và **All**. Có thể thêm/sửa/xóa việc, việc con, đổi trạng thái, section, chủ đề, ngày và ghi chú.
 Cần có mạng khi dùng; thay đổi chưa gửi được sẽ được giữ lại trên máy và gửi khi có mạng.
 
-Sửa giao diện web: `npm run web:check` (kiểm tra kiểu), `npm run web:build` (build vào `public/`), rồi `npm run deploy`.
+Sửa giao diện web: `npm run web:check` (kiểm tra kiểu), `npm run web:build` (build vào `public/`). `npm run deploy` luôn build lại giao diện trước khi deploy.
 
 Kiểm tra chéo PC ↔ web (cần Rust, xem `test/web-e2e.mts`): ứng dụng PC đẩy dữ liệu, trang web đọc và sửa, rồi PC kéo về.
 
 ## Nhắc việc bằng thông báo đẩy (iPhone)
 
-Việc có **"Nhắc lúc"** (đặt ở form việc trên PC hoặc iPhone) sẽ báo vào đúng giờ trong ngày hạn (hoặc ngày lên lịch). Có thêm
+Chỉ **Project Task** có **"Nhắc lúc"** mới tạo push notification (đặt ở form Project Task trên Windows hoặc iPhone). Giờ nhắc lấy từ `remind_time` của Project Task và gửi vào ngày hạn (nếu có), nếu không thì ngày lên lịch. Một Project Task chỉ tạo một thông báo, không phụ thuộc có bao nhiêu thẻ Daily liên kết. Daily Routine/Event không tạo thông báo riêng để tránh trùng lặp. Có thêm
 bản **tóm tắt việc hôm nay mỗi sáng** (tùy chọn). Máy chủ kiểm tra mỗi phút bằng Cron Trigger rồi gửi Web Push (mã hóa chuẩn
 RFC 8291, ký VAPID). Làm một lần:
 

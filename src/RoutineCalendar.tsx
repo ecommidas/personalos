@@ -185,6 +185,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
           </article>;
         })}
         {rawSchedules.map(session=><article key={session.id} className={"daily-event "+(sessionDraft?.id===session.id?"editing":"")} style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} title="Auto Scheduler session">
+          <label className="daily-event-check"><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
           <div className="daily-event-main"><b>{session.tasks.length>1?"Micro Tasks":session.title}</b><small>{session.tasks.map(t=>t.title+" · "+t.minutes+"′").join(", ")}</small></div>
           {session.tasks.length===1&&<button className="daily-event-edit" onClick={()=>onOpenTask(session.tasks[0].task_id)}>Project ↗</button>}
           <button className="daily-event-edit" onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Sửa giờ</button>

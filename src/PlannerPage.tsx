@@ -5,6 +5,7 @@ import { fmtDuration } from "./format";
 import { MonthView, WeekView, type Handlers } from "./PlannerViews";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
+import HorizonScheduler from "./HorizonScheduler";
 import RoutineCalendar from "./RoutineCalendar";
 import TimelineView from "./TimelineView";
 import { Icon, Popover } from "./ui";
@@ -79,6 +80,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [q, setQ] = useState("");
   const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
   const [schedulerPreview, setSchedulerPreview] = useState<SchedulerPreview | null>(null);
+  const [horizonOpen,setHorizonOpen]=useState(false);
   const [schedulerContext, setSchedulerContext] = useState<"home" | "outside" | "">("");
   const [schedulerBusy, setSchedulerBusy] = useState(false);
   const [schedulerRefresh, setSchedulerRefresh] = useState(0);
@@ -287,6 +289,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
               <option value="">Theo từng khung giờ</option><option value="home">Mặc định ở nhà</option><option value="outside">Mặc định ở ngoài</option>
             </select>
             <button className="tbtn add" disabled={schedulerBusy} onClick={runSchedulerPreview}>{schedulerBusy ? "Đang tính…" : "Auto Schedule Preview"}</button>
+            <button className="tbtn" onClick={()=>setHorizonOpen(true)}>Xếp lịch tuần / tháng</button>
           </>}
           <span className="psum">
             {total > 0 ? <><b>{done}/{total}</b> xong · ≈ {fmtDuration(estDone * 60000)} / {fmtDuration(est * 60000)}</> : (isCal ? "Chưa có việc trong kỳ này" : "Không có việc nào khớp")}
@@ -389,6 +392,8 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
 
+      {horizonOpen&&<HorizonScheduler day={selectedDay<today?today:selectedDay} onClose={()=>setHorizonOpen(false)}
+        onApplied={()=>{setSchedulerPreview(null);setSchedulerRefresh(v=>v+1);refresh();}} notify={notify}/>}
       {drawer && (
         <TaskDrawer
           key={drawer.id ?? "new"}
@@ -396,6 +401,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           defaultDate={isCal ? (view === "day" ? toYmd(anchor) : today) : ""}
           cats={cats}
           sections={sections}
+          projectTopics={projectTopics}
           statuses={statuses}
           onClose={() => setDrawer(null)}
           onChanged={refresh}

@@ -33,6 +33,8 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
   const [adding,setAdding]=useState(false);
   const [newName,setNewName]=useState("");
   const [newTopic,setNewTopic]=useState("");
+  const [editingTopic,setEditingTopic]=useState<string|null>(null);
+  const [topicChoice,setTopicChoice]=useState("");
   const [renaming,setRenaming]=useState<{from:string;to:string}|null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const px = ZOOMS.find((z) => z[0] === zoom)![2];
@@ -112,7 +114,13 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
           </select></label>
           <button className="chipbtn" disabled={!newName.trim()}>Lưu</button><button type="button" className="chipbtn" onClick={()=>{setAdding(false);setNewName("");setNewTopic("");}}>Hủy</button>
         </form>:<button className="chipbtn" onClick={()=>setAdding(true)}>+ Thêm Project</button>}
+        <button className="chipbtn" disabled={selected.size!==1} onClick={()=>{const name=[...selected][0];setEditingTopic(name);setTopicChoice(projectTopics[name]??"");}}>Đổi chủ đề</button>
         <button className="chipbtn" disabled={!selected.size} onClick={deleteProjects}>Xóa Project đã chọn ({selected.size})</button>
+        {editingTopic&&<form className="tl-project-add" onSubmit={e=>{e.preventDefault();const name=editingTopic;void run(async()=>{await api.manageProjects("set_topic",[name],null,topicChoice||null);setEditingTopic(null);});}}>
+          <label>Chủ đề của {editingTopic} <select value={topicChoice} onChange={e=>setTopicChoice(e.target.value)}>
+            <option value="">Chưa liên kết</option>{topics.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+          </select></label><button className="chipbtn">Lưu</button><button type="button" className="chipbtn" onClick={()=>setEditingTopic(null)}>Hủy</button>
+        </form>}
         <div className="seg-btns" role="tablist" aria-label="Thang thời gian">
           {ZOOMS.map(([z, l]) => (
             <button key={z} role="tab" aria-selected={zoom === z} className={zoom === z ? "chipbtn on" : "chipbtn"} onClick={() => setZoom(z)}>{l}</button>
@@ -152,10 +160,7 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
                   onChange={e=>setRenaming({from:name,to:e.target.value})} onBlur={renameProject}
                   onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setRenaming(null);}}/>:
                   <span title={name?"Nhấp đúp để đổi tên Project":undefined} onDoubleClick={name?()=>setRenaming({from:name,to:name}):undefined}>{name || "Chưa phân section"}</span>}
-                {name&&<label>Chủ đề <select aria-label={"Chủ đề của "+name} value={projectTopics[name]??""}
-                  onChange={e=>{const topic=e.target.value;void run(()=>api.manageProjects("set_topic",[name],null,topic||null));}}>
-                  <option value="">Chưa liên kết</option>{topics.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
-                </select></label>}
+                {name&&<small> · {topics.find(t=>t.id===projectTopics[name])?.name??"Chưa liên kết"}</small>}
               </div>
               {items.map((t) => {
                 const r = rangeOf(t);

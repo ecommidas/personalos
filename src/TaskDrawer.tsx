@@ -11,6 +11,7 @@ export default function TaskDrawer({
   defaultDate,
   cats,
   sections = [],
+  projectTopics = {},
   statuses = ["todo", "doing", "done"],
   onClose,
   onChanged,
@@ -20,6 +21,7 @@ export default function TaskDrawer({
   defaultDate: string;
   cats: Category[];
   sections?: string[];
+  projectTopics?: Record<string,string>;
   statuses?: TaskStatus[];
   onClose: () => void;
   onChanged: () => void;
@@ -41,6 +43,10 @@ export default function TaskDrawer({
   const [schedulingType, setSchedulingType] = useState<"deep_work" | "flexible" | "micro">("flexible");
   const [priority, setPriority] = useState<"high" | "medium" | "low">("medium");
   const [minSession, setMinSession] = useState(25);
+  const [maxSession,setMaxSession]=useState(60);
+  const [maxPerDay,setMaxPerDay]=useState(1);
+  const [autoSchedule,setAutoSchedule]=useState(true);
+  const [completed,setCompleted]=useState(0);
   const [executionMode, setExecutionMode] = useState<"scheduled" | "background">("scheduled");
   const [items, setItems] = useState<TaskItem[]>([]);
   const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
@@ -51,6 +57,8 @@ export default function TaskDrawer({
     const d = await api.taskDetail(tid);
     setTitle(d.card.title);
     setDate(d.card.planned_date ?? "");
+    setAutoSchedule(!d.card.planned_date);
+    setCompleted(d.card.completed_minutes??0);
     setCat(d.card.category_id ?? "");
     setEst(d.card.est_minutes);
     setNotes(d.card.notes ?? "");
@@ -62,6 +70,8 @@ export default function TaskDrawer({
     setSchedulingType(d.card.scheduling_type ?? "flexible");
     setPriority(d.card.priority ?? "medium");
     setMinSession(d.card.min_session_minutes ?? 25);
+    setMaxSession(d.card.max_session_minutes ?? 180);
+    setMaxPerDay(d.card.max_sessions_per_day ?? 0);
     setExecutionMode(d.card.execution_mode ?? "scheduled");
     try {
       const r = d.card.recur ? (JSON.parse(d.card.recur) as { freq: "daily" | "weekly" | "monthly"; interval?: number; days?: number[] }) : null;
@@ -77,14 +87,15 @@ export default function TaskDrawer({
 
   const save = () =>
     run(async () => {
-      const anchor = due || date;
+      if(maxSession<minSession) throw new Error("Phiên tối đa phải lớn hơn hoặc bằng phiên tối thiểu");
+      const anchor = due || (autoSchedule ? "" : date);
       if (freq !== "none" && !anchor) throw new Error("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
       const recur = freq === "none" ? "" : JSON.stringify({
         freq, interval: Math.max(1, interval),
         ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
         ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
       });
-      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, priority, min_session_minutes: minSession, execution_mode: executionMode });
+      const tid = await api.saveTask({ id, title, category_id: (section ? projectTopics[section] : cat) || null, est_minutes: est, planned_date: autoSchedule ? "" : date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, priority, min_session_minutes: minSession, max_session_minutes:maxSession, max_sessions_per_day:maxPerDay, execution_mode: executionMode });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -101,33 +112,34 @@ export default function TaskDrawer({
 
   return (
     <Modal title={id ? "Chi tiết việc" : "Việc mới"} onClose={onClose}>
+      {id&&<p className="hint">Đã hoàn thành {completed}/{est} phút theo các phiên đã đánh dấu.</p>}
       <label className="fld">Tên việc
         <input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
       </label>
       <div className="row-inline">
         <label className="fld">Ngày
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <input type="date" value={date} disabled={autoSchedule} onChange={(e) => setDate(e.target.value)} />
         </label>
-        <label className="fld">Chủ đề
+        {!section&&<label className="fld">Chủ đề (ngoài Project)
           <select value={cat} onChange={(e) => setCat(e.target.value)}>
-            <option value="">Không chọn</option>
-            {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value="">Không chọn</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="fld">Ước lượng (phút)
           <input type="number" min={1} max={1440} value={est} onChange={(e) => setEst(Math.max(1, Number(e.target.value) || 1))} />
         </label>
       </div>
-      <button className="link left" onClick={() => setDate("")} disabled={!date}>Bỏ ngày (chuyển về “Chưa lên lịch”)</button>
+      <label><input type="checkbox" checked={autoSchedule} disabled={freq!=="none"} onChange={e=>setAutoSchedule(e.target.checked)}/> Tự phân bổ bằng Auto Schedule</label>
       <div className="row-inline">
         <label className="fld">Trạng thái
           <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
             {(statuses.includes(status) ? statuses : [...statuses, status]).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
           </select>
         </label>
-        <label className="fld">Section
-          <input list="task-sections" value={section} maxLength={60} placeholder="Không có" onChange={(e) => setSection(e.target.value)} />
-          <datalist id="task-sections">{sections.map((x) => <option key={x} value={x} />)}</datalist>
+        <label className="fld">Project
+          <select value={section} onChange={e=>setSection(e.target.value)}>
+            <option value="">Ngoài Project</option>{[...new Set([...sections,...(section?[section]:[])])].filter(Boolean).map(x=><option key={x} value={x}>{x}</option>)}
+          </select>
         </label>
         <label className="fld">Bắt đầu
           <input type="date" value={start} max={due || undefined} onChange={(e) => setStart(e.target.value)} />
@@ -138,7 +150,7 @@ export default function TaskDrawer({
       </div>
       <div className="row-inline">
         <label className="fld">Lặp lại
-          <select value={freq} onChange={(e) => setFreq(e.target.value as typeof freq)}>
+          <select value={freq} onChange={(e) => {setFreq(e.target.value as typeof freq);if(e.target.value!=="none")setAutoSchedule(false);}}>
             <option value="none">Không lặp</option>
             <option value="daily">Hằng ngày</option>
             <option value="weekly">Hằng tuần</option>
@@ -190,9 +202,14 @@ export default function TaskDrawer({
           </select>
         </label>
         <label className="fld">Phiên tối thiểu (phút)
-          <input type="number" min={5} max={180} step={5} value={minSession} onChange={(e) => setMinSession(Math.max(5, Math.min(180, Number(e.target.value) || 5)))} />
+          <input type="number" min={5} max={180} step={1} value={minSession} onChange={(e) => setMinSession(Math.max(5, Math.min(180, Number(e.target.value) || 5)))} />
         </label>
       </div>
+      {schedulingType!=="micro"&&<div className="row-inline">
+        <label className="fld">Phiên tối đa (phút)<input type="number" min={5} max={180} value={maxSession} onChange={e=>setMaxSession(Math.max(5,Math.min(180,Number(e.target.value)||5)))}/></label>
+        <label className="fld">Số phiên tối đa/ngày<input type="number" min={0} max={12} value={maxPerDay} onChange={e=>setMaxPerDay(Math.max(0,Math.min(12,Number(e.target.value)||0)))}/></label>
+        <small className="hint">0 = không giới hạn. Đặt 30 phút và 1 phiên/ngày để trải đều.</small>
+      </div>}
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>

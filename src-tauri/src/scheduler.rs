@@ -46,7 +46,7 @@ pub struct PreviewResult {
 #[derive(Clone)]
 struct Task {
     id: String, title: String, estimate: i64, kind: String, priority: String,
-    min_session: i64, start_date: String, due_date: String, sort_order: i64, created_at: i64,
+    min_session: i64, max_session: i64, max_per_day: i64, start_date: String, due_date: String, sort_order: i64, created_at: i64,
 }
 #[derive(Clone)]
 struct Window { start: i64, end: i64, kind: String, allowed: Vec<String>, capacity: i64 }
@@ -189,6 +189,9 @@ fn replace_window(windows:&mut Vec<Window>,start:i64,end:i64) {
 }
 
 pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
+    preview_with_reserved(sh,input,None)
+}
+fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<String,i64>>)->Result<PreviewResult,String>{
     let date=NaiveDate::parse_from_str(&input.day,"%Y-%m-%d").map_err(|_|"Ngày lập lịch không hợp lệ")?;
     if input.day < planner::date_string(0) { return Err("Auto Scheduler chỉ lập kế hoạch từ hôm nay trở đi; không thay đổi ngày trong quá khứ.".into()); }
     if let Some(c)=input.context.as_deref(){if !["home","outside"].contains(&c){return Err("Ngữ cảnh phải là home hoặc outside".into());}}
@@ -209,14 +212,17 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         let raw=conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'",[],|r|r.get::<_,String>(0))
             .unwrap_or_else(|_|r#"{"templates":[],"exceptions":[]}"#.to_string());
         let config:Value=serde_json::from_str(&raw).unwrap_or_else(|_|serde_json::json!({"templates":[],"exceptions":[]}));
-        let allocated_filter=" AND (ss.day<>?1 OR ss.start_time<=?2 OR ss.source<>'scheduler' OR ss.locked=1)";
-        let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.priority,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at
+        let allocated_filter=if reserved.is_some(){ " AND (?1 IS NOT NULL AND ?2 IS NOT NULL)" }else{ " AND (ss.day<>?1 OR ss.start_time<=?2 OR ss.source<>'scheduler' OR ss.locked=1)" };
+        let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.priority,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at,t.max_session_minutes,t.max_sessions_per_day
           FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled' AND t.planned_date=''
             AND (t.est_minutes<=0 OR t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0))
           ORDER BY t.due_date, CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, t.sort_order, t.created_at, t.id")).map_err(|e|e.to_string())?;
         let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,kind:r.get(3)?,priority:r.get(4)?,
-          min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?})).map_err(|e|e.to_string())?;
-        let mut ts=Vec::new();for row in rows{ts.push(row.map_err(|e|e.to_string())?);} (config,ts)
+          min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?,max_session:r.get(10)?,max_per_day:r.get(11)?})).map_err(|e|e.to_string())?;
+        let mut ts=Vec::new();for row in rows{let mut t=row.map_err(|e|e.to_string())?;
+            if let Some(r)=reserved{t.estimate=(t.estimate-r.get(&t.id).copied().unwrap_or(0)).max(0);}
+            if t.estimate>0{ts.push(t);}
+        } (config,ts)
     };
     let mut windows=Vec::new();
     let mut blockers=Vec::new();
@@ -254,8 +260,8 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     for r in routines::list_day(sh,&input.day)?{if let Some(a)=parse_time(&r.start_time){blockers.push((a,(a+r.duration_minutes).min(1440)));}}
     {
         let conn=lock_db(sh);
-        let mut st=conn.prepare("SELECT start_time,end_time FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (source<>'scheduler' OR locked=1 OR start_time<=?2)").map_err(|e|e.to_string())?;
-        let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
+        let mut st=conn.prepare("SELECT start_time,end_time FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (?3=1 OR source<>'scheduler' OR locked=1 OR start_time<=?2)").map_err(|e|e.to_string())?;
+        let rows=st.query_map(rusqlite::params![input.day,cutoff,reserved.is_some() as i64],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
         for row in rows { let (a,b)=row.map_err(|e|e.to_string())?; if let (Some(a),Some(b))=(parse_time(&a),parse_time(&b)){blockers.push((a,b));} }
     }
     for e in daily_events::list_day(sh,&input.day)?{if daily_events::is_availability_event(&e){continue;} if let (Some(a),Some(b))=(parse_time(&e.start_time),parse_time(&e.end_time)){blockers.push((a,b));}}
@@ -287,6 +293,10 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let mut eligible=Vec::new();
     let mut excluded=Vec::new();
     for t in tasks{
+        if reserved.is_some() && !t.due_date.is_empty() && t.due_date<input.day {
+            excluded.push(UnscheduledTask{task_id:t.id,title:t.title,requested_minutes:t.estimate,scheduled_minutes:0,remaining_minutes:t.estimate,reason:"past_deadline".into()});
+            continue;
+        }
         if t.estimate<=0{
             excluded.push(UnscheduledTask{task_id:t.id,title:t.title,requested_minutes:t.estimate.max(0),scheduled_minutes:0,remaining_minutes:t.estimate.max(0),reason:"missing_estimate".into()});
             continue;
@@ -303,6 +313,12 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         ad.cmp(bd).then(priority_rank(&a.priority).cmp(&priority_rank(&b.priority)))
           .then(a.sort_order.cmp(&b.sort_order)).then(a.created_at.cmp(&b.created_at)).then(a.id.cmp(&b.id))
     });
+    let mut daily_counts:HashMap<String,i64>={
+        let conn=lock_db(sh);
+        let mut st=conn.prepare("SELECT sst.task_id,COUNT(*) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE ss.day=?1 AND ss.deleted=0 AND (?3=1 OR ss.source<>'scheduler' OR ss.locked=1 OR ss.start_time<=?2) GROUP BY sst.task_id").map_err(|e|e.to_string())?;
+        let rows=st.query_map(rusqlite::params![input.day,cutoff,reserved.is_some() as i64],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
+        let mut counts=HashMap::new();for row in rows{let (id,n)=row.map_err(|e|e.to_string())?;counts.insert(id,n);} counts
+    };
     for kind in ["deep_work","flexible"]{
         for t in eligible.iter().filter(|t|t.kind==kind){
             let mut left=t.estimate;let min=minimum_session(t);let mut compatible=false;
@@ -312,16 +328,16 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
                 (window_fit_rank(t,w),slot.start,slot.end-slot.start)
             });
             for si in order{
-                if left<=0{break;}let slot=slots[si].clone();let w=&windows[slot.window];
+                if left<=0 || (t.max_per_day>0 && daily_counts.get(&t.id).copied().unwrap_or(0)>=t.max_per_day){break;}let slot=slots[si].clone();let w=&windows[slot.window];
                 if !task_fits(t,w){continue;}compatible=true;
-                let room=(slot.end-slot.start).min(capacity[slot.window]);
+                let room=(slot.end-slot.start).min(capacity[slot.window]).min(t.max_session.clamp(5,180));
                 let take=if kind=="deep_work"{deep_work_take(left,room,min)}else{flexible_take(left,room,min)};
                 if take<=0{continue;}
                 let end=slot.start+take;
                 sessions.push(ProposedSession{start_time:fmt_time(slot.start),end_time:fmt_time(end),duration_minutes:take,
                   availability_type:w.kind.clone(),scheduling_type:kind.into(),title:t.title.clone(),
                   tasks:vec![TaskAllocation{task_id:t.id.clone(),title:t.title.clone(),minutes:take}]});
-                *allocated.entry(t.id.clone()).or_insert(0)+=take;left-=take;capacity[slot.window]-=take;
+                *allocated.entry(t.id.clone()).or_insert(0)+=take;*daily_counts.entry(t.id.clone()).or_insert(0)+=1;left-=take;capacity[slot.window]-=take;
                 // Five-minute transition buffer is kept outside the work session.
                 slots[si].start=(end+5).min(slots[si].end);
             }
@@ -388,13 +404,79 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
 
 #[derive(Deserialize)]
 pub struct ApplyInput { pub day: String, #[serde(default)] pub context: Option<String>, #[serde(default)] pub choices: Vec<SlotChoice> }
+#[derive(Deserialize)]
+pub struct HorizonInput { pub day:String, pub days:u32, #[serde(default)] pub context:Option<String> }
+#[derive(Serialize)]
+pub struct HorizonResult {
+    pub day:String, pub days:u32, pub context:Option<String>, pub previews:Vec<PreviewResult>,
+    pub remaining:Vec<UnscheduledTask>,
+}
+
+/// Plan one day at a time, reserving proposed minutes in memory. Existing sessions stay intact.
+pub fn preview_horizon(sh:&Shared,input:HorizonInput)->Result<HorizonResult,String>{
+    if !(1..=31).contains(&input.days){return Err("Khoảng lập lịch phải từ 1 đến 31 ngày".into());}
+    let start=NaiveDate::parse_from_str(&input.day,"%Y-%m-%d").map_err(|_|"Ngày lập lịch không hợp lệ")?;
+    let mut reserved:HashMap<String,i64>=HashMap::new();
+    let mut requested:HashMap<String,(String,i64,String)>=HashMap::new();
+    let mut previews=Vec::new();
+    for offset in 0..input.days {
+        let day=start.checked_add_signed(chrono::Duration::days(offset as i64)).ok_or("Ngày vượt giới hạn")?.format("%Y-%m-%d").to_string();
+        let preview=preview_with_reserved(sh,PreviewInput{day,context:input.context.clone(),choices:vec![]},Some(&reserved))?;
+        if offset==0 {
+            for t in &preview.unscheduled {requested.insert(t.task_id.clone(),(t.title.clone(),t.requested_minutes,t.reason.clone()));}
+            for session in &preview.sessions {for t in &session.tasks {
+                let entry=requested.entry(t.task_id.clone()).or_insert((t.title.clone(),0,"capacity_or_min_session".into()));
+                entry.1+=t.minutes;
+            }}
+            // A partly scheduled task already has its full requested amount in unscheduled.
+            for t in &preview.unscheduled {requested.insert(t.task_id.clone(),(t.title.clone(),t.requested_minutes,t.reason.clone()));}
+        }
+        for session in &preview.sessions {for t in &session.tasks {*reserved.entry(t.task_id.clone()).or_insert(0)+=t.minutes;}}
+        previews.push(preview);
+    }
+    let mut remaining:Vec<_>=requested.into_iter().filter_map(|(id,(title,total,reason))|{
+        let scheduled=reserved.get(&id).copied().unwrap_or(0);
+        if scheduled>=total && total>0 {None} else {Some(UnscheduledTask{task_id:id,title,requested_minutes:total,scheduled_minutes:scheduled,remaining_minutes:(total-scheduled).max(0),reason})}
+    }).collect();
+    remaining.sort_by(|a,b|a.title.cmp(&b.title).then(a.task_id.cmp(&b.task_id)));
+    Ok(HorizonResult{day:input.day,days:input.days,context:input.context,previews,remaining})
+}
+
+/// Add only the previewed new sessions. Manual, locked and existing scheduled sessions are preserved.
+pub fn apply_horizon(sh:&Shared,input:HorizonInput)->Result<AppliedResult,String>{
+    let proposal=preview_horizon(sh,input)?;
+    let conn=lock_db(sh);
+    let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
+    let run_id=uuid::Uuid::new_v4().to_string();
+    let now=crate::db::now_ms();
+    tx.execute("INSERT INTO schedule_runs(id,day,context,algorithm_version,applied_at) VALUES(?1,?2,?3,2,?4)",
+        rusqlite::params![run_id,proposal.day,proposal.context,now]).map_err(|e|e.to_string())?;
+    let mut sessions_created=0;
+    let mut task_links_created=0;
+    for day in proposal.previews {
+        for session in day.sessions {
+            let id=uuid::Uuid::new_v4().to_string();
+            let first=session.tasks.first().map(|t|t.task_id.clone());
+            tx.execute("INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,run_id) VALUES(?1,?2,?3,?4,?5,?6,'scheduler',1,0,?7,?7,?8)",
+                rusqlite::params![id,first,day.day,session.start_time,session.end_time,session.duration_minutes,now,run_id]).map_err(|e|e.to_string())?;
+            for t in session.tasks {
+                tx.execute("INSERT INTO schedule_session_tasks(session_id,task_id,minutes) VALUES(?1,?2,?3)",
+                    rusqlite::params![id,t.task_id,t.minutes]).map_err(|e|e.to_string())?;
+                task_links_created+=1;
+            }
+            sessions_created+=1;
+        }
+    }
+    tx.commit().map_err(|e|e.to_string())?;
+    Ok(AppliedResult{run_id,day:proposal.day,sessions_created,task_links_created,preserved_sessions:0})
+}
 #[derive(Serialize)]
 pub struct AppliedResult { pub run_id: String, pub day: String, pub sessions_created: usize, pub task_links_created: usize, pub preserved_sessions: usize }
 #[derive(Serialize)]
 pub struct StoredSession {
     pub id:String, pub task_id:Option<String>, pub title:String, pub day:String,
     pub start_time:String, pub end_time:String, pub duration_minutes:i64,
-    pub source:String, pub locked:bool, pub tasks:Vec<TaskAllocation>
+    pub source:String, pub locked:bool, pub done:bool, pub tasks:Vec<TaskAllocation>
 }
 pub fn apply(sh:&Shared,input:ApplyInput)->Result<AppliedResult,String>{
     let proposal=preview(sh,PreviewInput{day:input.day.clone(),context:input.context.clone(),choices:input.choices.clone()})?;
@@ -430,6 +512,12 @@ pub fn apply(sh:&Shared,input:ApplyInput)->Result<AppliedResult,String>{
 pub fn set_session_locked(sh:&Shared,id:&str,locked:bool)->Result<(),String>{
     let changed=lock_db(sh).execute("UPDATE schedule_sessions SET locked=?1,updated_at=?2 WHERE id=?3 AND deleted=0",
         rusqlite::params![if locked{1}else{0},crate::db::now_ms(),id]).map_err(|e|e.to_string())?;
+    if changed==0{return Err("Không tìm thấy phiên lịch".into());}
+    Ok(())
+}
+pub fn set_session_done(sh:&Shared,id:&str,done:bool)->Result<(),String>{
+    let changed=lock_db(sh).execute("UPDATE schedule_sessions SET done=?1,locked=CASE WHEN ?1=1 THEN 1 ELSE locked END,updated_at=?2 WHERE id=?3 AND deleted=0",
+        rusqlite::params![done as i64,crate::db::now_ms(),id]).map_err(|e|e.to_string())?;
     if changed==0{return Err("Không tìm thấy phiên lịch".into());}
     Ok(())
 }
@@ -545,15 +633,15 @@ pub fn delete_session(sh:&Shared,id:&str)->Result<(),String>{
 pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
     NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
     let conn=lock_db(sh);
-    let mut st=conn.prepare("SELECT ss.id,ss.task_id,COALESCE(t.title,''),ss.day,ss.start_time,ss.end_time,ss.duration_minutes,ss.source,ss.locked FROM schedule_sessions ss LEFT JOIN tasks t ON t.id=ss.task_id WHERE ss.day=?1 AND ss.deleted=0 ORDER BY ss.start_time,ss.id").map_err(|e|e.to_string())?;
-    let rows=st.query_map([day],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,String>(7)?,r.get::<_,i64>(8)?))).map_err(|e|e.to_string())?;
+    let mut st=conn.prepare("SELECT ss.id,ss.task_id,COALESCE(t.title,''),ss.day,ss.start_time,ss.end_time,ss.duration_minutes,ss.source,ss.locked,ss.done FROM schedule_sessions ss LEFT JOIN tasks t ON t.id=ss.task_id WHERE ss.day=?1 AND ss.deleted=0 ORDER BY ss.start_time,ss.id").map_err(|e|e.to_string())?;
+    let rows=st.query_map([day],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,String>(7)?,r.get::<_,i64>(8)?,r.get::<_,i64>(9)?))).map_err(|e|e.to_string())?;
     let mut out=Vec::new();
     for row in rows {
-        let (id,task_id,title,day,start_time,end_time,duration_minutes,source,locked)=row.map_err(|e|e.to_string())?;
+        let (id,task_id,title,day,start_time,end_time,duration_minutes,source,locked,done)=row.map_err(|e|e.to_string())?;
         let mut links=conn.prepare("SELECT sst.task_id,t.title,sst.minutes FROM schedule_session_tasks sst JOIN tasks t ON t.id=sst.task_id WHERE sst.session_id=?1 ORDER BY t.title").map_err(|e|e.to_string())?;
         let task_rows=links.query_map([&id],|r|Ok(TaskAllocation{task_id:r.get(0)?,title:r.get(1)?,minutes:r.get(2)?})).map_err(|e|e.to_string())?;
         let tasks=task_rows.map(|r|r.map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
-        out.push(StoredSession{id,task_id,title,day,start_time,end_time,duration_minutes,source,locked:locked!=0,tasks});
+        out.push(StoredSession{id,task_id,title,day,start_time,end_time,duration_minutes,source,locked:locked!=0,done:done!=0,tasks});
     }
     Ok(out)
 }
@@ -578,12 +666,12 @@ mod tests{
   assert_eq!(v.len(),2);
  }
  #[test]fn deep_work_never_uses_passive_window(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),priority:"high".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),priority:"high".into(),min_session:25,max_session:180,max_per_day:0,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["deep_work".into()],capacity:120};
   assert!(!task_fits(&t,&w));
  }
  #[test]fn flexible_minimum_session_respects_user_value(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:10,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:10,max_session:180,max_per_day:0,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   assert_eq!(minimum_session(&t),10);
  }
  #[test]fn flexible_work_never_creates_a_short_final_fragment(){
@@ -594,7 +682,7 @@ mod tests{
   assert_eq!(flexible_take(60,60,25),60);
  }
  #[test]fn micro_work_prefers_dedicated_micro_windows(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:15,kind:"micro".into(),priority:"medium".into(),min_session:5,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:15,kind:"micro".into(),priority:"medium".into(),min_session:5,max_session:180,max_per_day:0,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let micro=Window{start:600,end:720,kind:"micro".into(),allowed:vec!["micro".into()],capacity:120};
   let flex=Window{start:480,end:600,kind:"flexible".into(),allowed:vec!["micro".into()],capacity:120};
   assert!(window_fit_rank(&t,&micro)<window_fit_rank(&t,&flex));
@@ -618,19 +706,48 @@ mod tests{
   assert!(!context_matches("outside",Some("home")));
  }
  #[test]fn locked_windows_never_accept_tasks(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"flexible".into(),priority:"medium".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"flexible".into(),priority:"medium".into(),min_session:25,max_session:180,max_per_day:0,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let w=Window{start:480,end:600,kind:"locked".into(),allowed:vec!["flexible".into()],capacity:120};
   assert!(!task_fits(&t,&w));
  }
   #[test]fn flexible_prefers_flexible_windows_over_premium_focus_windows(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:30,kind:"flexible".into(),priority:"medium".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:30,kind:"flexible".into(),priority:"medium".into(),min_session:25,max_session:180,max_per_day:0,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let deep=Window{start:480,end:600,kind:"deep_work".into(),allowed:vec!["flexible".into()],capacity:120};
   let flex=Window{start:600,end:720,kind:"flexible".into(),allowed:vec!["flexible".into()],capacity:120};
   assert!(task_fits(&t,&deep)&&task_fits(&t,&flex));
   assert!(window_fit_rank(&t,&flex)<window_fit_rank(&t,&deep));
  }
  #[test]fn minimum_session_is_clamped_to_valid_range(){
-  let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:1,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:1,max_session:180,max_per_day:0,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   assert_eq!(minimum_session(&t),5); t.min_session=999; assert_eq!(minimum_session(&t),180);
  }
+}
+
+#[cfg(test)]
+mod horizon_tests {
+    use super::*;
+    use std::sync::{Mutex,atomic::{AtomicBool,AtomicU8,AtomicU64},Arc};
+    #[test]
+    fn fixed_thirty_minutes_spans_five_days_without_duplicates(){
+        let conn=crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        let config=serde_json::json!({"templates":[{"enabled":true,"weekdays":[1,2,3,4,5,6,7],
+            "start_time":"09:00","end_time":"11:00","availability_type":"flexible",
+            "allowed_task_types":["flexible"],"condition":"any"}],"exceptions":[]});
+        conn.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES('availability.v1',?1,1)",[config.to_string()]).unwrap();
+        conn.execute("INSERT INTO tasks(id,device_id,title,est_minutes,planned_date,min_session_minutes,max_session_minutes,max_sessions_per_day,created_at,updated_at)
+            VALUES('book','test','Read',150,'',30,30,1,1,1)",[]).unwrap();
+        let sh=Shared{state:AtomicU8::new(0),shutdown:AtomicBool::new(false),live:Mutex::new(Default::default()),
+            db:Mutex::new(conn),device_id:"test".into(),settings:Default::default(),url_ok:Arc::new(AtomicU64::new(0)),
+            url_fail:Arc::new(AtomicU64::new(0)),started_at_ms:0,data_dir:String::new(),config_dir:String::new(),handle:Mutex::new(None)};
+        let input=||HorizonInput{day:planner::date_string(1),days:5,context:None};
+        let p=preview_horizon(&sh,input()).unwrap();
+        assert!(p.remaining.is_empty());
+        for day in p.previews{assert_eq!(day.sessions.len(),1);assert_eq!(day.sessions[0].duration_minutes,30);}
+        assert_eq!(apply_horizon(&sh,input()).unwrap().sessions_created,5);
+        assert_eq!(apply_horizon(&sh,input()).unwrap().sessions_created,0);
+        let id:String=lock_db(&sh).query_row("SELECT id FROM schedule_sessions LIMIT 1",[],|r|r.get(0)).unwrap();
+        set_session_done(&sh,&id,true).unwrap();
+        let completed:i64=lock_db(&sh).query_row("SELECT SUM(t.minutes) FROM schedule_session_tasks t JOIN schedule_sessions s ON s.id=t.session_id WHERE s.done=1",[],|r|r.get(0)).unwrap();
+        assert_eq!(completed,30);
+    }
 }

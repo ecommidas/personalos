@@ -401,6 +401,14 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 21 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE tasks ADD COLUMN max_session_minutes INTEGER NOT NULL DEFAULT 180;
+            ALTER TABLE tasks ADD COLUMN max_sessions_per_day INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE schedule_sessions ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
+            PRAGMA user_version = 21;")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

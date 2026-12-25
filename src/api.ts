@@ -77,6 +77,9 @@ export type TaskCard = {
   scheduling_type: "deep_work" | "flexible" | "micro";
   priority: "high" | "medium" | "low";
   min_session_minutes: number;
+  max_session_minutes: number;
+  max_sessions_per_day: number;
+  completed_minutes: number;
   execution_mode: "scheduled" | "background";
 };
 /** "todo" | "doing" | "done", hoặc tên cột tự đặt trên Bảng. */
@@ -126,7 +129,8 @@ export type RoutineInput = {
 export type TaskItem = { id: string; title: string; done: boolean };
 export type TaskDetail = { card: TaskCard; items: TaskItem[] };
 export type AppliedSchedule = { run_id:string; day:string; sessions_created:number; task_links_created:number; preserved_sessions:number };
-export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; tasks:{task_id:string;title:string;minutes:number}[] };
+export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; done:boolean; tasks:{task_id:string;title:string;minutes:number}[] };
+export type HorizonPreview = { day:string; days:number; context:"home"|"outside"|null; previews:SchedulerPreview[]; remaining:SchedulerPreview["unscheduled"] };
 export type SchedulerPreview = {
   day: string; context: "home" | "outside" | null;
   choices: {start_time:string;end_time:string;context:"home"|"outside"}[];
@@ -303,7 +307,7 @@ export const api = {
   iosReport: (days: number) => invoke<IosReportDay[]>("get_ios_report", { days }),
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
-  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string; scheduling_type?: "deep_work" | "flexible" | "micro"; priority?: "high" | "medium" | "low"; min_session_minutes?: number; execution_mode?: "scheduled" | "background" }) => invoke<string>("save_task", { task }),
+  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string; scheduling_type?: "deep_work" | "flexible" | "micro"; priority?: "high" | "medium" | "low"; min_session_minutes?: number; max_session_minutes?: number; max_sessions_per_day?: number; execution_mode?: "scheduled" | "background" }) => invoke<string>("save_task", { task }),
   dailyEventsForDay: (day: string) => invoke<DailyEvent[]>("get_daily_events", { day }),
   importDailyEvents: (events: DailyEventInput[]) => invoke<number>("import_daily_events", { events }),
   syncAvailabilityDaily: (day:string, events:DailyEventInput[]) => invoke<number>("sync_availability_daily", {day,events}),
@@ -322,9 +326,12 @@ export const api = {
   syncStatus: () => invoke<SyncStatus>("get_sync_status"),
   saveSyncConfig: (url: string, password: string | null, enabled: boolean) => invoke<void>("save_sync_config", { url, password, enabled }),
   syncNow: () => invoke<SyncSummary>("sync_now"),
+  previewHorizon: (day:string, days:number, context:"home"|"outside"|null) => invoke<HorizonPreview>("preview_schedule_horizon",{input:{day,days,context}}),
+  applyHorizon: (day:string, days:number, context:"home"|"outside"|null) => invoke<AppliedSchedule>("apply_schedule_horizon",{input:{day,days,context}}),
   previewAutoSchedule: (day: string, context: "home" | "outside" | null, choices:SchedulerPreview["choices"]=[]) => invoke<SchedulerPreview>("preview_auto_schedule", { input: { day, context, choices } }),
   applyAutoSchedule: (day:string, context:"home"|"outside"|null, choices:SchedulerPreview["choices"]=[]) => invoke<AppliedSchedule>("apply_auto_schedule",{input:{day,context,choices}}),
   scheduleSessions: (day:string) => invoke<ScheduleSession[]>("get_schedule_sessions",{day}),
+  setScheduleSessionDone: (id:string,done:boolean) => invoke<void>("set_schedule_session_done",{id,done}),
   setScheduleSessionLocked: (id:string,locked:boolean) => invoke<void>("set_schedule_session_locked",{id,locked}),
   updateScheduleSessionTime: (id:string,startTime:string,endTime:string) => invoke<void>("update_schedule_session_time",{id,startTime,endTime}),
   deleteScheduleSession: (id:string) => invoke<void>("delete_schedule_session",{id}),

@@ -313,8 +313,20 @@ fn apply_auto_schedule(sh: State<'_, Arc<Shared>>, input: scheduler::ApplyInput)
     scheduler::apply(&sh, input)
 }
 #[tauri::command]
+fn preview_schedule_horizon(sh: State<'_, Arc<Shared>>, input: scheduler::HorizonInput) -> Result<scheduler::HorizonResult, String> {
+    scheduler::preview_horizon(&sh, input)
+}
+#[tauri::command]
+fn apply_schedule_horizon(sh: State<'_, Arc<Shared>>, input: scheduler::HorizonInput) -> Result<scheduler::AppliedResult, String> {
+    scheduler::apply_horizon(&sh, input)
+}
+#[tauri::command]
 fn set_schedule_session_locked(sh: State<'_, Arc<Shared>>, id: String, locked: bool) -> Result<(), String> {
     scheduler::set_session_locked(&sh, &id, locked)
+}
+#[tauri::command]
+fn set_schedule_session_done(sh: State<'_, Arc<Shared>>, id:String, done:bool) -> Result<(),String> {
+    scheduler::set_session_done(&sh,&id,done)
 }
 #[tauri::command]
 fn get_schedule_sessions(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<scheduler::StoredSession>, String> {
@@ -503,7 +515,7 @@ pub fn run() {
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_daily_events, import_daily_events, sync_availability_daily, set_daily_event_done, delete_daily_event,
-            preview_auto_schedule, apply_auto_schedule, get_schedule_sessions, set_schedule_session_locked, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
+            preview_auto_schedule, apply_auto_schedule, preview_schedule_horizon, apply_schedule_horizon, get_schedule_sessions, set_schedule_session_locked, set_schedule_session_done, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

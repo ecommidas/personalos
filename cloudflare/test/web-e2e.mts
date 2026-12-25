@@ -47,7 +47,7 @@ const web2Session = new Store(base, pw, memKV());
 await web2Session.pull();
 const syncedSession = web2Session.scheduleSessionsForDay(tmr).find(s => s.id === sessionId);
 check("sửa giờ/khóa trên web được đồng bộ sang thiết bị khác",
-  syncedSession?.start_time === "11:00" && syncedSession.end_time === "11:30" && syncedSession.locked && syncedSession.source === "manual",
+  !!syncedSession && syncedSession.start_time === "11:00" && syncedSession.end_time === "11:30" && syncedSession.locked && syncedSession.source === "manual",
   JSON.stringify(syncedSession));
 
 check("đọc việc lặp lại và giờ nhắc từ PC", web.task(ids.rec1)?.recur !== null && web.task(ids.rec1)?.remind_time === "08:15");

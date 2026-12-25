@@ -307,6 +307,77 @@ pub fn set_session_locked(sh:&Shared,id:&str,locked:bool)->Result<(),String>{
     if changed==0{return Err("Không tìm thấy phiên lịch".into());}
     Ok(())
 }
+
+fn clock_minutes(value:&str)->Option<i64>{
+ let mut parts=value.split(':');
+ let h=parts.next()?.parse::<i64>().ok()?;
+ let m=parts.next()?.parse::<i64>().ok()?;
+ if parts.next().is_some()||h<0||h>23||m<0||m>59{return None;}
+ Some(h*60+m)
+}
+pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Result<(),String>{
+ let start=clock_minutes(start_time).ok_or("Giờ bắt đầu không hợp lệ")?;
+ let end=clock_minutes(end_time).ok_or("Giờ kết thúc không hợp lệ")?;
+ if end<=start{return Err("Giờ kết thúc phải sau giờ bắt đầu".into());}
+ let duration=end-start;
+ if duration<5||duration>720{return Err("Thời lượng phiên phải từ 5 đến 720 phút".into());}
+ let (day,old_duration):(String,i64)={
+  let conn=lock_db(sh);
+  conn.query_row("SELECT day,duration_minutes FROM schedule_sessions WHERE id=?1 AND deleted=0",[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Không tìm thấy phiên lịch")?
+ };
+ let routines=routines::list_day(sh,&day)?;
+ for r in routines{
+  let a=clock_minutes(&r.start_time).unwrap_or(0);
+  let b=a+r.duration_minutes;
+  if start<b&&end>a{return Err(format!("Trùng Routine: {}",r.title));}
+ }
+ let events=daily_events::list_day(sh,&day)?;
+ for e in events{
+  let a=clock_minutes(&e.start_time).unwrap_or(0);
+  let b=clock_minutes(&e.end_time).unwrap_or(0);
+  if start<b&&end>a{return Err(format!("Trùng Daily Event: {}",e.title));}
+ }
+ let conn=lock_db(sh);
+ let collision:bool=conn.query_row(
+  "SELECT EXISTS(SELECT 1 FROM schedule_sessions WHERE day=?1 AND id<>?2 AND deleted=0 AND start_time<?3 AND end_time>?4)",
+  rusqlite::params![day,id,end_time,start_time],|r|r.get(0)).map_err(|e|e.to_string())?;
+ if collision{return Err("Khung giờ bị trùng với một Schedule Session khác".into());}
+ let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
+ let mut st=tx.prepare("SELECT task_id,minutes FROM schedule_session_tasks WHERE session_id=?1 ORDER BY task_id").map_err(|e|e.to_string())?;
+ let allocations:Vec<(String,i64)>=st.query_map([id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?
+  .map(|r|r.map_err(|e|e.to_string())).collect::<Result<_,_>>()?;
+ drop(st);
+ if allocations.is_empty(){return Err("Phiên lịch không có Project Task liên kết".into());}
+ if duration<(allocations.len() as i64){return Err("Thời lượng quá ngắn cho số Micro Task trong phiên".into());}
+ let total=allocations.iter().map(|x|x.1.max(0)).sum::<i64>().max(1);
+ let mut next:Vec<i64>=allocations.iter().map(|x|(x.1.max(0)*duration)/total).collect();
+ for value in &mut next{*value=(*value).max(1);}
+ let mut sum=next.iter().sum::<i64>();
+ if sum>duration{
+  let mut i=next.len();
+  while sum>duration&&i>0{i-=1;if next[i]>1{next[i]-=1;sum-=1;}}
+ }
+ if sum<duration{next[0]+=duration-sum;}
+ for ((task_id,_),minutes) in allocations.iter().zip(next.iter()){
+  tx.execute("UPDATE schedule_session_tasks SET minutes=?1 WHERE session_id=?2 AND task_id=?3",
+   rusqlite::params![minutes,id,task_id]).map_err(|e|e.to_string())?;
+ }
+ let now=crate::db::now_ms();
+ let changed=tx.execute("UPDATE schedule_sessions SET start_time=?1,end_time=?2,duration_minutes=?3,source='manual',locked=1,updated_at=?4 WHERE id=?5 AND deleted=0",
+  rusqlite::params![start_time,end_time,duration,now,id]).map_err(|e|e.to_string())?;
+ if changed==0{return Err("Không tìm thấy phiên lịch".into());}
+ tx.commit().map_err(|e|e.to_string())?;
+ let _=old_duration;
+ Ok(())
+}
+pub fn delete_session(sh:&Shared,id:&str)->Result<(),String>{
+ let conn=lock_db(sh);
+ let changed=conn.execute("UPDATE schedule_sessions SET deleted=1,source='manual',locked=1,updated_at=?1 WHERE id=?2 AND deleted=0",
+  rusqlite::params![crate::db::now_ms(),id]).map_err(|e|e.to_string())?;
+ if changed==0{return Err("Không tìm thấy phiên lịch".into());}
+ Ok(())
+}
+
 pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
     NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
     let conn=lock_db(sh);

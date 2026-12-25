@@ -49,7 +49,7 @@ bản **tóm tắt việc hôm nay mỗi sáng** (tùy chọn). Máy chủ kiể
 RFC 8291, ký VAPID). Làm một lần:
 
 1. `npm install` rồi `npm run db:init` (thêm các bảng nhắc việc, chạy lại nhiều lần không sao).
-2. `npm run vapid`, dán các dòng nó in ra vào PowerShell (đặt hai khóa `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` thành secret).
+2. Nếu chưa từng cấu hình VAPID: chạy `npm run vapid`, dán các dòng nó in ra vào PowerShell để lưu hai secret `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`. **Nếu đã cấu hình VAPID trước đây, giữ nguyên hai khóa cũ, không tạo lại** vì subscription trên iPhone được liên kết với public key cũ.
 3. Kiểm tra `wrangler.toml` có Cron Trigger `* * * * *` (đã được khai báo sẵn trong cấu hình của repo).
 4. Chạy `npm run deploy` để build giao diện 4 menu và deploy Worker.
 5. Trên iPhone (iOS 16.4 trở lên): mở địa chỉ bằng Safari → **Chia sẻ → Thêm vào Màn hình chính** → mở ứng dụng từ biểu tượng

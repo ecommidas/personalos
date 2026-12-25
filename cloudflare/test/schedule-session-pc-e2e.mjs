@@ -80,6 +80,7 @@ try {
   if (!DB || !PASS) throw new Error("Thiếu đường dẫn SQLite hoặc biến môi trường SYNC_PASSWORD.");
   const ping = await call("GET", "/api/ping");
   say("Worker localhost truy cập được và xác thực thành công", ping.ok === true);
+  const baseRev = ping.rev ?? 0;
   const task = py("inspect");
   say("SQLite đúng schema và có Project Task tham chiếu", !!task.id, task.title);
   console.log("\nTask dùng cho test: " + task.title + " (" + task.id + ")");
@@ -117,7 +118,7 @@ try {
   const until = Date.now() + 120_000;
   let serverRecord;
   while (Date.now() < until) {
-    const pulled = await call("GET", "/api/pull?since=0&limit=200");
+    const pulled = await call("GET", "/api/pull?since=" + baseRev + "&limit=200");
     serverRecord = pulled.records?.find(r => r.kind === "schedule_session" && r.id === sessionId);
     let p = null;
     try { p = JSON.parse(serverRecord?.payload ?? "null"); } catch {}

@@ -43,7 +43,7 @@ const SUBTITLES: Partial<Record<Page, string>> = {
   rules: "Chủ đề, thời gian mục tiêu và quy tắc phân loại (dùng chung Windows và iPhone)",
   settings: "Cấu hình theo dõi, URL và AI",
   reports: "So sánh hiệu quả giữa các ngày",
-  planner: "Daily: lịch theo giờ · Project Timeline: tiến trình dự án · All: toàn bộ công việc",
+  planner: "Daily: lịch theo giờ · Project: tiến trình dự án · All: toàn bộ công việc",
   "ios-import": "Nhập thời gian sử dụng từ ảnh chụp Screen Time",
 };
 

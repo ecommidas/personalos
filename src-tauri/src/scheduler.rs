@@ -380,6 +380,36 @@ fn clock_minutes(value:&str)->Option<i64>{
  if parts.next().is_some()||h<0||h>23||m<0||m>59{return None;}
  Some(h*60+m)
 }
+fn overlaps(a:i64,b:i64,start:i64,end:i64)->bool { start<b&&end>a }
+fn is_locked_interval(sh:&Shared,day:&str,start:i64,end:i64)->Result<bool,String>{
+ let date=NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
+ let weekday=date.weekday().num_days_from_monday() as i64+1;
+ let raw={let conn=lock_db(sh);conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'",[],|r|r.get::<_,String>(0)).unwrap_or_else(|_|r#"{"templates":[],"exceptions":[]}"#.to_string())};
+ let config:Value=serde_json::from_str(&raw).map_err(|e|format!("Không đọc được Availability: {e}"))?;
+ if let Some(templates)=config.get("templates").and_then(Value::as_array){
+  for t in templates{
+   if t.get("enabled").and_then(Value::as_bool)==Some(false)||s(t,"availability_type","")!="locked"{continue;}
+   let days=t.get("weekdays").and_then(Value::as_array).map(|a|a.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).unwrap_or_default();
+   if !days.contains(&weekday){continue;}
+   let from=s(t,"active_from","");let until=s(t,"active_until","");
+   if (!from.is_empty()&&from>day)||(!until.is_empty()&&until<day){continue;}
+   if let (Some(a),Some(b))=(parse_time(s(t,"start_time","")),parse_time(s(t,"end_time",""))){
+    if overlaps(a,b,start,end){return Ok(true);}
+   }
+  }
+ }
+ if let Some(exceptions)=config.get("exceptions").and_then(Value::as_array){
+  for e in exceptions{
+   if s(e,"day","")!=day{continue;}
+   let action=s(e,"action","");let kind=s(e,"availability_type","");
+   if action!="lock"&&!(action=="replace"&&kind=="locked"){continue;}
+   let a=if s(e,"start_time","").is_empty(){0}else{parse_time(s(e,"start_time","")).unwrap_or(0)};
+   let b=if s(e,"end_time","").is_empty(){1440}else{parse_time(s(e,"end_time","")).unwrap_or(1440)};
+   if overlaps(a,b,start,end){return Ok(true);}
+  }
+ }
+ Ok(false)
+}
 pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Result<(),String>{
  let start=clock_minutes(start_time).ok_or("Giờ bắt đầu không hợp lệ")?;
  let end=clock_minutes(end_time).ok_or("Giờ kết thúc không hợp lệ")?;
@@ -394,6 +424,7 @@ pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Re
  let now=chrono::Local::now().format("%H:%M").to_string();
  if day<today||(day==today&&old_start<=now){return Err("Không thể chỉnh sửa phiên đã bắt đầu hoặc thuộc ngày trong quá khứ".into());}
  if day==today&&start_time<=now{return Err("Giờ bắt đầu mới phải nằm trong tương lai".into());}
+ if is_locked_interval(sh,&day,start,end)?{return Err("Không thể đặt Schedule Session vào khoảng thời gian Locked".into());}
  let routines=routines::list_day(sh,&day)?;
  for r in routines{
   let a=clock_minutes(&r.start_time).unwrap_or(0);

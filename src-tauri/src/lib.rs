@@ -275,6 +275,9 @@ fn delete_daily_event(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), Stri
 }
 #[tauri::command]
 fn get_routines_for_day(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<routines::RoutineDto>, String> {
+    // Generate missing Daily Occurrences from the canonical Routine Templates.
+    // INSERT OR IGNORE keeps this idempotent and preserves every existing user edit.
+    routines::ensure_day_occurrences(&sh, &day)?;
     routines::list_day(&sh, &day)
 }
 #[tauri::command]

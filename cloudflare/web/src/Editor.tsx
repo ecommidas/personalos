@@ -20,6 +20,7 @@ export default function Editor({ store, id, defaults, onClose }: {
     title: t?.title ?? "", status: t?.status ?? defaults.status, cat: t?.category_id ?? "", section: t?.section ?? "",
     planned: t?.planned_date ?? defaults.planned_date, start: t?.start_date ?? "", due: t?.due_date ?? "",
     est: String(t?.est_minutes ?? 30), notes: t?.notes ?? "",
+    scheduling: t?.scheduling_type ?? "flexible", priority: t?.priority ?? "medium", minSession: String(t?.min_session_minutes ?? 25),
   };
   const [f, setF] = useState(init);
   const set = <K extends keyof typeof init>(k: K, v: (typeof init)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -50,6 +51,8 @@ export default function Editor({ store, id, defaults, onClose }: {
       recur, remind_time: f.remind,
       title: f.title, status: f.status, category_id: f.cat || null, section: f.section.trim().slice(0, 60), planned_date: f.planned,
       start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
+      scheduling_type: f.scheduling as "deep_work" | "flexible" | "micro", priority: f.priority as "high" | "medium" | "low",
+      min_session_minutes: Math.min(180, Math.max(5, Math.round(Number(f.minSession) || 25)),
     };
     if (id) store.updateTask(id, patch); else store.createTask(patch);
     onClose();
@@ -161,6 +164,23 @@ export default function Editor({ store, id, defaults, onClose }: {
               {EST.map((m) => <button type="button" key={m} className={`chip${Number(f.est) === m ? " on" : ""}`} onClick={() => set("est", String(m))}>{minutesText(m)}</button>)}
               <label className="custom">khác <input type="number" inputMode="numeric" min={1} max={1440} value={f.est} aria-label="Ước lượng (phút)" onChange={(e) => set("est", e.target.value)} /> phút</label>
             </div>
+          </div>
+
+          <div className="fgroup">
+            <div className="flabel">Cách sắp xếp tự động</div>
+            <div className="chips wrap">
+              {([["deep_work","Deep Work"],["flexible","Flexible"],["micro","Micro Task"]] as const).map(([v,l]) =>
+                <button type="button" key={v} className={f.scheduling===v?"chip on":"chip"} onClick={()=>setF(x=>({...x,scheduling:v,minSession:v==="deep_work"?"50":v==="micro"?"5":"25"}))}>{l}</button>)}
+            </div>
+            <div className="flabel">Mức ưu tiên</div>
+            <div className="chips wrap">
+              {([["high","Cao"],["medium","Trung bình"],["low","Thấp"]] as const).map(([v,l]) =>
+                <button type="button" key={v} className={f.priority===v?"chip on":"chip"} onClick={()=>set("priority",v)}>{l}</button>)}
+            </div>
+            <label className="custom">Phiên tối thiểu (phút)
+              <input type="number" inputMode="numeric" min={5} max={180} value={f.minSession} aria-label="Phiên tối thiểu" onChange={e=>set("minSession",e.target.value)} />
+            </label>
+            <small className="hint">Scheduler dùng các thông tin này để phân bổ Task; không tự tạo Task con.</small>
           </div>
 
           <div className="fgroup">

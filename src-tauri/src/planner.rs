@@ -283,9 +283,9 @@ fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
         return Ok(());
     }
     conn.execute(
-        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15)",
-        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, now],
+        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,scheduling_type,priority,min_session_minutes,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?18)",
+        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, scheduling_type, priority, min_session_minutes, now],
     )
     .map_err(|e| e.to_string())?;
     // Danh sách việc con được chép sang (chưa tick), với mã cũng suy ra được.

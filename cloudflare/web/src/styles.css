@@ -246,3 +246,5 @@ main { padding: 0; }
 .web-project-bar { position:absolute; top:10px; height:18px; min-width:7px; border:0; border-radius:5px; background:var(--accent); opacity:.8; }
 .web-project-bar.done { opacity:.35; }
 @media(min-width:720px){.web-project{padding-left:20px;padding-right:20px;}}
+
+.web-daily-reminder{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;font-size:13px;color:#40504a}.web-daily-reminder select{max-width:180px;border:1px solid #cbd5d1;border-radius:8px;padding:6px 8px;background:#fff;color:#20302a}

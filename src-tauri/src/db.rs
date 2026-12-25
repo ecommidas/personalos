@@ -318,6 +318,39 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 17 {
+        // Auto Scheduler metadata; additive migration keeps all existing task data intact.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN scheduling_type TEXT NOT NULL DEFAULT 'flexible';
+             ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'medium';
+             ALTER TABLE tasks ADD COLUMN min_session_minutes INTEGER NOT NULL DEFAULT 25;
+             CREATE INDEX idx_tasks_scheduler ON tasks(deleted, done, due_date, priority, scheduling_type);
+             CREATE TABLE availability_templates (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+               start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+               weekdays TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,7]',
+               availability_type TEXT NOT NULL, capacity_minutes INTEGER,
+               allowed_task_types TEXT NOT NULL DEFAULT '[]', condition TEXT NOT NULL DEFAULT 'any',
+               enabled INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
+               active_from TEXT NOT NULL DEFAULT '', active_until TEXT NOT NULL DEFAULT '',
+               sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_availability_templates_updated ON availability_templates(updated_at);
+             CREATE TABLE availability_exceptions (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, day TEXT NOT NULL, action TEXT NOT NULL,
+               start_time TEXT NOT NULL DEFAULT '', end_time TEXT NOT NULL DEFAULT '',
+               availability_type TEXT NOT NULL DEFAULT 'locked', capacity_minutes INTEGER,
+               allowed_task_types TEXT NOT NULL DEFAULT '[]', condition TEXT NOT NULL DEFAULT 'any',
+               note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_availability_exceptions_day ON availability_exceptions(day);
+             CREATE INDEX idx_availability_exceptions_updated ON availability_exceptions(updated_at);
+             PRAGMA user_version = 17;"
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

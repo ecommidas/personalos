@@ -279,7 +279,12 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     }
     let micros:Vec<&Task>=eligible.iter().filter(|t|t.kind=="micro").collect();
     if !micros.is_empty(){
-        for si in 0..slots.len(){
+        let mut micro_order:Vec<usize>=(0..slots.len()).collect();
+        micro_order.sort_by_key(|si|{
+            let slot=&slots[*si];let w=&windows[slot.window];
+            (window_fit_rank(micros[0],w),slot.start)
+        });
+        for si in micro_order{
             let slot=slots[si].clone();let w=&windows[slot.window];
             if w.kind=="locked"||!w.allowed.iter().any(|x|x=="micro")||!["micro","flexible","passive","low_focus"].contains(&w.kind.as_str()){continue;}
             let room=(slot.end-slot.start).min(capacity[slot.window]).min(15);if room<5{continue;}

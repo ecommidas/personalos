@@ -156,13 +156,13 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     if input.day < planner::date_string(0) { return Err("Auto Scheduler chỉ lập kế hoạch từ hôm nay trở đi; không thay đổi ngày trong quá khứ.".into()); }
     if let Some(c)=input.context.as_deref(){if !["home","outside"].contains(&c){return Err("Ngữ cảnh phải là home hoặc outside".into());}}
     let weekday=date.weekday().num_days_from_monday() as i64+1;
+    let cutoff=if input.day==planner::date_string(0){chrono::Local::now().format("%H:%M").to_string()}else{"00:00".to_string()};
     let (config,tasks)={
         let conn=lock_db(sh);
         let raw=conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'",[],|r|r.get::<_,String>(0))
             .unwrap_or_else(|_|r#"{"templates":[],"exceptions":[]}"#.to_string());
         let config:Value=serde_json::from_str(&raw).unwrap_or_else(|_|serde_json::json!({"templates":[],"exceptions":[]}));
-        let cutoff=if input.day==planner::date_string(0){chrono::Local::now().format("%H:%M").to_string()}else{"00:00".to_string()};
-        let allocated_filter=" AND (ss.day<>?1 OR ss.start_time<?2 OR ss.source<>'scheduler' OR ss.locked=1)";
+        let allocated_filter=" AND (ss.day<>?1 OR ss.start_time<=?2 OR ss.source<>'scheduler' OR ss.locked=1)";
         let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.priority,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at
           FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled' AND t.planned_date=''
             AND (t.est_minutes<=0 OR t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0))
@@ -172,6 +172,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         let mut ts=Vec::new();for row in rows{ts.push(row.map_err(|e|e.to_string())?);} (config,ts)
     };
     let mut windows=Vec::new();
+    let mut blockers=Vec::new();
     if let Some(ts)=config.get("templates").and_then(Value::as_array){
         for t in ts{
             if t.get("enabled").and_then(Value::as_bool)==Some(false){continue;}
@@ -180,10 +181,9 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
             let from=s(t,"active_from","");let until=s(t,"active_until","");
             if (!from.is_empty()&&from>input.day.as_str())||(!until.is_empty()&&until<input.day.as_str()){continue;}
             if !context_matches(s(t,"condition","any"),input.context.as_deref()){continue;}
-            if let Some(w)=window(t){add_window(&mut windows,w);}
+            if let Some(w)=window(t){if w.kind=="locked"{blockers.push((w.start,w.end));}else{add_window(&mut windows,w);}}
         }
     }
-    let mut blockers=Vec::new();
     if let Some(es)=config.get("exceptions").and_then(Value::as_array){
         for e in es{
             if s(e,"day","")!=input.day{continue;}
@@ -205,8 +205,8 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     for r in routines::list_day(sh,&input.day)?{if let Some(a)=parse_time(&r.start_time){blockers.push((a,(a+r.duration_minutes).min(1440)));}}
     {
         let conn=lock_db(sh);
-        let mut st=conn.prepare("SELECT start_time,end_time FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (source<>'scheduler' OR locked=1)").map_err(|e|e.to_string())?;
-        let rows=st.query_map([&input.day],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
+        let mut st=conn.prepare("SELECT start_time,end_time FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (source<>'scheduler' OR locked=1 OR start_time<=?2)").map_err(|e|e.to_string())?;
+        let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
         for row in rows { let (a,b)=row.map_err(|e|e.to_string())?; if let (Some(a),Some(b))=(parse_time(&a),parse_time(&b)){blockers.push((a,b));} }
     }
     for e in daily_events::list_day(sh,&input.day)?{if let (Some(a),Some(b))=(parse_time(&e.start_time),parse_time(&e.end_time)){blockers.push((a,b));}}
@@ -314,6 +314,11 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     }) {
         warnings.push("Có công việc đến hạn trong hoặc trước ngày này vẫn còn thời lượng chưa được xếp.".into());
     }
+    if sessions.iter().any(|session|session.scheduling_type=="deep_work"&&session.tasks.iter().any(|allocation|{
+        eligible.iter().any(|task|task.id==allocation.task_id&&session.duration_minutes<minimum_session(task))
+    })) {
+        warnings.push("Một số phiên Deep Work ngắn hơn mức tối thiểu vì phần việc còn lại nhỏ hơn mức đó.".into());
+    }
     Ok(PreviewResult{day:input.day,context:input.context,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
         unscheduled_tasks:unscheduled_count}})
@@ -341,9 +346,9 @@ pub fn apply(sh:&Shared,input:ApplyInput)->Result<AppliedResult,String>{
     tx.execute("INSERT INTO schedule_runs(id,day,context,algorithm_version,applied_at) VALUES(?1,?2,?3,1,?4)",
         rusqlite::params![run_id,input.day,input.context,now_ms]).map_err(|e|e.to_string())?;
     let preserved_sessions:usize=tx.query_row(
-        "SELECT COUNT(*) FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (source<>'scheduler' OR locked=1 OR start_time<?2)",
+        "SELECT COUNT(*) FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (source<>'scheduler' OR locked=1 OR start_time<=?2)",
         rusqlite::params![input.day,cutoff],|r|r.get(0)).map_err(|e|e.to_string())?;
-    tx.execute("UPDATE schedule_sessions SET deleted=1,updated_at=?2 WHERE day=?1 AND deleted=0 AND source='scheduler' AND locked=0 AND start_time>=?3",
+    tx.execute("UPDATE schedule_sessions SET deleted=1,updated_at=?2 WHERE day=?1 AND deleted=0 AND source='scheduler' AND locked=0 AND start_time>?3",
         rusqlite::params![input.day,now_ms,cutoff]).map_err(|e|e.to_string())?;
     let mut sessions_created=0usize;let mut task_links_created=0usize;
     for s in proposal.sessions {
@@ -381,10 +386,14 @@ pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Re
  if end<=start{return Err("Giờ kết thúc phải sau giờ bắt đầu".into());}
  let duration=end-start;
  if duration<5||duration>720{return Err("Thời lượng phiên phải từ 5 đến 720 phút".into());}
- let day:String={
+ let (day,old_start):(String,String)={
   let conn=lock_db(sh);
-  conn.query_row("SELECT day FROM schedule_sessions WHERE id=?1 AND deleted=0",[id],|r|r.get(0)).map_err(|_|"Không tìm thấy phiên lịch")?
+  conn.query_row("SELECT day,start_time FROM schedule_sessions WHERE id=?1 AND deleted=0",[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Không tìm thấy phiên lịch")?
  };
+ let today=planner::date_string(0);
+ let now=chrono::Local::now().format("%H:%M").to_string();
+ if day<today||(day==today&&old_start<=now){return Err("Không thể chỉnh sửa phiên đã bắt đầu hoặc thuộc ngày trong quá khứ".into());}
+ if day==today&&start_time<=now{return Err("Giờ bắt đầu mới phải nằm trong tương lai".into());}
  let routines=routines::list_day(sh,&day)?;
  for r in routines{
   let a=clock_minutes(&r.start_time).unwrap_or(0);
@@ -430,6 +439,9 @@ pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Re
  Ok(())
 }
 pub fn delete_session(sh:&Shared,id:&str)->Result<(),String>{
+ let (day,start):(String,String)={let conn=lock_db(sh);conn.query_row("SELECT day,start_time FROM schedule_sessions WHERE id=?1 AND deleted=0",[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Không tìm thấy phiên lịch")?};
+ let today=planner::date_string(0);let now=chrono::Local::now().format("%H:%M").to_string();
+ if day<today||(day==today&&start<=now){return Err("Không thể xóa phiên đã bắt đầu hoặc thuộc ngày trong quá khứ".into());}
  let conn=lock_db(sh);
  let changed=conn.execute("UPDATE schedule_sessions SET deleted=1,source='manual',locked=1,updated_at=?1 WHERE id=?2 AND deleted=0",
   rusqlite::params![crate::db::now_ms(),id]).map_err(|e|e.to_string())?;

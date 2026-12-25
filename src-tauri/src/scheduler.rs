@@ -81,14 +81,28 @@ fn window(v:&Value)->Option<Window> {
 fn add_window(windows:&mut Vec<Window>,w:Window) {
     let mut free=vec![(w.start,w.end)];
     for x in windows.iter(){subtract(&mut free,x.start,x.end);}
-    for (a,b) in free {if b>a {windows.push(Window{start:a,end:b,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity:w.capacity.min(b-a)});}}
+    let mut cap_left=w.capacity;
+    for (a,b) in free {
+        if b>a {
+            let cap=cap_left.min(b-a);
+            cap_left-=cap;
+            windows.push(Window{start:a,end:b,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity:cap});
+        }
+    }
 }
 fn replace_window(windows:&mut Vec<Window>,start:i64,end:i64) {
     let mut out=Vec::new();
     for w in windows.drain(..) {
         if end<=w.start || start>=w.end {out.push(w);continue;}
-        if w.start<start {let e=start.min(w.end);out.push(Window{start:w.start,end:e,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity:w.capacity.min(e-w.start)});}
-        if end<w.end {let a=end.max(w.start);out.push(Window{start:a,end:w.end,kind:w.kind,allowed:w.allowed,capacity:w.capacity.min(w.end-a)});}
+        let mut cap_left=w.capacity;
+        if w.start<start {
+            let e=start.min(w.end);let cap=cap_left.min(e-w.start);cap_left-=cap;
+            out.push(Window{start:w.start,end:e,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity:cap});
+        }
+        if end<w.end {
+            let a=end.max(w.start);let cap=cap_left.min(w.end-a);
+            out.push(Window{start:a,end:w.end,kind:w.kind,allowed:w.allowed,capacity:cap});
+        }
     }
     *windows=out;
 }
@@ -221,7 +235,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let remaining_minutes=(available_minutes-allocated_minutes).max(0);
     let mut warnings=Vec::new();
     if windows.is_empty(){warnings.push("Chưa có khoảng thời gian khả dụng phù hợp với ngày và ngữ cảnh đã chọn.".into());}
-    if eligible.iter().any(|t|!t.due_date.is_empty()&&t.due_date<input.day&&unscheduled.iter().any(|u|u.task_id==t.id)){
+    if eligible.iter().any(|t|!t.due_date.is_empty()&&t.due_date<input.day){
         warnings.push("Có công việc đã quá hạn; Preview chỉ đề xuất thời gian còn khả dụng.".into());}
     Ok(PreviewResult{day:input.day,context:input.context,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),

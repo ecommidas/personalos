@@ -190,3 +190,39 @@ main { padding: 0; }
 
 @media (min-width: 700px) { .board { grid-auto-columns: 340px; } .sheet-bg { align-items: center; } .sheet { border-radius: 22px; max-height: 88dvh; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+
+
+/* ---- Daily calendar shared with desktop planner ---- */
+.web-daily { padding: 4px 12px 18px; }
+.web-daily-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:4px 0 12px; }
+.web-daily-head > div:first-child { min-width:0; display:flex; flex-direction:column; }
+.web-daily-head b { font-size:16px; }
+.web-daily-head small { color:var(--ink2); font-size:12px; }
+.web-daily-nav { display:flex; align-items:center; gap:4px; flex:none; }
+.web-daily-nav button { min-height:36px; min-width:36px; padding:4px 9px; border:1px solid var(--line); border-radius:10px; background:var(--panel); font-size:13px; }
+.web-daily-legend { display:flex; flex-wrap:wrap; gap:6px 12px; margin:0 0 12px 64px; }
+.web-daily-legend span { display:inline-flex; align-items:center; gap:5px; color:var(--ink2); font-size:11px; }
+.web-daily-legend i { width:10px; height:10px; border:1px solid var(--line); border-radius:3px; }
+.web-daily-scroll { overflow-x:hidden; overflow-y:visible; }
+.web-daily-timeline { position:relative; min-width:0; }
+.web-daily-labels { position:absolute; inset:0 auto 0 0; width:58px; color:var(--ink2); font-size:10px; }
+.web-daily-labels div { position:absolute; right:7px; transform:translateY(-50%); font-variant-numeric:tabular-nums; }
+.web-daily-grid { position:absolute; inset:0 0 0 62px; border-left:1px solid var(--line); }
+.web-daily-grid i { position:absolute; left:0; right:0; border-top:1px solid var(--line); }
+.web-daily-grid i.half { border-top-style:dashed; opacity:.65; }
+.web-daily-card { position:absolute; z-index:1; display:flex; align-items:flex-start; gap:6px; overflow:hidden; padding:4px 6px; border:1px solid color-mix(in srgb,var(--ink2) 15%,transparent); border-radius:8px; color:#18231f; min-height:24px; }
+.web-daily-card.done { opacity:.65; }
+.web-daily-card > label { flex:none; display:flex; align-items:center; }
+.web-daily-card input[type=checkbox] { width:17px; height:17px; min-height:17px; margin:0; }
+.web-daily-title { flex:1; min-width:0; padding:0; border:0; background:transparent; color:inherit; text-align:left; font-size:12px; font-weight:600; line-height:1.3; overflow-wrap:anywhere; }
+.web-daily-card.done .web-daily-title { text-decoration:line-through; }
+.web-daily-project { flex:none; border:0; background:transparent; color:inherit; font-size:10px; padding:1px; }
+.web-daily-detail { position:absolute; z-index:3; left:4px; right:4px; top:100%; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow); padding:8px; font-size:12px; }
+.web-daily-detail p { white-space:pre-wrap; margin-bottom:5px; }
+.web-daily-detail a,.web-daily-detail button { display:inline-block; margin:4px 8px 0 0; font-size:12px; }
+.web-daily-empty { margin:14px 0; text-align:center; color:var(--ink2); font-size:13px; }
+.web-daily-backlog { margin:16px 0 0 62px; display:flex; flex-direction:column; gap:6px; }
+.web-daily-backlog > b { font-size:13px; }
+.web-daily-backlog > button { display:flex; justify-content:space-between; gap:8px; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:var(--panel); text-align:left; font-size:13px; }
+.web-daily-backlog small { color:var(--ink2); flex:none; }
+@media (min-width:720px) { .web-daily { padding-left:20px; padding-right:20px; } .web-daily-title { font-size:13px; } }

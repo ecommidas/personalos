@@ -55,6 +55,12 @@ pub struct TaskInput {
     /// None = giữ nguyên; chuỗi rỗng = không nhắc; "HH:MM" = giờ nhắc trên iPhone vào ngày của việc.
     #[serde(default)]
     pub remind_time: Option<String>,
+    #[serde(default)]
+    pub scheduling_type: Option<String>,
+    #[serde(default)]
+    pub priority: Option<String>,
+    #[serde(default)]
+    pub min_session_minutes: Option<i64>,
 }
 
 pub const STATUSES: [&str; 3] = ["todo", "doing", "done"];
@@ -141,6 +147,15 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
             return Err("Giờ nhắc phải có dạng HH:MM".into());
         }
     }
+    if t.scheduling_type.as_deref().is_some_and(|v| !["deep_work", "flexible", "micro"].contains(&v)) {
+        return Err("Loại công việc không hợp lệ".into());
+    }
+    if t.priority.as_deref().is_some_and(|v| !["high", "medium", "low"].contains(&v)) {
+        return Err("Mức ưu tiên không hợp lệ".into());
+    }
+    if t.min_session_minutes.is_some_and(|v| !(5..=180).contains(&v)) {
+        return Err("Phiên tối thiểu phải từ 5 đến 180 phút".into());
+    }
     let conn = lock_db(sh);
     let cat = t.category_id.filter(|c| !c.is_empty());
     if let Some(c) = &cat {
@@ -171,9 +186,13 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
                  notes = CASE WHEN ?7 IS NULL THEN notes ELSE NULLIF(?7,'') END,
                  section = COALESCE(?8, section), start_date=?9, due_date=?10,
                  recur = CASE WHEN ?11 IS NULL THEN recur ELSE NULLIF(?11,'') END,
-                 remind_time = COALESCE(?12, remind_time)
+                 remind_time = COALESCE(?12, remind_time),
+                 scheduling_type = COALESCE(?13, scheduling_type),
+                 priority = COALESCE(?14, priority),
+                 min_session_minutes = COALESCE(?15, min_session_minutes)
                  WHERE id=?6 AND deleted=0",
-                params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes, t.section, start, due, t.recur, t.remind_time],
+                params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes, t.section, start, due, t.recur, t.remind_time,
+                        t.scheduling_type, t.priority, t.min_session_minutes],
             )
             .map_err(|e| e.to_string())?;
             conn.execute("UPDATE tasks SET series_id = id WHERE id=?1 AND recur IS NOT NULL AND series_id IS NULL", [&id]).map_err(|e| e.to_string())?;
@@ -196,9 +215,10 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
                 return Err("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành".into());
             }
             conn.execute(
-                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,recur,remind_time,series_id,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,NULLIF(?13,''),?14,CASE WHEN ?13 <> '' THEN ?1 END,?8,?8)",
-                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default(), section, start, due, recur_s, t.remind_time.clone().unwrap_or_default()],
+                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,recur,remind_time,series_id,scheduling_type,priority,min_session_minutes,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,NULLIF(?13,''),?14,CASE WHEN ?13 <> '' THEN ?1 END,?15,?16,?17,?8,?8)",
+                params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default(), section, start, due, recur_s, t.remind_time.clone().unwrap_or_default(),
+                        t.scheduling_type.clone().unwrap_or_else(|| "flexible".into()), t.priority.clone().unwrap_or_else(|| "medium".into()), t.min_session_minutes.unwrap_or(25)],
             )
             .map_err(|e| e.to_string())?;
             if let Some(st) = &t.status {
@@ -345,6 +365,9 @@ pub struct TaskCard {
     pub recur: Option<String>,
     /// "HH:MM" hoặc rỗng.
     pub remind_time: String,
+    pub scheduling_type: String,
+    pub priority: String,
+    pub min_session_minutes: i64,
 }
 
 #[derive(Serialize)]
@@ -363,7 +386,7 @@ pub struct TaskDetail {
 const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.est_minutes, t.planned_date, t.done, t.notes,
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0),
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1),
-    t.status, t.section, t.start_date, t.due_date, t.sort_order, t.recur, t.remind_time
+    t.status, t.section, t.start_date, t.due_date, t.sort_order, t.recur, t.remind_time, t.scheduling_type, t.priority, t.min_session_minutes
     FROM tasks t LEFT JOIN work_categories c ON c.id = t.category_id AND c.deleted = 0";
 
 fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
@@ -387,6 +410,9 @@ fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
         sort_order: r.get(15)?,
         recur: r.get(16)?,
         remind_time: r.get(17)?,
+        scheduling_type: r.get(18)?,
+        priority: r.get(19)?,
+        min_session_minutes: r.get(20)?,
     })
 }
 

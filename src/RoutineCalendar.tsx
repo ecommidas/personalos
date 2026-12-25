@@ -40,6 +40,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
   const [rows,setRows]=useState<Routine[]>([]);
   const [events,setEvents]=useState<DailyEvent[]>([]);
   const [scheduleSessions,setScheduleSessions]=useState<ScheduleSession[]>([]);
+  const [sessionDraft,setSessionDraft]=useState<{id:string;start_time:string;end_time:string}|null>(null);
   const [importProject,setImportProject]=useState("");
   const [importColor,setImportColor]=useState<Exclude<ActivityColor,"">>("blue");
   const [draft,setDraft]=useState<Draft|null>(null);
@@ -190,7 +191,24 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
             </div>}
           </article>;
         })}
-        {rawSchedules.map(session=><article key={session.id} className="daily-event" style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} title="Auto Scheduler session">\n          <div className="daily-event-main"><b>{session.tasks.length>1?"Micro Tasks":session.title}</b><small>{session.tasks.map(t=>t.title+" · "+t.minutes+"′").join(", ")}</small></div>\n          {session.tasks.length===1&&<button className="daily-event-edit" onClick={()=>onOpenTask(session.tasks[0].task_id)}>Project ↗</button>}\n          <button className="daily-event-edit" onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa lịch"}</button>\n        </article>)}\n        {rawEvents.map(ev=>{
+        {rawSchedules.map(session=><article key={session.id} className={"daily-event "+(sessionDraft?.id===session.id?"editing":"")} style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} title="Auto Scheduler session">
+          <div className="daily-event-main"><b>{session.tasks.length>1?"Micro Tasks":session.title}</b><small>{session.tasks.map(t=>t.title+" · "+t.minutes+"′").join(", ")}</small></div>
+          {session.tasks.length===1&&<button className="daily-event-edit" onClick={()=>onOpenTask(session.tasks[0].task_id)}>Project ↗</button>}
+          <button className="daily-event-edit" onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Sửa giờ</button>
+          <button className="daily-event-edit" onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa lịch"}</button>
+          {sessionDraft?.id===session.id&&<div className="daily-event-details">
+            <div className="routine-fields">
+              <label>Bắt đầu<input type="time" value={sessionDraft.start_time} onChange={e=>setSessionDraft({...sessionDraft,start_time:e.target.value})}/></label>
+              <label>Kết thúc<input type="time" value={sessionDraft.end_time} onChange={e=>setSessionDraft({...sessionDraft,end_time:e.target.value})}/></label>
+            </div>
+            <small>Thay đổi thời gian sẽ chuyển phiên thành lịch thủ công và khóa khỏi lần tự sắp xếp tiếp theo. Hệ thống không cho phép trùng Routine, Daily Event hoặc phiên khác.</small>
+            <div className="daily-event-links">
+              <button className="primary" disabled={sessionDraft.start_time>=sessionDraft.end_time} onClick={async()=>{try{await api.updateScheduleSessionTime(session.id,sessionDraft.start_time,sessionDraft.end_time);setSessionDraft(null);await load();onChanged();notify("Đã cập nhật phiên lịch");}catch(e){notify(errText(e));}}}>Lưu thay đổi</button>
+              <button className="danger" onClick={async()=>{if(!confirm("Xóa phiên lịch này khỏi Daily?"))return;try{await api.deleteScheduleSession(session.id);setSessionDraft(null);await load();onChanged();notify("Đã xóa phiên lịch");}catch(e){notify(errText(e));}}}>Xóa phiên</button>
+              <button onClick={()=>setSessionDraft(null)}>Hủy</button>
+            </div>
+          </div>}
+        </article>)}\n        {rawEvents.map(ev=>{
           const info=colorInfo(ev.color_key);
           return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
             <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>

@@ -320,6 +320,7 @@ export const api = {
   previewAutoSchedule: (day: string, context: "home" | "outside" | null) => invoke<SchedulerPreview>("preview_auto_schedule", { input: { day, context } }),
   applyAutoSchedule: (day:string, context:"home"|"outside"|null) => invoke<AppliedSchedule>("apply_auto_schedule",{input:{day,context}}),
   scheduleSessions: (day:string) => invoke<ScheduleSession[]>("get_schedule_sessions",{day}),
+  setScheduleSessionLocked: (id:string,locked:boolean) => invoke<void>("set_schedule_session_locked",{id,locked}),
   availabilityConfig: () => invoke<string>("get_availability_config"),
   saveAvailabilityConfig: (configJson: string) => invoke<void>("save_availability_config", { configJson }),
   boardColumns: () => invoke<string[]>("get_board_columns"),

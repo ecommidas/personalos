@@ -125,6 +125,13 @@ export type RoutineInput = {
 };
 export type TaskItem = { id: string; title: string; done: boolean };
 export type TaskDetail = { card: TaskCard; items: TaskItem[] };
+export type SchedulerPreview = {
+  day: string; context: "home" | "outside" | null;
+  sessions: { start_time: string; end_time: string; duration_minutes: number; availability_type: string; scheduling_type: string; title: string; tasks: { task_id: string; title: string; minutes: number }[] }[];
+  unscheduled: { task_id: string; title: string; requested_minutes: number; scheduled_minutes: number; remaining_minutes: number; reason: string }[];
+  warnings: string[];
+  summary: { available_minutes: number; allocated_minutes: number; remaining_minutes: number; fixed_minutes: number; scheduled_tasks: number; unscheduled_tasks: number };
+};
 export type PlanRow = { category_id: string | null; name: string; color: string; planned_ms: number; actual_ms: number };
 export type GoalRow = { scope: string; id: string; category_id: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
 export type ReportDay = {
@@ -308,6 +315,7 @@ export const api = {
   syncStatus: () => invoke<SyncStatus>("get_sync_status"),
   saveSyncConfig: (url: string, password: string | null, enabled: boolean) => invoke<void>("save_sync_config", { url, password, enabled }),
   syncNow: () => invoke<SyncSummary>("sync_now"),
+  previewAutoSchedule: (day: string, context: "home" | "outside" | null) => invoke<SchedulerPreview>("preview_auto_schedule", { input: { day, context } }),
   availabilityConfig: () => invoke<string>("get_availability_config"),
   saveAvailabilityConfig: (configJson: string) => invoke<void>("save_availability_config", { configJson }),
   boardColumns: () => invoke<string[]>("get_board_columns"),

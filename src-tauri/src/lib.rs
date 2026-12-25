@@ -9,6 +9,7 @@ mod db;
 mod logger;
 mod metrics;
 mod planner;
+mod scheduler;
 mod paths;
 mod platform;
 mod report;
@@ -289,6 +290,10 @@ fn delete_routine(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> 
     routines::delete_template(&sh, &id)
 }
 #[tauri::command]
+fn preview_auto_schedule(sh: State<'_, Arc<Shared>>, input: scheduler::PreviewInput) -> Result<scheduler::PreviewResult, String> {
+    scheduler::preview(&sh, input)
+}
+#[tauri::command]
 fn get_availability_config(sh: State<'_, Arc<Shared>>) -> String {
     let conn = agent::lock_db(sh.inner());
     conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'", [], |r| r.get::<_, String>(0))
@@ -463,7 +468,7 @@ pub fn run() {
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_daily_events, import_daily_events, set_daily_event_done, delete_daily_event,
-            get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
+            preview_auto_schedule, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

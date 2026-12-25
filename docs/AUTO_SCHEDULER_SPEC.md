@@ -282,3 +282,12 @@ The CI workflow now executes Rust unit tests before the Windows Tauri build. The
 - Scheduler Preview remains read-only. Merely previewing a proposal does not create Routine Occurrences or alter saved schedule sessions; occurrence materialization happens when the Daily calendar is loaded.
 - Project Task sessions remain separate schedule-session records linked to the original task IDs. Background tasks remain excluded. Apply remains an explicit, selected-day action; no multi-day global optimizer, Cloudflare/mobile schedule-session sync, or push notifications are introduced by this increment.
 - Recalculation continues to preserve past, completed/started, manual and locked sessions; only future, unlocked scheduler-generated sessions are replaceable.
+
+
+## Implementation status — PR #5 Cloudflare / mobile Schedule Session sync
+
+- Existing Routine Template, Routine Occurrence and Daily Event record kinds continue to sync through the shared record envelope.
+- Added `schedule_session` as a synced record kind. A session and its full `schedule_session_tasks` allocation list travel together in one payload, retaining links to original Project Task IDs and grouped Micro Task allocations.
+- PC sync applies sessions after their referenced Tasks, with the existing timestamp/device-ID conflict rule and tombstones. Invalid or orphaned allocations are ignored rather than creating dangling links.
+- The mobile Daily calendar now renders synced Schedule Sessions, links each allocation back to its Project Task, and supports lock/unlock and time changes. Time changes mark the session manual and locked so later auto-Apply preserves it.
+- No push reminders are automatically enabled for sessions. Existing reminder preferences remain unchanged.

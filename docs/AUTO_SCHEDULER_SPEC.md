@@ -229,3 +229,28 @@ Resolve these during implementation design, before UI behavior is committed:
 - Exact default minimum session per type; proposed initial defaults: Deep Work 50 minutes, Flexible 25 minutes, Micro 5 minutes.
 - Whether availability templates are shared across Windows and web through Cloudflare sync in the first release.
 - Whether the first release schedules one day only or supports a rolling multi-day horizon. The engine should be horizon-capable even if the first UI starts with one day.
+
+
+## Implementation status — PR #2
+
+The Windows Phase 1 implementation now includes:
+- Task scheduling metadata and independent Scheduled / Background execution mode.
+- Weekly availability templates and day exceptions, stored in synced settings.
+- Deterministic rule-first preview using availability, context, routines, daily events, fixed/locked sessions, task type, priority, minimum session length, start date and due date.
+- Persistent schedule sessions linked to the original Project Task IDs through `schedule_session_tasks`; Micro sessions can reference multiple tasks without duplicating Project Tasks.
+- Preview → Apply flow. Apply is transactional and records a schedule run.
+- Replanning replaces only unlocked generated sessions from the current time onward. Past sessions, manual sessions and locked sessions remain protected.
+- Daily Calendar displays applied sessions and lets the user lock/unlock a session.
+- Previously allocated session minutes are deducted from remaining task effort; the current day's replaceable generated sessions are excluded from that deduction so repeated Preview/Apply remains idempotent.
+- Background tasks are excluded from scheduling and availability allocation.
+
+Persistence tables:
+- `schedule_runs`: one record per Apply operation.
+- `schedule_sessions`: one timed session per calendar block, with source, lock state, day and run reference.
+- `schedule_session_tasks`: task-to-session links and allocated minutes; supports grouped Micro Tasks.
+
+Still intentionally outside PR #2:
+- Automatic background execution/process monitoring.
+- Attribution of actual PC activity time to a Project Task.
+- Cloudflare/mobile schedule-session sync and mobile push notifications for generated sessions.
+- Multi-day global optimization; current Apply plans the selected day only.

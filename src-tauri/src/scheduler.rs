@@ -41,6 +41,8 @@ struct Window { start: i64, end: i64, kind: String, allowed: Vec<String>, capaci
 struct Slot { start: i64, end: i64, window: usize }
 
 fn parse_time(s: &str) -> Option<i64> {
+    // Availability windows may end at midnight of the selected day.
+    if s == "24:00" { return Some(1440); }
     let mut p=s.split(':'); let h=p.next()?.parse::<i64>().ok()?; let m=p.next()?.parse::<i64>().ok()?;
     if p.next().is_some() || !(0..24).contains(&h) || !(0..60).contains(&m) { return None; }
     Some(h*60+m)

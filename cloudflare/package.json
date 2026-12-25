@@ -17,7 +17,8 @@
     "test:recur": "tsx test/recur.test.mts",
     "test:tz": "tsx test/tz.test.mts",
     "test:reminders": "tsx test/reminders.test.mts",
-    "test:pc-e2e": "node test/schedule-session-pc-e2e.mjs"
+    "test:pc-e2e": "node test/schedule-session-pc-e2e.mjs",
+    "test:availability": "tsx --test ../tests/availabilityImport.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251001.0",

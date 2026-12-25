@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errText } from "./api";
+import { parseAvailability, templatesConflict, dailyAvailabilitySample } from "./availabilityImport";
 
 type TaskType = "deep_work" | "flexible" | "micro";
 type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
@@ -22,6 +23,18 @@ const defaultException=(day:string):Exception=>({id:newId(),day,action:"lock",st
 export default function AvailabilityPage({notify}:{notify:(message:string)=>void}) {
  const [config,setConfig]=useState<Config>(blank),[loaded,setLoaded]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState("");
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState<Template>(defaultTemplate);
+ const [importOpen,setImportOpen]=useState(false),[importText,setImportText]=useState("");
+ const imported=useMemo(()=>parseAvailability(importText),[importText]);
+ const importConflicts=useMemo(()=>imported.rows.filter(r=>config.templates.some(t=>templatesConflict(t,r))),[imported,config.templates]);
+ const importFile=async(file:File|undefined)=>{
+  if(!file)return;
+  if(file.size>256000){setError("File vượt quá 256 KB.");return;}
+  try{setImportText(await file.text());setError("");}catch{setError("Không đọc được file.");}
+ };
+ const saveImport=async()=>{
+  if(!imported.rows.length||imported.errors.length||importConflicts.length)return;
+  if(await persist({...config,templates:[...config.templates,...imported.rows]})){setImportOpen(false);setImportText("");}
+ };
  const [exDay,setExDay]=useState(new Date().toLocaleDateString("en-CA")),[exAction,setExAction]=useState<Exception["action"]>("lock");
  const [exStart,setExStart]=useState("09:00"),[exEnd,setExEnd]=useState("12:00"),[exType,setExType]=useState<AvailabilityType>("flexible");
  const [exCondition,setExCondition]=useState<Condition>("any"),[exAllowed,setExAllowed]=useState<TaskType[]>(["flexible","micro"]),[exNote,setExNote]=useState("");
@@ -31,7 +44,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
  const toggle=(list:TaskType[],v:TaskType)=>list.includes(v)?list.filter(x=>x!==v):[...list,v];
  const updateDraft=<K extends keyof Template,>(key:K,value:Template[K])=>setDraft(d=>({...d,[key]:value}));
  const saveTemplate=async()=>{
-  if(!timeOk(draft.start_time)||!timeOk(draft.end_time)||mins(draft.end_time)<=mins(draft.start_time)){setError("Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.");return;}
+  if(!timeOk(draft.start_time)||!(timeOk(draft.end_time)||draft.end_time==="24:00")||mins(draft.end_time)<=mins(draft.start_time)){setError("Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.");return;}
   if(!draft.weekdays.length){setError("Chọn ít nhất một ngày trong tuần.");return;}
   if(draft.availability_type!=="locked"&&!draft.allowed_task_types.length){setError("Chọn ít nhất một loại Task được phép.");return;}
   if((draft.active_from&&!dateOk(draft.active_from))||(draft.active_until&&!dateOk(draft.active_until))){setError("Ngày áp dụng không hợp lệ.");return;}
@@ -55,7 +68,19 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
  return <section className="panel">
   <h2>Lịch sinh hoạt & thời gian khả dụng</h2>
   <p className="hint">Thiết lập thời gian có thể làm việc theo tuần và ngoại lệ từng ngày. Khoảng Locked không được Scheduler sử dụng. Cấu hình này chưa tự tạo lịch Daily.</p>
-  <div className="actions"><button onClick={()=>{setDraft(defaultTemplate());setEditing(true);}}>Thêm khoảng thời gian</button></div>
+  <div className="actions"><button onClick={()=>{setDraft(defaultTemplate());setEditing(true);}}>Thêm khoảng thời gian</button><button onClick={()=>{setImportOpen(v=>!v);setError("");}}>Import TXT / CSV</button></div>
+  {importOpen&&<div className="panel sub">
+   <h3>Nhập lịch sinh hoạt theo tuần</h3>
+   <p className="hint">Mỗi dòng gồm thời gian | tên | loại | giới hạn phút | ngữ cảnh | ngày trong tuần. Có thể dùng dấu phẩy, chấm phẩy hoặc tab với dòng tiêu đề. Ngày là all hoặc 1–7, cách nhau bằng dấu cách. Dùng 24:00 cho cuối ngày.</p>
+   <div className="actions"><label>Chọn file TXT/CSV <input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={e=>void importFile(e.target.files?.[0])}/></label><button onClick={()=>setImportText(dailyAvailabilitySample)}>Nạp lịch sinh hoạt mẫu</button></div>
+   <textarea aria-label="Nội dung lịch nhập" rows={10} style={{width:"100%"}} value={importText} onChange={e=>setImportText(e.target.value)} placeholder="07:20-08:00 | Rảnh tập trung | deep_work | - | any | all"/>
+   {imported.errors.map((e,i)=><p className="err" key={i}>{e}</p>)}
+   {!!importConflicts.length&&<p className="err">Trùng lịch đã lưu: {importConflicts.map(x=>x.title).join(", ")}. Hãy sửa các dòng trùng trước khi nhập.</p>}
+   {!!imported.rows.length&&<><p className="hint">Xem trước {imported.rows.length} khoảng. Lịch hiện có được giữ nguyên.</p>
+    {imported.rows.map(r=><p className="hint" key={r.id}>{r.start_time}–{r.end_time} · {r.title} · {TYPES.find(t=>t.value===r.availability_type)?.label} · {r.condition} · {r.capacity_minutes===null?"không giới hạn":r.capacity_minutes+" phút"}</p>)}</>}
+   <p className="hint">Lịch mẫu dùng cả tuần. Các giới hạn phút là ước lượng theo mô tả. Khung ở nhà và ở ngoài cần chọn ngữ cảnh khi xem lịch. Kiểm tra trước khi lưu.</p>
+   <div className="actions"><button className="primary" disabled={saving||!imported.rows.length||!!imported.errors.length||!!importConflicts.length} onClick={saveImport}>Lưu các khoảng nhập</button><button onClick={()=>setImportOpen(false)}>Hủy</button></div>
+  </div>}
   <h2 className="sec">Lịch tuần</h2>
   {sorted.length===0?<p className="empty">Chưa có lịch tuần. Hãy thêm các khoảng sinh hoạt.</p>:sorted.map(t=><article className="panel sub" key={t.id}>
    <div className="row-between"><b>{t.start_time}–{t.end_time} · {TYPES.find(x=>x.value===t.availability_type)?.label??t.availability_type}</b><span className="muted">{t.enabled?"Đang bật":"Đã tắt"}</span></div>
@@ -68,7 +93,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
     <label>Tên / ghi chú<input value={draft.title} onChange={e=>updateDraft("title",e.target.value)} /></label>
     <label>Loại thời gian<select value={draft.availability_type} onChange={e=>{const v=e.target.value as AvailabilityType;setDraft(d=>({...d,availability_type:v,allowed_task_types:v==="deep_work"?["deep_work"]:v==="passive"||v==="locked"?[]:["flexible","micro"]}));}}>{TYPES.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>
     <label>Bắt đầu<input type="time" value={draft.start_time} onChange={e=>updateDraft("start_time",e.target.value)} /></label>
-    <label>Kết thúc<input type="time" value={draft.end_time} onChange={e=>updateDraft("end_time",e.target.value)} /></label>
+    <label>Kết thúc<input type="time" value={draft.end_time==="24:00"?"00:00":draft.end_time} onChange={e=>updateDraft("end_time",e.target.value==="00:00"?"24:00":e.target.value)} /></label>
     <label>Ngữ cảnh<select value={draft.condition} onChange={e=>updateDraft("condition",e.target.value as Condition)}><option value="any">Mọi ngữ cảnh</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option></select></label>
     <label>Giới hạn công việc (phút)<input type="number" min={0} max={1440} value={draft.capacity_minutes??""} onChange={e=>updateDraft("capacity_minutes",e.target.value===""?null:Math.max(0,Math.min(1440,Math.round(Number(e.target.value)||0))))} placeholder="Không giới hạn" /></label>
     <label>Áp dụng từ ngày<input type="date" value={draft.active_from} onChange={e=>updateDraft("active_from",e.target.value)} /></label>

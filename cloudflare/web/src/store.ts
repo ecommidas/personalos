@@ -394,7 +394,7 @@ export class Store {
   }
   updateScheduleSessionTime(id:string,start_time:string,end_time:string):boolean {
     const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return false;
-    const valid=(v:string)=>/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v);
+    const valid=(v:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
     if(!valid(start_time)||!valid(end_time))return false;
     const [sh,sm]=start_time.split(":").map(Number),[eh,em]=end_time.split(":").map(Number);
     const start=sh*60+sm,end=eh*60+em,duration=end-start;

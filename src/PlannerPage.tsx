@@ -77,6 +77,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [schedulerPreview, setSchedulerPreview] = useState<SchedulerPreview | null>(null);
   const [schedulerContext, setSchedulerContext] = useState<"home" | "outside" | "">("");
   const [schedulerBusy, setSchedulerBusy] = useState(false);
+  const [schedulerRefresh, setSchedulerRefresh] = useState(0);
   const [schedulerError, setSchedulerError] = useState("");
   const today = toYmd(new Date());
   const isCal = mode === "daily";
@@ -210,7 +211,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
     if (!schedulerPreview || schedulerBusy) return;
     if (!confirm("Áp dụng lịch đề xuất cho "+schedulerPreview.day+"? Các phiên đã qua, phiên thủ công và phiên đã khóa sẽ được giữ nguyên.")) return;
     setSchedulerBusy(true); setSchedulerError("");
-    try { const result=await api.applyAutoSchedule(schedulerPreview.day,schedulerPreview.context); setSchedulerPreview(null); refresh(); notify("Đã áp dụng "+result.sessions_created+" phiên; giữ nguyên "+result.preserved_sessions+" phiên hiện có."); }
+    try { const result=await api.applyAutoSchedule(schedulerPreview.day,schedulerPreview.context); setSchedulerPreview(null); setSchedulerRefresh(v=>v+1); refresh(); notify("Đã áp dụng "+result.sessions_created+" phiên; giữ nguyên "+result.preserved_sessions+" phiên hiện có."); }
     catch(e){setSchedulerError(errText(e));}
     finally{setSchedulerBusy(false);}
   };
@@ -360,7 +361,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           <p style={{opacity:.7,marginBottom:0}}>Đây chỉ là Preview. Chưa ghi vào Daily và chưa thay đổi Project Task.</p>
         </div>
       )}
-      {isCal && view === "day" && <RoutineCalendar day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog}
+      {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog}
         onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={refresh} notify={notify} />}
       {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}

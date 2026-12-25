@@ -828,3 +828,20 @@ pub fn spawn(sh: Arc<Shared>) {
         })
         .ok();
 }
+
+
+#[cfg(test)]
+mod schedule_session_sync_tests {
+    use super::*;
+
+    #[test]
+    fn remote_parser_accepts_schedule_session_records() {
+        let raw = json!({
+            "kind":"schedule_session","id":"session-1","updated_at":1,"deleted":0,
+            "device_id":"pc-a","payload":"{\"day\":\"2026-12-26\",\"allocations\":[{\"task_id\":\"task-1\",\"minutes\":30}]}"
+        });
+        let parsed = Remote::from_json(&raw).expect("schedule_session should be a supported sync kind");
+        assert_eq!(parsed.kind, "schedule_session");
+        assert_eq!(parsed.payload["allocations"][0]["task_id"], "task-1");
+    }
+}

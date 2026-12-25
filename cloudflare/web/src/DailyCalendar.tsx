@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { ActivityColor, DailyEvent, ScheduleSession, Store } from "./store";
+import type { ActivityColor, DailyEvent, Store } from "./store";
 import { Icon } from "./ui";
 
 const COLORS: {key:Exclude<ActivityColor,"">;label:string;hex:string}[]=[

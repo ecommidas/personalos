@@ -255,3 +255,20 @@ Still intentionally outside PR #2:
 - Attribution of actual PC activity time to a Project Task.
 - Cloudflare/mobile schedule-session sync and mobile push notifications for generated sessions.
 - Multi-day global optimization; current Apply plans the selected day only.
+
+
+## Implementation status — PR #3 Scheduling Engine hardening
+
+The rule-first engine has been tightened beyond the initial Preview/Apply foundation:
+
+- Deep Work still targets approximately 55-minute focus sessions, but respects a configured minimum above that target; a final remainder shorter than the minimum may be placed only when it is the task's remaining effort and the Preview explains the exception.
+- Flexible Work is never emitted as a session shorter than its configured minimum. When a proposed split would leave a short remainder, the engine reduces the current allocation to preserve a valid next session or reports the remaining work as unscheduled.
+- Flexible Work prefers Flexible availability, then Low Focus / Passive, and only then unused Deep Work capacity. Micro work prefers Micro windows and is kept in grouped blocks.
+- The engine reports when work due on or before the selected day remains unscheduled.
+- A final proposal validation rejects overlapping sessions, invalid time ranges, duration mismatches, or task allocations that do not add up to the session duration.
+- Locked weekly availability is treated as unavailable time, not as available capacity.
+- Conditional windows remain conservative: a home/outside window is not used unless the matching context is explicitly selected.
+- Sessions already started today, including scheduler-generated sessions, are treated as occupied and preserved by re-planning. Same-minute starts are protected at the minute-level precision used by the calendar.
+- Past or already-started sessions cannot be moved, resized or deleted through the session editing commands.
+
+The CI workflow now executes Rust unit tests before the Windows Tauri build. These tests cover time validation, slot subtraction, availability replacement capacity, Deep Work fit/minimum behavior, Flexible minimum-session splitting, task/window preference, locked windows, conditional context handling, and final proposal overlap/allocation validation.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEventInput, type DailyEvent } from "./api";
+import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEventInput, type DailyEvent, type ScheduleSession } from "./api";
 
 const DAYS: [number,string][] = [[1,"T2"],[2,"T3"],[3,"T4"],[4,"T5"],[5,"T6"],[6,"T7"],[7,"CN"]];
 const COLORS: {key: Exclude<ActivityColor,"">; label:string; hex:string}[] = [
@@ -39,6 +39,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
 }) {
   const [rows,setRows]=useState<Routine[]>([]);
   const [events,setEvents]=useState<DailyEvent[]>([]);
+  const [scheduleSessions,setScheduleSessions]=useState<ScheduleSession[]>([]);
   const [importProject,setImportProject]=useState("");
   const [importColor,setImportColor]=useState<Exclude<ActivityColor,"">>("blue");
   const [draft,setDraft]=useState<Draft|null>(null);
@@ -50,7 +51,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
   const [eventDraft,setEventDraft]=useState<DailyEvent|null>(null);
   const load=async()=>{
     try{
-      const [next,oneOff]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day)]);setRows(next);setEvents(oneOff);
+      const [next,oneOff,scheduled]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day),api.scheduleSessions(day)]);setRows(next);setEvents(oneOff);setScheduleSessions(scheduled);
       setContent(Object.fromEntries(next.map(r=>[r.id,{title:r.content_title,url:r.content_url,notes:r.notes,color:r.color_override}])));
     }catch(e){notify(errText(e));}
   };
@@ -99,10 +100,10 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     const color=content[r.id]?.color||r.color_key;
     return {...r,top,height:r.duration_minutes*pxPerMinute,color,key:"r:"+r.id,kind:"routine" as const};
   }).filter(r=>r.top+r.height>0&&r.top<(endHour-startHour)*60*pxPerMinute+120);
-  const rawEvents=events.map(ev=>{
+  const rawSchedules=scheduleSessions.map(session=>{\n    const [h,m]=session.start_time.split(":").map(Number),[eh,em]=session.end_time.split(":").map(Number);\n    const linked=session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)).filter(Boolean);\n    const color=linked[0]?.color||"#e8eaf6";\n    return {...session,top:(h*60+m-startHour*60)*pxPerMinute,height:session.duration_minutes*pxPerMinute,color,key:"s:"+session.id,kind:"schedule" as const};\n  }).filter(s=>s.top+s.height>0&&s.top<(endHour-startHour)*60*pxPerMinute+120);\n  const rawEvents=events.map(ev=>{
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);
     return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:(eh*60+em-h*60-m)*pxPerMinute,key:"e:"+ev.id,kind:"event" as const};
-  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents]);
+  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents,...rawSchedules]);
   const laneByKey=new Map(laneItems.map(x=>[x.key,x]));
   const laneStyle=(key:string)=>{const x=laneByKey.get(key);if(!x)return {left:132,width:"calc(100% - 138px)"};return {left:"calc(132px + (100% - 138px) * "+(x.lane/x.lanes)+")",width:"calc((100% - 138px) / "+x.lanes+")"};};
   const categoryColumn=(color:ActivityColor)=>Math.max(1,COLORS.findIndex(x=>x.key===color)+1);
@@ -183,7 +184,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
             </div>}
           </article>;
         })}
-        {rawEvents.map(ev=>{
+        {rawSchedules.map(session=><article key={session.id} className="daily-event" style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} title="Auto Scheduler session">\n          <div className="daily-event-main"><b>{session.tasks.length>1?"Micro Tasks":session.title}</b><small>{session.tasks.map(t=>t.title+" · "+t.minutes+"′").join(", ")}</small></div>\n          {session.tasks.length===1&&<button className="daily-event-edit" onClick={()=>onOpenTask(session.tasks[0].task_id)}>Project ↗</button>}\n          {session.locked&&<small>Đã khóa</small>}\n        </article>)}\n        {rawEvents.map(ev=>{
           const info=colorInfo(ev.color_key);
           return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
             <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>

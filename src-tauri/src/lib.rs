@@ -294,6 +294,14 @@ fn preview_auto_schedule(sh: State<'_, Arc<Shared>>, input: scheduler::PreviewIn
     scheduler::preview(&sh, input)
 }
 #[tauri::command]
+fn apply_auto_schedule(sh: State<'_, Arc<Shared>>, input: scheduler::ApplyInput) -> Result<scheduler::AppliedResult, String> {
+    scheduler::apply(&sh, input)
+}
+#[tauri::command]
+fn get_schedule_sessions(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<scheduler::StoredSession>, String> {
+    scheduler::list_sessions(&sh, &day)
+}
+#[tauri::command]
 fn get_availability_config(sh: State<'_, Arc<Shared>>) -> String {
     let conn = agent::lock_db(sh.inner());
     conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'", [], |r| r.get::<_, String>(0))
@@ -468,7 +476,7 @@ pub fn run() {
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_daily_events, import_daily_events, set_daily_event_done, delete_daily_event,
-            preview_auto_schedule, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
+            preview_auto_schedule, apply_auto_schedule, get_schedule_sessions, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

@@ -21,7 +21,7 @@ const pause = async (message) => {
   await rl.question("\n" + message + "\nNhấn Enter sau khi đã bấm “Đồng bộ ngay” trong PersonalOS... ");
 };
 const py = (action, ...args) => {
-  const code = String.raw\`
+  const code = String.raw`
 import json, sqlite3, sys
 db, action, *args = sys.argv[1:]
 con = sqlite3.connect(db, timeout=10)
@@ -46,7 +46,7 @@ try:
     else: raise RuntimeError("Unknown action")
 finally:
     con.close()
-\`;
+`;
   let r = spawnSync("py", ["-3", "-c", code, DB, action, ...args], { encoding: "utf8", windowsHide: true });
   if (r.error || r.status !== 0) {
     r = spawnSync("python", ["-c", code, DB, action, ...args], { encoding: "utf8", windowsHide: true });

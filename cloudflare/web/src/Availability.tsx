@@ -45,13 +45,14 @@ export default function Availability({store,onClose}:{store:Store;onClose:()=>vo
     change({...config,templates:editingId?config.templates.map(t=>t.id===editingId?row:t):config.templates.concat(row)}); setTitle("");setEditingId(null);setError("");
   };
   const addException = () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(exceptionDay)) { setError("Ngày ngoại lệ không hợp lệ."); return; }
+    const [ey,em,ed]=exceptionDay.split("-").map(Number); const exceptionDate=new Date(ey,em-1,ed);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(exceptionDay)||exceptionDate.getFullYear()!==ey||exceptionDate.getMonth()!==em-1||exceptionDate.getDate()!==ed) { setError("Ngày ngoại lệ không hợp lệ."); return; }
     const fullDay=exceptionAction==="lock"&&!exceptionStart&&!exceptionEnd;
     if(!fullDay&&(!validTime(exceptionStart)||!validTime(exceptionEnd)||mins(exceptionEnd)<=mins(exceptionStart))){setError("Khoảng giờ ngoại lệ không hợp lệ.");return;}
     const clash=config.exceptions.some(x=>x.day===exceptionDay&&((x.action==="lock"&&!x.start_time&&!x.end_time)||fullDay||(mins(exceptionStart)<mins(x.end_time)&&mins(exceptionEnd)>mins(x.start_time)&&(exceptionCondition==="any"||x.condition==="any"||exceptionCondition===x.condition))));
     if(clash){setError("Ngoại lệ bị trùng với khoảng đã có trong ngày.");return;}
     const row:AvailabilityException={id:makeId(),day:exceptionDay,action:exceptionAction,start_time:fullDay?"":exceptionStart,end_time:fullDay?"":exceptionEnd,availability_type:exceptionAction==="lock"?"locked":exceptionType,
-      capacity_minutes:null,allowed_task_types:exceptionAction==="lock"?[]:["flexible","micro"],condition:exceptionCondition,note:exceptionNote.trim()};
+      capacity_minutes:null,allowed_task_types:exceptionAction==="lock"?[]:exceptionAllowed,condition:exceptionCondition,note:exceptionNote.trim()};
     change({...config,exceptions:config.exceptions.concat(row)});setExceptionNote("");setError("");
   };
   const labelType=(v:AvailabilityType)=>TYPES.find(x=>x.value===v)?.label??v;
@@ -87,6 +88,7 @@ export default function Availability({store,onClose}:{store:Store;onClose:()=>vo
         {exceptionAction!=="lock"&&<label>Loại thời gian<select value={exceptionType} onChange={e=>setExceptionType(e.target.value as AvailabilityType)}>{TYPES.filter(x=>x.value!=="locked").map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>}
         {exceptionAction!=="lock"&&<label>Ngữ cảnh<select value={exceptionCondition} onChange={e=>setExceptionCondition(e.target.value as typeof exceptionCondition)}><option value="any">Mọi ngữ cảnh</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option></select></label>}
         <label className="check"><input type="checkbox" checked={exceptionAction==="lock"&&!exceptionStart&&!exceptionEnd} onChange={e=>{if(e.target.checked){setExceptionStart("");setExceptionEnd("");}else{setExceptionStart("09:00");setExceptionEnd("12:00");}}} disabled={exceptionAction!=="lock"} /> Khóa cả ngày</label>
+        <div><span className="hint">Loại Task được phép</span><div className="chips wrap">{["deep_work","flexible","micro"].map(v=><button type="button" key={v} className={exceptionAllowed.includes(v as "deep_work"|"flexible"|"micro")?"chip on":"chip"} onClick={()=>setExceptionAllowed(old=>old.includes(v as "deep_work"|"flexible"|"micro")?old.filter(x=>x!==v):[...old,v as "deep_work"|"flexible"|"micro"])}>{v==="deep_work"?"Deep Work":v==="flexible"?"Flexible":"Micro"}</button>)}</div></div>
         <label>Ghi chú<input value={exceptionNote} onChange={e=>setExceptionNote(e.target.value)} placeholder="Ví dụ: đi chơi cùng gia đình" /></label>
         <button className="secondary" onClick={addException}>Thêm ngoại lệ</button></div>
       {error&&<p className="err">{error}</p>}

@@ -383,7 +383,6 @@ pub fn set_session_locked(sh:&Shared,id:&str,locked:bool)->Result<(),String>{
 }
 
 fn clock_minutes(value:&str)->Option<i64>{
-  if value=="24:00"{return Some(1440);}
  let mut parts=value.split(':');
  let h=parts.next()?.parse::<i64>().ok()?;
  let m=parts.next()?.parse::<i64>().ok()?;

@@ -406,11 +406,15 @@ pub fn delete_category(sh: &Shared, id: &str, reassign_to: Option<String>) -> Re
         if to == id {
             return Err("Nhóm nhận không được trùng nhóm bị xóa".into());
         }
+        let exists:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0)",[to],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if !exists{return Err("Chủ đề nhận không tồn tại".into());}
+        crate::planner::replace_project_topic(&conn,id,Some(to),now)?;
         conn.execute("UPDATE classification_rules SET category_id=?1, updated_at=?2 WHERE category_id=?3 AND deleted=0", params![to, now, id])
             .map_err(|e| e.to_string())?;
         conn.execute("UPDATE activity_classifications SET category_id=?1, updated_at=?2 WHERE category_id=?3", params![to, now, id])
             .map_err(|e| e.to_string())?;
     } else {
+        crate::planner::replace_project_topic(&conn,id,None,now)?;
         conn.execute("UPDATE classification_rules SET deleted=1, updated_at=?1 WHERE category_id=?2", params![now, id])
             .map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM activity_classifications WHERE category_id=?1", params![id])

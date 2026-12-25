@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type TaskCard } from "./api";
+import { api, type TaskCard, type Category } from "./api";
 import { addDays, fromYmd, startOfWeek, toYmd } from "./dates";
 import { isOverdue, type FlowProps } from "./flow";
 
@@ -26,12 +26,13 @@ function applyDrag(s: number, e: number, mode: Mode, d: number): [number, number
 }
 
 /** Timeline (Gantt): thanh theo ngày bắt đầu → hạn; kéo thân thanh để dời, kéo hai đầu để đổi ngày bắt đầu/hạn. */
-export default function TimelineView({ cards, today, onOpen, onToggle, run, sections }: FlowProps & {sections:string[]}) {
+export default function TimelineView({ cards, today, onOpen, onToggle, run, sections, topics, projectTopics }: FlowProps & {sections:string[];topics:Category[];projectTopics:Record<string,string>}) {
   const [zoom, setZoom] = useState<Zoom>("week");
   const [drag, setDrag] = useState<Drag | null>(null);
   const [selected,setSelected]=useState<Set<string>>(new Set());
   const [adding,setAdding]=useState(false);
   const [newName,setNewName]=useState("");
+  const [newTopic,setNewTopic]=useState("");
   const [renaming,setRenaming]=useState<{from:string;to:string}|null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const px = ZOOMS.find((z) => z[0] === zoom)![2];
@@ -60,7 +61,7 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
   useEffect(()=>{setSelected(s=>new Set([...s].filter(n=>sections.includes(n))));},[sections]);
   const createProject=()=>{
     const name=newName.trim();if(!name)return;
-    void run(async()=>{await api.manageProjects("create",[],name);setAdding(false);setNewName("");});
+    void run(async()=>{await api.manageProjects("create",[],name,newTopic||null);setAdding(false);setNewName("");setNewTopic("");});
   };
   const renameProject=()=>{
     if(!renaming)return;
@@ -106,7 +107,10 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
       <div className="tl-bar-top">
         {adding?<form className="tl-project-add" onSubmit={e=>{e.preventDefault();createProject();}}>
           <input autoFocus maxLength={60} aria-label="Tên Project mới" placeholder="Tên Project" value={newName} onChange={e=>setNewName(e.target.value)}/>
-          <button className="chipbtn" disabled={!newName.trim()}>Lưu</button><button type="button" className="chipbtn" onClick={()=>{setAdding(false);setNewName("");}}>Hủy</button>
+          <label>Chủ đề <select value={newTopic} onChange={e=>setNewTopic(e.target.value)}>
+            <option value="">Dùng hoặc tạo Chủ đề cùng tên</option>{topics.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+          </select></label>
+          <button className="chipbtn" disabled={!newName.trim()}>Lưu</button><button type="button" className="chipbtn" onClick={()=>{setAdding(false);setNewName("");setNewTopic("");}}>Hủy</button>
         </form>:<button className="chipbtn" onClick={()=>setAdding(true)}>+ Thêm Project</button>}
         <button className="chipbtn" disabled={!selected.size} onClick={deleteProjects}>Xóa Project đã chọn ({selected.size})</button>
         <div className="seg-btns" role="tablist" aria-label="Thang thời gian">
@@ -148,6 +152,10 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
                   onChange={e=>setRenaming({from:name,to:e.target.value})} onBlur={renameProject}
                   onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setRenaming(null);}}/>:
                   <span title={name?"Nhấp đúp để đổi tên Project":undefined} onDoubleClick={name?()=>setRenaming({from:name,to:name}):undefined}>{name || "Chưa phân section"}</span>}
+                {name&&<label>Chủ đề <select aria-label={"Chủ đề của "+name} value={projectTopics[name]??""}
+                  onChange={e=>{const topic=e.target.value;void run(()=>api.manageProjects("set_topic",[name],null,topic||null));}}>
+                  <option value="">Chưa liên kết</option>{topics.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+                </select></label>}
               </div>
               {items.map((t) => {
                 const r = rangeOf(t);

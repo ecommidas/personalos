@@ -193,6 +193,7 @@ export type Day = {
   total_ms: number;
   prev_total_ms: number;
   by_category: CatTotal[];
+  activity_breakdown: {project:string|null;category_id:string|null;category_name:string;color:string;ms:number}[];
   top_sites: SiteTotal[];
   blocks: Block[];
   date: string;
@@ -333,7 +334,8 @@ export const api = {
   setBoardColumns: (cols: string[]) => invoke<void>("set_board_columns", { cols }),
   backupDatabase: () => invoke<string>("backup_database"),
   taskSections: () => invoke<string[]>("get_task_sections"),
-  manageProjects: (action:"create"|"rename"|"delete",names:string[],newName:string|null=null) => invoke<void>("manage_projects",{action,names,newName}),
+  manageProjects: (action:"create"|"rename"|"delete"|"set_topic",names:string[],newName:string|null=null,topic:string|null=null) => invoke<void>("manage_projects",{action,names,newName,topic}),
+  projectTopics: () => invoke<Record<string,string>>("get_project_topics"),
   overdueTasks: () => invoke<TaskCard[]>("get_overdue_tasks"),
   taskDetail: (id: string) => invoke<TaskDetail>("get_task_detail", { id }),
   moveTask: (id: string, date: string | null) => invoke<void>("move_task", { id, date }),

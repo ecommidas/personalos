@@ -53,6 +53,7 @@ pub struct Day {
     pub total_ms: i64,
     pub prev_total_ms: i64,
     pub by_category: Vec<CatTotal>,
+    pub activity_breakdown: Vec<ActivityTotal>,
     pub top_sites: Vec<SiteTotal>,
     pub blocks: Vec<Block>,
     /// Ngày đang xem, YYYY-MM-DD theo giờ máy.
@@ -64,6 +65,10 @@ pub struct Day {
     pub plan_vs_actual: Vec<PlanRow>,
     pub goals: Vec<planner::GoalRow>,
     pub goal_percent: Option<f64>,
+}
+#[derive(Serialize)]
+pub struct ActivityTotal {
+    pub project:Option<String>, pub category_id:Option<String>, pub category_name:String, pub color:String, pub ms:i64,
 }
 
 #[derive(Serialize)]
@@ -375,6 +380,16 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
         })
         .collect();
     by_category.sort_by(|a, b| b.ms.cmp(&a.ms));
+    let mut activity_sums:HashMap<(Option<String>,Option<String>),i64>=HashMap::new();
+    for s in &segs{
+        let project=clf.project_for_title(&s.title).filter(|(_,topic)|s.cat.as_deref()==Some(*topic)).map(|(name,_)|name.to_string());
+        *activity_sums.entry((project,s.cat.clone())).or_insert(0)+=s.end-s.start;
+    }
+    let mut activity_breakdown:Vec<ActivityTotal>=activity_sums.into_iter().map(|((project,category_id),ms)|{
+        let (category_name,color,_)=cat_info(&category_id,&cats);
+        ActivityTotal{project,category_id,category_name,color,ms}
+    }).collect();
+    activity_breakdown.sort_by(|a,b|b.ms.cmp(&a.ms).then_with(||a.category_name.cmp(&b.category_name)));
 
     // Website dùng nhiều nhất (theo tên miền), màu theo nhóm chiếm nhiều thời gian nhất của site đó.
     let mut sites: HashMap<String, (i64, HashMap<Option<String>, i64>)> = HashMap::new();
@@ -428,6 +443,7 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
         total_ms: total,
         prev_total_ms,
         by_category,
+        activity_breakdown,
         top_sites,
         blocks,
         date,
@@ -484,5 +500,6 @@ pub fn current_category_name(sh: &Shared, app: &str, title: &str, url: Option<&s
     let conn = lock_db(sh);
     let clf = Classifier::load(&conn);
     let id = clf.classify(app, title, url)?;
-    load_categories(&conn).into_iter().find(|c| c.id == id).map(|c| c.name)
+    let name=load_categories(&conn).into_iter().find(|c| c.id == id)?.name;
+    Some(match clf.project_for_title(title){Some((project,topic)) if topic==id=>format!("{project} · {name}"),_=>name})
 }

@@ -117,6 +117,14 @@ export default function Today({
         </div>
       </section>
 
+      <section className="panel">
+        <h2>Thời gian theo Project và Chủ đề</h2>
+        <p className="hint">Mỗi khoảng hoạt động được tính một lần. Project được nhận diện qua tên trong tiêu đề cửa sổ.</p>
+        {day?.activity_breakdown?.length ? <ul className="tasklist">{day.activity_breakdown.map((a,i)=>
+          <li key={i}><span className="ttl">{a.project??a.category_name}{a.project&& <small> · {a.category_name}</small>}</span><small>{fmtDuration(a.ms)}</small></li>
+        )}</ul> : <p className="empty">Chưa có dữ liệu.</p>}
+      </section>
+
       <section className="row3">
         <div className="panel">
           <h2>Progress</h2>

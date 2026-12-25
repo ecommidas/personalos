@@ -163,7 +163,7 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
         return Err("Chế độ thực thi không hợp lệ".into());
     }
     let conn = lock_db(sh);
-    let cat = t.category_id.filter(|c| !c.is_empty());
+    let mut cat = t.category_id.filter(|c| !c.is_empty());
     if let Some(c) = &cat {
         let ok: Option<i64> = conn
             .query_row("SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0", [c], |x| x.get(0))
@@ -217,6 +217,11 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
             let due = t.due_date.clone().unwrap_or_default();
             check_range(&start, &due)?;
             let section = t.section.clone().unwrap_or_default();
+            if cat.is_none(){
+                if let Some(id)=project_topics(&conn)?.get(&section){
+                    if check_topic(&conn,id).is_ok(){cat=Some(id.clone());}
+                }
+            }
             let recur_s = t.recur.clone().unwrap_or_default();
             if !recur_s.is_empty() && t.planned_date.is_empty() && due.is_empty() {
                 return Err("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành".into());
@@ -688,6 +693,38 @@ pub fn list_sections(sh: &Shared) -> Vec<String> {
 }
 
 const PROJECT_SECTIONS_KEY:&str="project_sections.v1";
+const PROJECT_TOPICS_KEY:&str="project_topics.v1";
+pub fn project_topics(conn:&Connection)->Result<HashMap<String,String>,String>{
+    let raw:Option<String>=conn.query_row("SELECT value FROM synced_settings WHERE key=?1",[PROJECT_TOPICS_KEY],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    Ok(raw.and_then(|s|serde_json::from_str(&s).ok()).unwrap_or_default())
+}
+fn save_project_topics(conn:&Connection,links:&HashMap<String,String>,now:i64)->Result<(),String>{
+    let json=serde_json::to_string(links).map_err(|e|e.to_string())?;
+    conn.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+        params![PROJECT_TOPICS_KEY,json,now]).map_err(|e|e.to_string())?;
+    Ok(())
+}
+pub fn replace_project_topic(conn:&Connection,from:&str,to:Option<&str>,now:i64)->Result<(),String>{
+    let mut links=project_topics(conn)?;
+    if !links.values().any(|v|v==from){return Ok(());}
+    if let Some(to)=to{for value in links.values_mut(){if value==from{*value=to.to_string();}}}
+    else{links.retain(|_,v|v!=from);}
+    save_project_topics(conn,&links,now)
+}
+fn check_topic(conn:&Connection,id:&str)->Result<(),String>{
+    let exists:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0)",[id],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if !exists{return Err("Chủ đề không tồn tại".into());} Ok(())
+}
+fn ensure_project_topic(conn:&Connection,name:&str,device:&str,now:i64)->Result<String,String>{
+    let mut st=conn.prepare("SELECT id,name FROM work_categories WHERE deleted=0").map_err(|e|e.to_string())?;
+    let rows=st.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
+    for row in rows{let (id,n)=row.map_err(|e|e.to_string())?;if n.to_lowercase()==name.to_lowercase(){return Ok(id);}}
+    drop(st);
+    let id=uuid::Uuid::new_v4().to_string();
+    conn.execute("INSERT INTO work_categories(id,device_id,name,color,kind,sort_order,created_at,updated_at) VALUES(?1,?2,?3,'#4f8cff','valuable',0,?4,?4)",
+        params![id,device,name,now]).map_err(|e|e.to_string())?;
+    Ok(id)
+}
 fn project_sections(conn:&rusqlite::Connection)->Result<Vec<String>,String>{
     let raw:Option<String>=conn.query_row("SELECT value FROM synced_settings WHERE key=?1",[PROJECT_SECTIONS_KEY],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
     let mut names=raw.and_then(|s|serde_json::from_str::<Vec<String>>(&s).ok()).unwrap_or_default();
@@ -699,9 +736,10 @@ fn project_sections(conn:&rusqlite::Connection)->Result<Vec<String>,String>{
     names.sort();names.dedup();Ok(names)
 }
 // Sections are the projects shown in the project timeline. Keep empty projects in synced settings.
-fn manage_sections(conn:&rusqlite::Connection,action:&str,names:Vec<String>,new_name:Option<String>)->Result<(),String>{
+fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<String>,new_name:Option<String>,topic:Option<String>)->Result<(),String>{
     let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
     let mut projects=project_sections(&tx)?;
+    let mut links=project_topics(&tx)?;
     let clean=|s:&str|->Result<String,String>{
         let s=s.trim();if s.is_empty()||s.chars().count()>60{return Err("Tên Project phải từ 1 đến 60 ký tự".into());} Ok(s.to_string())
     };
@@ -710,6 +748,8 @@ fn manage_sections(conn:&rusqlite::Connection,action:&str,names:Vec<String>,new_
         "create"=>{
             let name=clean(new_name.as_deref().unwrap_or(""))?;
             if projects.contains(&name){return Err("Project đã tồn tại".into());}
+            let id=if let Some(id)=topic{check_topic(&tx,&id)?;id}else{ensure_project_topic(&tx,&name,device,now)?};
+            links.insert(name.clone(),id);
             projects.push(name);
         }
         "rename"=>{
@@ -719,24 +759,31 @@ fn manage_sections(conn:&rusqlite::Connection,action:&str,names:Vec<String>,new_
             if from==to{return Ok(());}
             if projects.contains(&to){return Err("Tên Project đã tồn tại".into());}
             tx.execute("UPDATE tasks SET section=?1,updated_at=?2 WHERE section=?3 AND deleted=0",params![to,now,from]).map_err(|e|e.to_string())?;
+            if let Some(id)=links.remove(&from){links.insert(to.clone(),id);}
             projects.retain(|n|n!=&from);projects.push(to);
         }
         "delete"=>{
             if names.is_empty(){return Err("Chọn Project cần xóa".into());}
             let names:Vec<String>=names.iter().map(|n|clean(n)).collect::<Result<_,_>>()?;
             if names.iter().any(|n|!projects.contains(n)){return Err("Không tìm thấy Project".into());}
-            for name in &names{tx.execute("UPDATE tasks SET deleted=1,updated_at=?1 WHERE section=?2 AND deleted=0",params![now,name]).map_err(|e|e.to_string())?;}
+            for name in &names{tx.execute("UPDATE tasks SET deleted=1,updated_at=?1 WHERE section=?2 AND deleted=0",params![now,name]).map_err(|e|e.to_string())?;links.remove(name);}
             projects.retain(|n|!names.contains(n));
+        }
+        "set_topic"=>{
+            if names.len()!=1||!projects.contains(&names[0]){return Err("Không tìm thấy Project".into());}
+            if let Some(id)=topic{check_topic(&tx,&id)?;links.insert(names[0].clone(),id);}
+            else{links.remove(&names[0]);}
         }
         _=>return Err("Thao tác Project không hợp lệ".into()),
     }
     let json=serde_json::to_string(&projects).map_err(|e|e.to_string())?;
     tx.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
         params![PROJECT_SECTIONS_KEY,json,now]).map_err(|e|e.to_string())?;
+    save_project_topics(&tx,&links,now)?;
     tx.commit().map_err(|e|e.to_string())
 }
-pub fn manage_projects(sh:&Shared,action:&str,names:Vec<String>,new_name:Option<String>)->Result<(),String>{
-    manage_sections(&lock_db(sh),action,names,new_name)
+pub fn manage_projects(sh:&Shared,action:&str,names:Vec<String>,new_name:Option<String>,topic:Option<String>)->Result<(),String>{
+    manage_sections(&lock_db(sh),&sh.device_id,action,names,new_name,topic)
 }
 
 #[cfg(test)]
@@ -747,14 +794,15 @@ mod project_section_tests {
         let conn=Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE tasks(id TEXT,section TEXT,deleted INTEGER,updated_at INTEGER);
           CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);
+          CREATE TABLE work_categories(id TEXT PRIMARY KEY,device_id TEXT,name TEXT,color TEXT,kind TEXT,sort_order INTEGER,created_at INTEGER,updated_at INTEGER,deleted INTEGER DEFAULT 0);
           INSERT INTO tasks VALUES('a','Existing',0,0),('b','Other',0,0);").unwrap();
-        manage_sections(&conn,"create",vec![],Some("Empty".into())).unwrap();
+        manage_sections(&conn,"test","create",vec![],Some("Empty".into()),None).unwrap();
         assert!(project_sections(&conn).unwrap().contains(&"Empty".into()));
-        assert!(manage_sections(&conn,"rename",vec!["Existing".into()],Some("Other".into())).is_err());
-        manage_sections(&conn,"rename",vec!["Existing".into()],Some("Renamed".into())).unwrap();
+        assert!(manage_sections(&conn,"test","rename",vec!["Existing".into()],Some("Other".into()),None).is_err());
+        manage_sections(&conn,"test","rename",vec!["Existing".into()],Some("Renamed".into()),None).unwrap();
         let section:String=conn.query_row("SELECT section FROM tasks WHERE id='a'",[],|r|r.get(0)).unwrap();
         assert_eq!(section,"Renamed");
-        manage_sections(&conn,"delete",vec!["Renamed".into(),"Empty".into()],None).unwrap();
+        manage_sections(&conn,"test","delete",vec!["Renamed".into(),"Empty".into()],None,None).unwrap();
         let remaining:i64=conn.query_row("SELECT count(*) FROM tasks WHERE deleted=0",[],|r|r.get(0)).unwrap();
         assert_eq!(remaining,1);
         assert_eq!(project_sections(&conn).unwrap(),vec!["Other".to_string()]);

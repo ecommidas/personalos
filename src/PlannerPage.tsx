@@ -67,6 +67,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [projectTasks, setProjectTasks] = useState<TaskCard[]>([]);
   const [overdue, setOverdue] = useState<TaskCard[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
+  const [projectTopics,setProjectTopics]=useState<Record<string,string>>({});
   const [fCat, setFCat] = useState("");
   const [fStatus, setFStatus] = useState<StatusFilter>("all");
   const [fSection, setFSection] = useState("");
@@ -100,12 +101,14 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
 
   const load = useCallback(async () => {
     try {
-      const [c, o, sec, dbCols, projectRows] = await Promise.all([
+      const [c, o, sec, dbCols, projectRows, topics, categories] = await Promise.all([
         mode === "daily" ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
         api.overdueTasks(),
         api.taskSections(),
         api.boardColumns(),
         api.queryTasks({ limit: 5000, sort: "manual" }),
+        api.projectTopics(),
+        api.categories(),
       ]);
       let cols = dbCols;
       if (cols.length === 0) {
@@ -122,13 +125,14 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
       setProjectTasks(projectRows);
       setOverdue(o);
       setSections(sec);
+      setProjectTopics(topics);
+      setCats(categories);
       setFSection((cur) => (cur && !sec.includes(cur) ? "" : cur));
     } catch (e) {
       notify(errText(e));
     }
   }, [mode, isCal, range, notify]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { api.categories().then(setCats); }, []);
 
   const refresh = useCallback(() => { load(); onChanged(); }, [load, onChanged]);
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); refresh(); } catch (e) { notify(errText(e)); } };
@@ -380,7 +384,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
       {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
         onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} />}
       {mode === "all" && <ListView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {mode === "projects" && <TimelineView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "projects" && <TimelineView cards={shown} sections={sections} topics={cats} projectTopics={projectTopics} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}

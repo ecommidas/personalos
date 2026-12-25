@@ -10,6 +10,22 @@ const COLORS: {key: Exclude<ActivityColor,"">; label:string; hex:string}[] = [
   {key:"yellow",label:"Tình yêu",hex:"#fff0c9"},
 ];
 const colorInfo = (key: ActivityColor) => COLORS.find(c=>c.key===key);
+type TimedBlock = { key:string; top:number; height:number };
+function assignOverlapLanes<T extends TimedBlock>(items:T[]):(T & {lane:number;lanes:number})[]{
+  const sorted=[...items].sort((a,b)=>a.top-b.top||a.key.localeCompare(b.key));
+  const result=new Map<string,T & {lane:number;lanes:number}>();
+  let cluster:T[]=[];let clusterEnd=-Infinity;
+  const flush=()=>{
+    if(!cluster.length)return;
+    const ends:number[]=[];const assigned:{item:T;lane:number}[]=[];
+    for(const item of cluster){let lane=ends.findIndex(end=>end<=item.top);if(lane<0)lane=ends.length;ends[lane]=item.top+Math.max(1,item.height);assigned.push({item,lane});}
+    const lanes=Math.max(1,ends.length);
+    for(const x of assigned)result.set(x.item.key,{...x.item,lane:x.lane,lanes});
+    cluster=[];clusterEnd=-Infinity;
+  };
+  for(const item of sorted){if(cluster.length&&item.top>=clusterEnd)flush();cluster.push(item);clusterEnd=Math.max(clusterEnd,item.top+Math.max(1,item.height));}
+  flush();return sorted.map(x=>result.get(x.key)!);
+}
 type Draft = { id?: string; title: string; start_time: string; duration_minutes: number; weekdays: number[]; project_task_id: string; color_key: ActivityColor };
 const fresh = (): Draft => ({ title:"",start_time:"07:00",duration_minutes:30,weekdays:[1,2,3,4,5,6,7],project_task_id:"",color_key:"blue" });
 type ImportRow = {start_time:string;end_time:string;title:string;details:string;line:number};
@@ -86,7 +102,10 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
   const rawEvents=events.map(ev=>{
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);
     return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:(eh*60+em-h*60-m)*pxPerMinute,key:"e:"+ev.id,kind:"event" as const};
-  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);
+  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents]);
+  const laneByKey=new Map(laneItems.map(x=>[x.key,x]));
+  const laneStyle=(key:string)=>{const x=laneByKey.get(key);if(!x)return {left:132,width:"calc(100% - 138px)"};return {left:"calc(132px + (100% - 138px) * "+(x.lane/x.lanes)+")",width:"calc((100% - 138px) / "+x.lanes+")"};};
+  const categoryColumn=(color:ActivityColor)=>Math.max(1,COLORS.findIndex(x=>x.key===color)+1);
   const dayLabel=new Date(day+"T00:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
   return <section className="daily-agenda">
     <header className="daily-agenda-head">
@@ -143,9 +162,9 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);
-          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",left:132,width:"calc(100% - 138px)"}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">
+          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle(r.key)}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
-            <button className="daily-event-main" onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
+            <button className="daily-event-main" style={{gridColumnStart:categoryColumn(r.color)}} onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
               <b>{r.content_title||r.title}</b>
             </button>
             <button className="daily-event-edit" onClick={()=>{editTemplate(r);setExpanded(r.id);}}>•••</button>
@@ -164,9 +183,9 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         })}
         {rawEvents.map(ev=>{
           const info=colorInfo(ev.color_key);
-          return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",left:132,width:"calc(100% - 138px)"}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
+          return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
             <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
-            <div className="daily-event-main"><b>{ev.title}</b><small>{ev.details}</small>{ev.details.match(/https?:\/\/[^\s]+/)&&<a href={ev.details.match(/https?:\/\/[^\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</div>
+            <div className="daily-event-main" style={{gridColumnStart:categoryColumn(ev.color_key)}}><b>{ev.title}</b><small>{ev.details}</small>{ev.details.match(/https?:\/\/[^\s]+/)&&<a href={ev.details.match(/https?:\/\/[^\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</div>
             {ev.project_task_id&&<button className="daily-event-edit" onClick={()=>onOpenTask(ev.project_task_id!)}>Project ↗</button>}
             <button className="daily-event-edit" onClick={async()=>{if(!confirm("Xóa hoạt động này khỏi Daily?"))return;try{await api.deleteDailyEvent(ev.id);await load();onChanged();}catch(err){notify(errText(err));}}}>×</button>
           </article>;

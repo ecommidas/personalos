@@ -8,7 +8,7 @@
     "db:init:local": "wrangler d1 execute personalos --local --file=schema.sql",
     "db:init": "wrangler d1 execute personalos --remote --file=schema.sql",
     "deploy": "npm run web:build && wrangler deploy",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node --check test/schedule-session-pc-e2e.mjs",
     "smoke": "node test/smoke.mjs",
     "web:build": "vite build --config web/vite.config.ts",
     "web:check": "tsc -p web/tsconfig.json --noEmit",

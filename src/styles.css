@@ -611,7 +611,11 @@ button.link.left { text-align: left; padding: 0; }
 .planner-compact .ptools{padding:8px 0;border-bottom:0}
 .planner-compact .ptools-r{margin-left:0}
 @media(max-width:700px){
-  .planner-compact .daily-timeline{min-width:0}
-  .planner-compact .daily-hour-labels{width:48px}
-  .planner-compact .daily-event,.planner-compact .daily-routine{left:52px!important;width:calc(100% - 58px)!important}
+  .planner-compact .daily-timeline-scroll{overflow-x:hidden}
+  .planner-compact .daily-timeline{min-width:0;width:100%}
+  .planner-compact .daily-hour-labels{width:46px;font-size:10px}
+  .planner-compact .daily-hour-grid{left:50px}
+  .planner-compact .daily-event{left:52px!important;width:calc(100% - 58px)!important;padding:5px 6px;gap:5px}
+  .planner-compact .daily-event-main b{font-size:12px}
+  .planner-compact .daily-event-main small{font-size:10px}
 }

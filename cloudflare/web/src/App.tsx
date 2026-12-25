@@ -4,8 +4,7 @@ import Notify from "./Notify";
 import { longDate } from "./fmt";
 import { AuthError, type KV, Store, today } from "./store";
 import { Icon, Sheet } from "./ui";
-import { BoardView, ListView } from "./views";
-import DailyCalendar from "./DailyCalendar";
+import { BoardView, ListView, TodayView } from "./views";
 
 const kv: KV = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -14,7 +13,7 @@ const kv: KV = {
 };
 const PW_KEY = "personalos.web.pw";
 type Tab = "today" | "list" | "board";
-const TABS: [Tab, string, "today" | "list" | "board"][] = [["today", "Hôm nay", "today"], ["list", "Danh sách", "list"], ["board", "Bảng", "board"]];
+const TABS: [Tab, string, "today" | "list" | "board"][] = [["today", "Dashboard", "today"], ["list", "Danh sách", "list"], ["board", "Bảng", "board"]];
 
 export default function App() {
   const [store, setStore] = useState<Store | null>(null);
@@ -97,7 +96,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
     : store.status === "error" ? store.error || "Lỗi đồng bộ"
     : pending > 0 ? `${pending} thay đổi chưa gửi`
     : "Đã đồng bộ";
-  const titles: Record<Tab, string> = { today: "Hôm nay", list: "Danh sách", board: "Bảng" };
+  const titles: Record<Tab, string> = { today: "Dashboard", list: "Danh sách", board: "Bảng" };
 
   return (
     <div className="app">
@@ -112,7 +111,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
         <button className="icon" onClick={() => setMenu(true)} aria-label="Menu"><Icon name="more" size={22} /></button>
       </header>
       <main>
-        {tab === "today" && <DailyCalendar store={store} onOpen={open} />}
+        {tab === "today" && <TodayView store={store} onOpen={open} />}
         {tab === "list" && <ListView store={store} onOpen={open} />}
         {tab === "board" && <BoardView store={store} onOpen={open} />}
       </main>

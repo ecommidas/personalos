@@ -240,7 +240,8 @@ The Windows Phase 1 implementation now includes:
 - Persistent schedule sessions linked to the original Project Task IDs through `schedule_session_tasks`; Micro sessions can reference multiple tasks without duplicating Project Tasks.
 - Preview → Apply flow. Apply is transactional and records a schedule run.
 - Replanning replaces only unlocked generated sessions from the current time onward. Past sessions, manual sessions and locked sessions remain protected.
-- Daily Calendar displays applied sessions and lets the user lock/unlock a session.
+- Daily Calendar displays applied sessions and lets the user lock/unlock, move, resize or delete a session. Manual time edits become user-controlled/locked; the backend rejects overlaps with Routine occurrences, Daily Events and other schedule sessions.
+- Resizing a session updates its task allocations proportionally while preserving the original Project Task links.
 - Previously allocated session minutes are deducted from remaining task effort; the current day's replaceable generated sessions are excluded from that deduction so repeated Preview/Apply remains idempotent.
 - Background tasks are excluded from scheduling and availability allocation.
 

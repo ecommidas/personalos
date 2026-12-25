@@ -1,6 +1,6 @@
 //! Deterministic, preview-only Auto Scheduler. No writes are performed here.
 use crate::{agent::{lock_db, Shared}, daily_events, planner, routines};
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Timelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -170,6 +170,11 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let mut slots=Vec::new();
     for (i,w) in windows.iter().enumerate(){let mut pieces=vec![(w.start,w.end)];for (a,b) in &merged{subtract(&mut pieces,*a,*b);}
         for (a,b) in pieces{if b>a{slots.push(Slot{start:a,end:b,window:i});}}}
+    if input.day==planner::date_string(0) {
+        let now=chrono::Local::now(); let current=now.hour() as i64*60+now.minute() as i64;
+        for slot in &mut slots { slot.start=slot.start.max(current); }
+        slots.retain(|slot|slot.end>slot.start);
+    }
     slots.sort_by_key(|x|(x.start,x.end,x.window));
     let mut free_by_window=vec![0_i64;windows.len()];
     for slot in &slots{free_by_window[slot.window]+=slot.end-slot.start;}

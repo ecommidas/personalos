@@ -392,16 +392,51 @@ export class Store {
     const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return;
     this.save("schedule_session",id,{...r.payload,locked:locked?1:0});
   }
-  updateScheduleSessionTime(id:string,start_time:string,end_time:string):void {
-    const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return;
+  updateScheduleSessionTime(id:string,start_time:string,end_time:string):boolean {
+    const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return false;
+    const valid=(v:string)=>/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v);
+    if(!valid(start_time)||!valid(end_time))return false;
     const [sh,sm]=start_time.split(":").map(Number),[eh,em]=end_time.split(":").map(Number);
-    const duration=eh*60+em-(sh*60+sm);
-    if(!Number.isFinite(duration)||duration<5||duration>720||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(start_time)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(end_time))return;
+    const start=sh*60+sm,end=eh*60+em,duration=end-start;
+    if(duration<5||duration>720)return false;
+    const day=String(r.payload.day??"");
+    const nowDay=today(),nowTime=new Date().toTimeString().slice(0,5);
+    if(day<nowDay||(day===nowDay&&(String(r.payload.start_time??"")<=nowTime||start_time<=nowTime)))return false;
+    const overlaps=(a:number,b:number,c:number,d:number)=>a<d&&b>c;
+    for(const other of this.scheduleSessionsForDay(day)){
+      if(other.id===id)continue;
+      const a=other.start_time.split(":").map(Number),b=other.end_time.split(":").map(Number);
+      if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return false;
+    }
+    for(const routine of this.routinesForDay(day)){
+      const a=routine.start_time.split(":").map(Number),b=a[0]*60+a[1]+routine.duration_minutes;
+      if(overlaps(start,end,a[0]*60+a[1],b))return false;
+    }
+    for(const event of this.dailyEventsForDay(day)){
+      const a=event.start_time.split(":").map(Number),b=event.end_time.split(":").map(Number);
+      if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return false;
+    }
+    const config=this.getAvailabilityConfig();
+    const weekday=((new Date(day+"T00:00:00").getDay()+6)%7)+1;
+    for(const t of config.templates){
+      if(!t.enabled||t.availability_type!=="locked"||!t.weekdays.includes(weekday)||(t.active_from&&t.active_from>day)||(t.active_until&&t.active_until<day))continue;
+      const a=t.start_time.split(":").map(Number),b=t.end_time.split(":").map(Number);
+      if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return false;
+    }
+    for(const e of config.exceptions){
+      if(e.day!==day||!(e.action==="lock"||(e.action==="replace"&&e.availability_type==="locked")))continue;
+      const a=e.start_time?e.start_time.split(":").map(Number):[0,0],b=e.end_time?e.end_time.split(":").map(Number):[24,0];
+      if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return false;
+    }
     const allocations=Array.isArray(r.payload.allocations)?r.payload.allocations:[];
+    if(!allocations.length||allocations.length>duration)return false;
     const total=allocations.reduce((n:number,a:any)=>n+Math.max(0,Number(a.minutes)||0),0)||1;
     const next=allocations.map((a:any)=>({...a,minutes:Math.max(1,Math.floor(Math.max(0,Number(a.minutes)||0)*duration/total))}));
-    if(next.length){let sum=next.reduce((n:number,a:any)=>n+a.minutes,0);while(sum>duration){const x=next.find((a:any)=>a.minutes>1);if(!x)return;x.minutes--;sum--;}next[0].minutes+=duration-sum;}
+    let sum=next.reduce((n:number,a:any)=>n+a.minutes,0);
+    while(sum>duration){const x=next.find((a:any)=>a.minutes>1);if(!x)return false;x.minutes--;sum--;}
+    next[0].minutes+=duration-sum;
     this.save("schedule_session",id,{...r.payload,start_time,end_time,duration_minutes:duration,allocations:next,source:"manual",locked:1});
+    return true;
   }
   deleteScheduleSession(id:string):void {
     const r=this.recs.get(key("schedule_session",id)); if(r&&!r.deleted)this.save("schedule_session",id,{...r.payload,source:"manual",locked:1},1);

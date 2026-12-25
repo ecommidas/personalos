@@ -854,4 +854,58 @@ mod schedule_session_sync_tests {
         assert_eq!(parsed.kind, "schedule_session");
         assert_eq!(parsed.payload["allocations"][0]["task_id"], "task-1");
     }
+    
+    #[test]
+    fn schedule_session_apply_keeps_grouped_task_allocations_atomic() {
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks(id TEXT PRIMARY KEY);
+             CREATE TABLE schedule_sessions(
+               id TEXT PRIMARY KEY,task_id TEXT,day TEXT,start_time TEXT,end_time TEXT,duration_minutes INTEGER,
+               source TEXT,locked INTEGER,deleted INTEGER,created_at INTEGER,updated_at INTEGER,run_id TEXT
+             );
+             CREATE TABLE schedule_session_tasks(session_id TEXT,task_id TEXT,minutes INTEGER,PRIMARY KEY(session_id,task_id));
+             CREATE TABLE sync_meta(kind TEXT,id TEXT,updated_at INTEGER,device_id TEXT,PRIMARY KEY(kind,id));
+             INSERT INTO tasks(id) VALUES('task-a'),('task-b');"
+        ).unwrap();
+        let remote=Remote{
+            kind:"schedule_session".into(),id:"session-a".into(),updated_at:100,deleted:0,
+            device_id:"phone-a".into(),payload:json!({
+                "origin_device":"pc-a","day":"2026-12-26","start_time":"09:00","end_time":"09:30",
+                "duration_minutes":30,"source":"scheduler","locked":0,"created_at":50,
+                "allocations":[{"task_id":"task-a","minutes":15},{"task_id":"task-b","minutes":15}]
+            })
+        };
+        assert!(apply_one(&conn,&remote,"local").unwrap());
+        let count:i64=conn.query_row("SELECT COUNT(*) FROM schedule_session_tasks WHERE session_id='session-a'",[],|r|r.get(0)).unwrap();
+        let minutes:i64=conn.query_row("SELECT SUM(minutes) FROM schedule_session_tasks WHERE session_id='session-a'",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,2);
+        assert_eq!(minutes,30);
+        let source:String=conn.query_row("SELECT source FROM schedule_sessions WHERE id='session-a'",[],|r|r.get(0)).unwrap();
+        assert_eq!(source,"scheduler");
+    }
+
+    #[test]
+    fn invalid_or_orphaned_schedule_sessions_are_not_applied() {
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks(id TEXT PRIMARY KEY);
+             CREATE TABLE schedule_sessions(
+               id TEXT PRIMARY KEY,task_id TEXT,day TEXT,start_time TEXT,end_time TEXT,duration_minutes INTEGER,
+               source TEXT,locked INTEGER,deleted INTEGER,created_at INTEGER,updated_at INTEGER,run_id TEXT
+             );
+             CREATE TABLE schedule_session_tasks(session_id TEXT,task_id TEXT,minutes INTEGER,PRIMARY KEY(session_id,task_id));
+             CREATE TABLE sync_meta(kind TEXT,id TEXT,updated_at INTEGER,device_id TEXT,PRIMARY KEY(kind,id));"
+        ).unwrap();
+        let remote=Remote{
+            kind:"schedule_session".into(),id:"orphan".into(),updated_at:100,deleted:0,
+            device_id:"phone-a".into(),payload:json!({
+                "day":"2026-12-26","start_time":"09:00","end_time":"09:30","duration_minutes":30,
+                "allocations":[{"task_id":"missing-task","minutes":30}]
+            })
+        };
+        assert!(!apply_one(&conn,&remote,"local").unwrap());
+        let count:i64=conn.query_row("SELECT COUNT(*) FROM schedule_sessions",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,0);
+    }
 }

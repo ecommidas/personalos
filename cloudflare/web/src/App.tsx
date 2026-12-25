@@ -4,7 +4,9 @@ import Notify from "./Notify";
 import { longDate } from "./fmt";
 import { AuthError, type KV, Store, today } from "./store";
 import { Icon, Sheet } from "./ui";
-import { BoardView, ListView, TodayView } from "./views";
+import { ListView, TodayView } from "./views";
+import DailyCalendar from "./DailyCalendar";
+import ProjectTimeline from "./ProjectTimeline";
 
 const kv: KV = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -12,8 +14,8 @@ const kv: KV = {
   remove: (k) => { try { localStorage.removeItem(k); } catch { /* bỏ qua */ } },
 };
 const PW_KEY = "personalos.web.pw";
-type Tab = "today" | "list" | "board";
-const TABS: [Tab, string, "today" | "list" | "board"][] = [["today", "Hôm nay", "today"], ["list", "Danh sách", "list"], ["board", "Bảng", "board"]];
+type Tab = "dashboard" | "daily" | "project" | "all";
+const TABS: [Tab, string, string][] = [["dashboard", "Dashboard", "today"], ["daily", "Daily", "calendar"], ["project", "Project", "board"], ["all", "All", "list"]];
 
 export default function App() {
   const [store, setStore] = useState<Store | null>(null);
@@ -70,7 +72,7 @@ function Login({ onSubmit, err }: { onSubmit: (pw: string, remember: boolean) =>
 
 function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
   const [, tick] = useReducer((x: number) => x + 1, 0);
-  const [tab, setTab] = useState<Tab>("today");
+  const [tab, setTab] = useState<Tab>("dashboard");
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const [menu, setMenu] = useState(false);
   const busy = useRef(false);
@@ -96,14 +98,14 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
     : store.status === "error" ? store.error || "Lỗi đồng bộ"
     : pending > 0 ? `${pending} thay đổi chưa gửi`
     : "Đã đồng bộ";
-  const titles: Record<Tab, string> = { today: "Hôm nay", list: "Danh sách", board: "Bảng" };
+  const titles: Record<Tab, string> = { dashboard: "Dashboard", daily: "Daily", project: "Project", all: "All" };
 
   return (
     <div className="app">
       <header className="top">
         <div className="top-t">
           <h1>{titles[tab]}</h1>
-          {tab === "today" && <small>{longDate()}</small>}
+          {(tab === "dashboard" || tab === "daily") && <small>{longDate()}</small>}
         </div>
         <button className={`sync ${store.status}${pending > 0 ? " pend" : ""}`} onClick={() => setMenu(true)} aria-label={`${state}. Mở menu`}>
           <i /><span>{store.status === "idle" && pending === 0 ? "" : state}</span>
@@ -111,9 +113,10 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
         <button className="icon" onClick={() => setMenu(true)} aria-label="Menu"><Icon name="more" size={22} /></button>
       </header>
       <main>
-        {tab === "today" && <TodayView store={store} onOpen={open} />}
-        {tab === "list" && <ListView store={store} onOpen={open} />}
-        {tab === "board" && <BoardView store={store} onOpen={open} />}
+        {tab === "dashboard" && <TodayView store={store} onOpen={open} />}
+        {tab === "daily" && <DailyCalendar store={store} onOpen={open} />}
+        {tab === "project" && <ProjectTimeline store={store} onOpen={open} />}
+        {tab === "all" && <ListView store={store} onOpen={open} />}
       </main>
       <button className="fab" aria-label="Thêm việc" onClick={() => setEditing({ id: null })}><Icon name="plus" size={26} /></button>
       <nav className="tabs" aria-label="Màn hình">
@@ -121,7 +124,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
           <button key={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}><Icon name={ic} size={22} /><span>{l}</span></button>
         ))}
       </nav>
-      {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "today" ? today() : "", status: "todo" }} />}
+      {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "daily" ? today() : "", status: "todo" }} />}
       {menu && (
         <Sheet title="Menu" onClose={() => setMenu(false)}>
           <p className="hint">{state}{store.lastOk ? ` · lần cuối ${new Date(store.lastOk).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>

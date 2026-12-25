@@ -7,7 +7,7 @@
     "dev": "wrangler dev",
     "db:init:local": "wrangler d1 execute personalos --local --file=schema.sql",
     "db:init": "wrangler d1 execute personalos --remote --file=schema.sql",
-    "deploy": "wrangler deploy",
+    "deploy": "npm run web:build && wrangler deploy",
     "check": "tsc --noEmit",
     "smoke": "node test/smoke.mjs",
     "web:build": "vite build --config web/vite.config.ts",
@@ -15,7 +15,8 @@
     "test:web": "tsx test/web-e2e.mts",
     "vapid": "node scripts/vapid.mjs",
     "test:recur": "tsx test/recur.test.mts",
-    "test:tz": "tsx test/tz.test.mts"
+    "test:tz": "tsx test/tz.test.mts",
+    "test:reminders": "tsx test/reminders.test.mts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251001.0",

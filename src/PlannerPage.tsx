@@ -2,19 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText, type Category, type TaskCard, type TaskStatus } from "./api";
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
 import { fmtDuration } from "./format";
-import { DayView, MonthView, WeekView, type Handlers } from "./PlannerViews";
-import BoardView from "./BoardView";
+import { MonthView, WeekView, type Handlers } from "./PlannerViews";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
+import RoutineCalendar from "./RoutineCalendar";
 import TimelineView from "./TimelineView";
 import { Icon, Popover } from "./ui";
 import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, statusLabel } from "./flow";
 
 type View = "day" | "week" | "month";
-type Mode = "list" | "board" | "timeline" | "calendar";
+type Mode = "daily" | "projects" | "all";
 type StatusFilter = "all" | TaskStatus;
 
-const MODES: [Mode, string][] = [["list", "Danh sách"], ["board", "Bảng"], ["timeline", "Timeline"], ["calendar", "Lịch"]];
+const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
 const SORTS: [Sort, string][] = [["manual", "Thứ tự thủ công"], ["due", "Hạn gần nhất"], ["name", "Tên A–Z"]];
 const SORT_KEY = "personalos.planner.sort";
@@ -30,9 +30,13 @@ const MODE_KEY = "personalos.planner.mode";
 const loadMode = (): Mode => {
   try {
     const v = localStorage.getItem(MODE_KEY);
-    if (v === "list" || v === "board" || v === "timeline" || v === "calendar") return v;
+    if (v === "daily" || v === "projects" || v === "all") return v;
+    // Migrate the previous view preference without changing task data.
+    if (v === "calendar") return "daily";
+    if (v === "timeline") return "projects";
+    if (v === "list" || v === "board") return "all";
   } catch { /* localStorage không dùng được: dùng mặc định */ }
-  return "calendar";
+  return "daily";
 };
 
 /** Lịch: việc xuất hiện ở ngày lên lịch; việc chưa lên lịch nhưng có hạn thì xuất hiện ở ngày hạn. */
@@ -44,11 +48,13 @@ async function loadCalendar(r: { from: string; to: string; backlog: boolean }): 
     .sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order);
 }
 
-export default function PlannerPage({ onChanged, notify }: { onChanged: () => void; notify: (m: string) => void }) {
-  const [mode, setModeState] = useState<Mode>(loadMode);
-  const [view, setView] = useState<View>("week");
+export default function PlannerPage({ onChanged, notify, compact = false }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean }) {
+  const [modeState, setModeState] = useState<Mode>(loadMode);
+  const mode: Mode = compact ? "daily" : modeState;
+  const [view, setView] = useState<View>("day");
   const [anchor, setAnchor] = useState<Date>(new Date());
   const [cards, setCards] = useState<TaskCard[]>([]);
+  const [projectTasks, setProjectTasks] = useState<TaskCard[]>([]);
   const [overdue, setOverdue] = useState<TaskCard[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
   const [fCat, setFCat] = useState("");
@@ -62,7 +68,7 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const [q, setQ] = useState("");
   const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
   const today = toYmd(new Date());
-  const isCal = mode === "calendar";
+  const isCal = mode === "daily";
   const setMode = (m: Mode) => {
     setModeState(m);
     try { localStorage.setItem(MODE_KEY, m); } catch { /* bỏ qua */ }
@@ -77,11 +83,12 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
 
   const load = useCallback(async () => {
     try {
-      const [c, o, sec, dbCols] = await Promise.all([
-        isCal ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
+      const [c, o, sec, dbCols, projectRows] = await Promise.all([
+        mode === "daily" ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
         api.overdueTasks(),
         api.taskSections(),
         api.boardColumns(),
+        api.queryTasks({ limit: 5000, sort: "manual" }),
       ]);
       let cols = dbCols;
       if (cols.length === 0) {
@@ -95,13 +102,14 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
       }
       setCustom(cols);
       setCards(c);
+      setProjectTasks(projectRows);
       setOverdue(o);
       setSections(sec);
       setFSection((cur) => (cur && !sec.includes(cur) ? "" : cur));
     } catch (e) {
       notify(errText(e));
     }
-  }, [isCal, range, notify]);
+  }, [mode, isCal, range, notify]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.categories().then(setCats); }, []);
 
@@ -205,17 +213,17 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
   const dayCards = scheduled.filter((c) => c.planned_date === toYmd(anchor));
 
   return (
-    <section className="planner asana">
-      <div className="ptabs" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
+    <section className={compact ? "planner asana planner-compact" : "planner asana"}>
+      {!compact && <div className="ptabs" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
         {MODES.map(([m, l]) => (
           <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "ptab on" : "ptab"} onClick={() => setMode(m)}>{l}</button>
         ))}
-      </div>
+      </div>}
 
-      <div className="ptools">
+      <div className={compact ? "ptools compact-tools" : "ptools"}>
         <div className="ptools-l">
-          <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>
-          {isCal && (
+          {!compact && <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>}
+          {isCal && !compact && (
             <>
               <div className="seg-btns" role="tablist" aria-label="Chế độ xem lịch">
                 {([["day", "Ngày"], ["week", "Tuần"], ["month", "Tháng"]] as const).map(([v, l]) => (
@@ -282,17 +290,18 @@ export default function PlannerPage({ onChanged, notify }: { onChanged: () => vo
         </div>
       </div>
 
-      {overdue.length > 0 && (
+      {!compact && overdue.length > 0 && (
         <div className="overdue-banner" role="alert">
           <span><b>{overdue.length}</b> việc quá hạn (chưa xong, hạn hoặc ngày lên lịch đã qua)</span>
           <button onClick={() => run(async () => notify(await api.moveOverdue(today)))}>Chuyển tất cả sang hôm nay</button>
         </div>
       )}
 
-      {mode === "list" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {mode === "board" && <BoardView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} onAddColumn={addColumn} onRenameColumn={renameColumn} onDeleteColumn={deleteColumn} />}
-      {mode === "timeline" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {isCal && view === "day" && <DayView date={toYmd(anchor)} cards={dayCards} backlog={backlog} cats={cats} h={h} />}
+      {isCal && view === "day" && <RoutineCalendar day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog}
+        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={refresh} notify={notify} />}
+      {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
 

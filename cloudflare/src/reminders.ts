@@ -1,6 +1,6 @@
 /**
- * Nhắc việc: máy chủ tự suy ra giờ nhắc từ bản ghi `task` (remind_time + ngày hạn/lên lịch), lưu vào bảng `reminders`,
- * và một tác vụ định kỳ mỗi phút gửi thông báo đẩy khi đến giờ. Có thêm bản tóm tắt buổi sáng (tùy chọn).
+ * Nhắc việc: chỉ Project Task (`task`) tạo một reminder theo `remind_time` + ngày hạn/lên lịch.
+ * Daily Routine/Event không tạo reminder riêng; Cron mỗi phút gửi Web Push khi đến giờ. Có bản tóm tắt buổi sáng (tùy chọn).
  * Lưu ý: cần đọc được nội dung `task`, nên nếu sau này bật mã hóa đầu cuối thì phần nhắc việc phải đổi cách làm.
  */
 import { localParts, validTimeZone, zonedToUtc } from "./tz";
@@ -87,6 +87,8 @@ export async function rebuildReminders(env: RemEnv): Promise<void> {
   for (let i = 0; i < stmts.length; i += 90) await env.DB.batch(stmts.slice(i, i + 90));
 }
 
+
+
 export interface NotifyResult { subs: number; delivered: number; failures: { status: number; detail: string }[] }
 
 /** Gửi một thông báo tới mọi thiết bị đã đăng ký; tự xóa thiết bị không còn nhận. */
@@ -114,6 +116,8 @@ export async function notifyAll(env: RemEnv, payload: { title: string; body: str
 /** Chạy mỗi phút (Cron Trigger). */
 export async function runScheduled(env: RemEnv, now = Date.now()): Promise<{ reminders: number; digest: boolean }> {
   const settings = await getSettings(env.DB);
+  // Remove legacy Daily-generated reminders so only Project Task reminders remain.
+  await env.DB.prepare("DELETE FROM reminders WHERE task_id LIKE 'daily:%'").run();
   let sentCount = 0;
 
   await env.DB.prepare("UPDATE reminders SET sent = 1 WHERE sent = 0 AND fire_at < ?1").bind(now - GIVE_UP_MS).run();

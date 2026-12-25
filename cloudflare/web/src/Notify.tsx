@@ -64,13 +64,13 @@ export default function Notify({ store }: { store: Store }) {
     await store.request("PUT", "/api/settings", patch);
   });
 
-  if (!supported()) {
+  if (!supported() || (isIOS() && !standalone())) {
     return (
       <div className="notify">
         <b>Thông báo nhắc việc</b>
         <p className="hint">
           {isIOS() && !standalone()
-            ? "Để nhận thông báo trên iPhone (iOS 16.4 trở lên): mở trang này bằng Safari, bấm Chia sẻ → Thêm vào Màn hình chính, rồi mở ứng dụng từ biểu tượng trên màn hình chính và vào lại mục này."
+            ? "Để nhận thông báo trên iPhone (iOS 16.4 trở lên): mở trang này bằng Safari, bấm Chia sẻ → Thêm vào Màn hình chính, mở ứng dụng từ biểu tượng vừa tạo rồi vào Menu → Thông báo."
             : "Trình duyệt này không hỗ trợ thông báo đẩy."}
         </p>
       </div>
@@ -82,12 +82,13 @@ export default function Notify({ store }: { store: Store }) {
       <b>Thông báo nhắc việc</b>
       {st && !st.configured && <p className="err">Máy chủ chưa có khóa VAPID nên chưa gửi được thông báo (xem README, phần Nhắc việc).</p>}
       {perm === "denied" && <p className="hint">Thông báo đang bị chặn. Vào Cài đặt iPhone → Thông báo → Kế hoạch để cho phép.</p>}
+      {st && <p className="hint">Thiết bị đã đăng ký trên máy chủ: {st.subscriptions}/10.</p>}
       <div className="row2">
         {mine ? <button className="opt bad" disabled={busy} onClick={disable}><span>Tắt trên thiết bị này</span></button>
               : <button className="opt on" disabled={busy || perm === "denied" || (st !== null && !st.configured)} onClick={enable}><span>Bật thông báo</span></button>}
         {mine && <button className="opt" disabled={busy} onClick={test}><span>Gửi thử</span></button>}
       </div>
-      <p className="hint">Việc có “Nhắc lúc” sẽ báo vào đúng giờ trong ngày hạn (hoặc ngày lên lịch).</p>
+      <p className="hint">Chỉ Project Task có “Nhắc lúc” mới gửi push notification vào ngày hạn (hoặc ngày lên lịch). Daily chỉ liên kết và không tạo thông báo riêng.</p>
       {st && (
         <div className="digest">
           <label className="chk">

@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
--- Mỗi việc có giờ nhắc có một dòng ở đây (máy chủ tự suy ra khi nhận bản ghi `task`).
+-- Project Task reminders only; one reminder row per Project Task.
 CREATE TABLE IF NOT EXISTS reminders (
   task_id    TEXT PRIMARY KEY,
   fire_at    INTEGER NOT NULL,            -- ms UTC

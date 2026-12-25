@@ -20,7 +20,7 @@ const MAX_PULL_PAGES: usize = 500;
 const MAX_SKEW_MS: i64 = 5 * 60_000;
 const INTERVAL_SECS: u64 = 60;
 /// Thứ tự áp dụng khi kéo về: chủ đề trước việc, việc trước việc con.
-const KIND_ORDER: [&str; 5] = ["category", "task", "task_item", "goal", "setting"];
+const KIND_ORDER: [&str; 8] = ["category", "task", "task_item", "routine_template", "routine_occurrence", "daily_event", "goal", "setting"];
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -80,11 +80,14 @@ pub struct SyncSummary {
     pub rejected: usize,
 }
 
-const PENDING_FROM: [(&str, &str); 4] = [
+const PENDING_FROM: [(&str, &str); 7] = [
     ("task", "tasks"),
     ("task_item", "task_items"),
     ("category", "work_categories"),
     ("goal", "goals"),
+    ("routine_template", "routine_templates"),
+    ("routine_occurrence", "routine_occurrences"),
+    ("daily_event", "daily_events"),
 ];
 
 fn pending_count(conn: &Connection) -> i64 {
@@ -343,6 +346,53 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
         out.push(r.map_err(es)?);
     }
 
+    let mut st = conn.prepare(
+        "SELECT x.id,x.updated_at,x.deleted,x.device_id,x.title,x.start_time,x.duration_minutes,x.weekdays,
+                x.category_id,x.project_task_id,x.active_from,x.active_until,x.enabled,x.sort_order,x.created_at,x.color_key
+         FROM routine_templates x LEFT JOIN sync_meta m ON m.kind='routine_template' AND m.id=x.id
+         WHERE m.id IS NULL OR x.updated_at>m.updated_at ORDER BY x.updated_at LIMIT ?1"
+    ).map_err(es)?;
+    let rows = st.query_map([PENDING_LIMIT], |r| Ok(Rec {
+        kind:"routine_template", id:r.get(0)?, updated_at:r.get(1)?, deleted:r.get(2)?,
+        payload:json!({"origin_device":r.get::<_,String>(3)?,"title":r.get::<_,String>(4)?,
+            "start_time":r.get::<_,String>(5)?,"duration_minutes":r.get::<_,i64>(6)?,
+            "weekdays":r.get::<_,String>(7)?,"category_id":r.get::<_,Option<String>>(8)?,
+            "project_task_id":r.get::<_,Option<String>>(9)?,"active_from":r.get::<_,String>(10)?,
+            "active_until":r.get::<_,String>(11)?,"enabled":r.get::<_,i64>(12)?,
+            "sort_order":r.get::<_,i64>(13)?,"created_at":r.get::<_,i64>(14)?,"color_key":r.get::<_,String>(15)?})
+    })).map_err(es)?;
+    for r in rows { out.push(r.map_err(es)?); }
+
+    let mut st = conn.prepare(
+        "SELECT x.id,x.updated_at,x.deleted,x.device_id,x.routine_id,x.day,x.content_title,x.content_url,x.notes,x.done,x.done_at,x.created_at,x.color_override
+         FROM routine_occurrences x LEFT JOIN sync_meta m ON m.kind='routine_occurrence' AND m.id=x.id
+         WHERE m.id IS NULL OR x.updated_at>m.updated_at ORDER BY x.updated_at LIMIT ?1"
+    ).map_err(es)?;
+    let rows = st.query_map([PENDING_LIMIT], |r| Ok(Rec {
+        kind:"routine_occurrence", id:r.get(0)?, updated_at:r.get(1)?, deleted:r.get(2)?,
+        payload:json!({"origin_device":r.get::<_,String>(3)?,"routine_id":r.get::<_,String>(4)?,
+            "day":r.get::<_,String>(5)?,"content_title":r.get::<_,String>(6)?,
+            "content_url":r.get::<_,String>(7)?,"notes":r.get::<_,String>(8)?,
+            "done":r.get::<_,i64>(9)?,"done_at":r.get::<_,Option<i64>>(10)?,
+            "created_at":r.get::<_,i64>(11)?,"color_override":r.get::<_,String>(12)?})
+    })).map_err(es)?;
+    for r in rows { out.push(r.map_err(es)?); }
+
+    let mut st = conn.prepare(
+        "SELECT x.id,x.updated_at,x.deleted,x.device_id,x.day,x.start_time,x.end_time,x.title,x.details,x.project_task_id,x.color_key,x.done,x.done_at,x.created_at
+         FROM daily_events x LEFT JOIN sync_meta m ON m.kind='daily_event' AND m.id=x.id
+         WHERE m.id IS NULL OR x.updated_at>m.updated_at ORDER BY x.updated_at LIMIT ?1"
+    ).map_err(es)?;
+    let rows = st.query_map([PENDING_LIMIT], |r| Ok(Rec {
+        kind:"daily_event", id:r.get(0)?, updated_at:r.get(1)?, deleted:r.get(2)?,
+        payload:json!({"origin_device":r.get::<_,String>(3)?,"day":r.get::<_,String>(4)?,
+            "start_time":r.get::<_,String>(5)?,"end_time":r.get::<_,String>(6)?,
+            "title":r.get::<_,String>(7)?,"details":r.get::<_,String>(8)?,
+            "project_task_id":r.get::<_,Option<String>>(9)?,"color_key":r.get::<_,String>(10)?,
+            "done":r.get::<_,i64>(11)?,"done_at":r.get::<_,Option<i64>>(12)?,"created_at":r.get::<_,i64>(13)?})
+    })).map_err(es)?;
+    for r in rows { out.push(r.map_err(es)?); }
+
     let mut st = conn
         .prepare(
             "SELECT x.key, x.updated_at, x.value FROM synced_settings x
@@ -380,6 +430,9 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
         "task_item" => ("task_items", "id"),
         "category" => ("work_categories", "id"),
         "goal" => ("goals", "id"),
+        "routine_template" => ("routine_templates", "id"),
+        "routine_occurrence" => ("routine_occurrences", "id"),
+        "daily_event" => ("daily_events", "id"),
         "setting" => ("synced_settings", "key"),
         _ => return Ok(false),
     };
@@ -454,6 +507,49 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
                         r.deleted, created, r.updated_at],
             )
             .map_err(es)?;
+        }
+        "routine_template" => {
+            let Some(title)=gs(p,"title") else { return Ok(false) };
+            tx.execute(
+                "INSERT INTO routine_templates(id,device_id,title,start_time,duration_minutes,weekdays,category_id,project_task_id,active_from,active_until,enabled,deleted,sort_order,created_at,updated_at,color_key)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,start_time=excluded.start_time,duration_minutes=excluded.duration_minutes,
+                   weekdays=excluded.weekdays,category_id=excluded.category_id,project_task_id=excluded.project_task_id,
+                   active_from=excluded.active_from,active_until=excluded.active_until,enabled=excluded.enabled,
+                   deleted=excluded.deleted,sort_order=excluded.sort_order,color_key=excluded.color_key,updated_at=excluded.updated_at",
+                params![r.id,origin,title,gs(p,"start_time").unwrap_or_else(||"07:00".into()),
+                    gi(p,"duration_minutes").unwrap_or(30),gs(p,"weekdays").unwrap_or_else(||"[1,2,3,4,5,6,7]".into()),
+                    gs(p,"category_id").filter(|id| exists(tx,"work_categories",id)),
+                    gs(p,"project_task_id").filter(|id| exists(tx,"tasks",id)),
+                    gs(p,"active_from").unwrap_or_default(),gs(p,"active_until").unwrap_or_default(),
+                    gi(p,"enabled").unwrap_or(1),r.deleted,gi(p,"sort_order").unwrap_or(0),created,r.updated_at,gs(p,"color_key").unwrap_or_default()]
+            ).map_err(es)?;
+        }
+        "routine_occurrence" => {
+            let (Some(routine_id),Some(day))=(gs(p,"routine_id"),gs(p,"day")) else { return Ok(false) };
+            if !exists(tx,"routine_templates",&routine_id) { return Ok(false); }
+            tx.execute(
+                "INSERT INTO routine_occurrences(id,device_id,routine_id,day,content_title,content_url,notes,done,done_at,deleted,created_at,updated_at,color_override)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+                 ON CONFLICT(id) DO UPDATE SET content_title=excluded.content_title,content_url=excluded.content_url,
+                   notes=excluded.notes,done=excluded.done,done_at=excluded.done_at,deleted=excluded.deleted,color_override=excluded.color_override,updated_at=excluded.updated_at",
+                params![r.id,origin,routine_id,day,gs(p,"content_title").unwrap_or_default(),
+                    gs(p,"content_url").unwrap_or_default(),gs(p,"notes").unwrap_or_default(),
+                    gi(p,"done").unwrap_or(0),gi(p,"done_at"),r.deleted,created,r.updated_at,gs(p,"color_override").unwrap_or_default()]
+            ).map_err(es)?;
+        }
+        "daily_event" => {
+            let (Some(day),Some(start),Some(end),Some(title))=(gs(p,"day"),gs(p,"start_time"),gs(p,"end_time"),gs(p,"title")) else { return Ok(false) };
+            tx.execute(
+                "INSERT INTO daily_events(id,device_id,day,start_time,end_time,title,details,project_task_id,color_key,done,done_at,deleted,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+                 ON CONFLICT(id) DO UPDATE SET day=excluded.day,start_time=excluded.start_time,end_time=excluded.end_time,title=excluded.title,
+                   details=excluded.details,project_task_id=excluded.project_task_id,color_key=excluded.color_key,done=excluded.done,
+                   done_at=excluded.done_at,deleted=excluded.deleted,updated_at=excluded.updated_at",
+                params![r.id,origin,day,start,end,title,gs(p,"details").unwrap_or_default(),
+                    gs(p,"project_task_id").filter(|id|exists(tx,"tasks",id)),gs(p,"color_key").unwrap_or_default(),
+                    gi(p,"done").unwrap_or(0),gi(p,"done_at"),r.deleted,created,r.updated_at]
+            ).map_err(es)?;
         }
         "goal" => {
             let (Some(cat), Some(period)) = (gs(p, "category_id"), gs(p, "period")) else { return Ok(false) };

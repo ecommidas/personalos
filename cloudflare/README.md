@@ -1,7 +1,7 @@
 # PersonalOS Sync – máy chủ đồng bộ trên Cloudflare
 
 Worker + D1, chỉ một người dùng. Định dạng bản ghi và luật xung đột: `../docs/SYNC.md`.
-Máy chủ không đọc nội dung (`payload`), nên sau này bật mã hóa đầu cuối không cần đổi máy chủ.
+API đồng bộ xem `payload` là dữ liệu opaque; riêng bộ lập lịch nhắc việc đọc các trường của Project Task cần thiết (`title`, ngày và `remind_time`). Vì vậy, nếu bật mã hóa đầu cuối sau này, phần nhắc việc cần được thiết kế lại.
 
 ## Triển khai (làm một lần)
 
@@ -32,30 +32,26 @@ Tất cả dòng phải báo `OK`. Bài kiểm tra ghi vài bản ghi `smoke-…
 ## Trang web Kế hoạch cho iPhone
 
 Worker phục vụ luôn trang web tại cùng địa chỉ (`https://personalos-sync.<tên>.workers.dev`). Mã nguồn ở `web/`,
-bản đã build nằm sẵn trong `public/` nên chỉ cần `npm run deploy` là có trang web.
+mã nguồn ở `web/`; lệnh `npm run deploy` tự build giao diện mới nhất vào `public/` trước khi triển khai Worker.
 
 Trên iPhone: mở địa chỉ bằng Safari → nhập mật khẩu đồng bộ → **Chia sẻ → Thêm vào Màn hình chính** để mở như một ứng dụng.
-Trang có 3 màn hình (Hôm nay, Danh sách, Bảng), thêm/sửa/xóa việc, việc con, đổi trạng thái, section, chủ đề, ngày và ghi chú.
+Trang có 4 màn hình: **Dashboard**, **Daily**, **Project** và **All**. Có thể thêm/sửa/xóa việc, việc con, đổi trạng thái, section, chủ đề, ngày và ghi chú.
 Cần có mạng khi dùng; thay đổi chưa gửi được sẽ được giữ lại trên máy và gửi khi có mạng.
 
-Sửa giao diện web: `npm run web:check` (kiểm tra kiểu), `npm run web:build` (build vào `public/`), rồi `npm run deploy`.
+Sửa giao diện web: `npm run web:check` (kiểm tra kiểu), `npm run web:build` (build vào `public/`). `npm run deploy` luôn build lại giao diện trước khi deploy.
 
 Kiểm tra chéo PC ↔ web (cần Rust, xem `test/web-e2e.mts`): ứng dụng PC đẩy dữ liệu, trang web đọc và sửa, rồi PC kéo về.
 
 ## Nhắc việc bằng thông báo đẩy (iPhone)
 
-Việc có **"Nhắc lúc"** (đặt ở form việc trên PC hoặc iPhone) sẽ báo vào đúng giờ trong ngày hạn (hoặc ngày lên lịch). Có thêm
+Chỉ **Project Task** có **"Nhắc lúc"** mới tạo push notification (đặt ở form Project Task trên Windows hoặc iPhone). Giờ nhắc lấy từ `remind_time` của Project Task và gửi vào ngày hạn (nếu có), nếu không thì ngày lên lịch. Một Project Task chỉ tạo một thông báo, không phụ thuộc có bao nhiêu thẻ Daily liên kết. Daily Routine/Event không tạo thông báo riêng để tránh trùng lặp. Có thêm
 bản **tóm tắt việc hôm nay mỗi sáng** (tùy chọn). Máy chủ kiểm tra mỗi phút bằng Cron Trigger rồi gửi Web Push (mã hóa chuẩn
 RFC 8291, ký VAPID). Làm một lần:
 
 1. `npm install` rồi `npm run db:init` (thêm các bảng nhắc việc, chạy lại nhiều lần không sao).
-2. `npm run vapid`, dán các dòng nó in ra vào PowerShell (đặt hai khóa `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` thành secret).
-3. Mở `wrangler.toml` và thêm vào cuối file:
-   ```toml
-   [triggers]
-   crons = ["* * * * *"]
-   ```
-4. `npm run deploy`.
+2. Nếu chưa từng cấu hình VAPID: chạy `npm run vapid`, dán các dòng nó in ra vào PowerShell để lưu hai secret `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`. **Nếu đã cấu hình VAPID trước đây, giữ nguyên hai khóa cũ, không tạo lại** vì subscription trên iPhone được liên kết với public key cũ.
+3. Kiểm tra `wrangler.toml` có Cron Trigger `* * * * *` (đã được khai báo sẵn trong cấu hình của repo).
+4. Chạy `npm run deploy` để build giao diện 4 menu và deploy Worker.
 5. Trên iPhone (iOS 16.4 trở lên): mở địa chỉ bằng Safari → **Chia sẻ → Thêm vào Màn hình chính** → mở ứng dụng từ biểu tượng
    vừa tạo → menu **⋯ → Bật thông báo** → cho phép → bấm **Gửi thử**.
 

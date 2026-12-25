@@ -259,6 +259,65 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 14 {
+        // Routine template và nội dung/thực hiện riêng cho từng ngày.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE routine_templates (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, title TEXT NOT NULL,
+               start_time TEXT NOT NULL, duration_minutes INTEGER NOT NULL,
+               weekdays TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,7]',
+               category_id TEXT REFERENCES work_categories(id),
+               project_task_id TEXT REFERENCES tasks(id),
+               active_from TEXT NOT NULL DEFAULT '', active_until TEXT NOT NULL DEFAULT '',
+               enabled INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
+               sort_order INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_routine_templates_updated ON routine_templates(updated_at);
+             CREATE TABLE routine_occurrences (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+               routine_id TEXT NOT NULL REFERENCES routine_templates(id),
+               day TEXT NOT NULL, content_title TEXT NOT NULL DEFAULT '',
+               content_url TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+               done INTEGER NOT NULL DEFAULT 0, done_at INTEGER,
+               deleted INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+               UNIQUE(routine_id, day)
+             );
+             CREATE INDEX idx_routine_occurrences_day ON routine_occurrences(day);
+             CREATE INDEX idx_routine_occurrences_updated ON routine_occurrences(updated_at);
+             PRAGMA user_version = 14;"
+        )?;
+        tx.commit()?;
+    }
+    if version < 15 {
+        // Phân loại hoạt động Daily theo hệ 5 màu. Giá trị rỗng giữ nguyên Routine cũ chưa được phân loại.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE routine_templates ADD COLUMN color_key TEXT NOT NULL DEFAULT '';
+             ALTER TABLE routine_occurrences ADD COLUMN color_override TEXT NOT NULL DEFAULT '';
+             PRAGMA user_version = 15;"
+        )?;
+        tx.commit()?;
+    }
+    if version < 16 {
+        // Hoạt động một lần trong Daily; tách biệt Routine và Project Task.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE daily_events (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, day TEXT NOT NULL,
+               start_time TEXT NOT NULL, end_time TEXT NOT NULL, title TEXT NOT NULL,
+               details TEXT NOT NULL DEFAULT '', project_task_id TEXT REFERENCES tasks(id),
+               color_key TEXT NOT NULL DEFAULT '', done INTEGER NOT NULL DEFAULT 0, done_at INTEGER,
+               deleted INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_daily_events_day ON daily_events(day);
+             CREATE INDEX idx_daily_events_updated ON daily_events(updated_at);
+             PRAGMA user_version = 16;"
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

@@ -26,7 +26,7 @@ export interface Env {
   ALLOW_LOCAL_PUSH?: string;
 }
 
-const KINDS = new Set(["task", "task_item", "category", "goal", "setting"]);
+const KINDS = new Set(["task", "task_item", "category", "goal", "routine_template", "routine_occurrence", "daily_event", "setting"]);
 const MAX_PUSH = 100;
 const MAX_PULL = 200;
 const MAX_BODY = 1_000_000; // byte

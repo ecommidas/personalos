@@ -238,7 +238,7 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
         .prepare(
             "SELECT x.id, x.updated_at, x.deleted, x.device_id, x.title, x.category_id, x.est_minutes, x.planned_date,
                     x.start_date, x.due_date, x.status, x.section, x.done, x.done_at, x.sort_order, x.notes, x.created_at,
-                    x.recur, x.series_id, x.remind_time, x.scheduling_type, x.priority, x.min_session_minutes
+                    x.recur, x.series_id, x.remind_time, x.scheduling_type, x.priority, x.min_session_minutes, x.execution_mode
              FROM tasks x LEFT JOIN sync_meta m ON m.kind='task' AND m.id=x.id
              WHERE m.id IS NULL OR x.updated_at > m.updated_at ORDER BY x.updated_at LIMIT ?1",
         )
@@ -261,6 +261,7 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
                     "recur": r.get::<_, Option<String>>(17)?, "series_id": r.get::<_, Option<String>>(18)?,
                     "remind_time": r.get::<_, String>(19)?, "scheduling_type": r.get::<_, String>(20)?,
                     "priority": r.get::<_, String>(21)?, "min_session_minutes": r.get::<_, i64>(22)?,
+                    "execution_mode": r.get::<_, String>(23)?,
                 }),
             })
         })
@@ -477,15 +478,16 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
             let cat = gs(p, "category_id").filter(|c| exists(tx, "work_categories", c));
             tx.execute(
                 "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,status,section,
-                                   done,done_at,sort_order,notes,deleted,created_at,updated_at,recur,series_id,remind_time,scheduling_type,priority,min_session_minutes)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
+                                   done,done_at,sort_order,notes,deleted,created_at,updated_at,recur,series_id,remind_time,scheduling_type,priority,min_session_minutes,execution_mode)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)
                  ON CONFLICT(id) DO UPDATE SET title=excluded.title, category_id=excluded.category_id,
                    est_minutes=excluded.est_minutes, planned_date=excluded.planned_date, start_date=excluded.start_date,
                    due_date=excluded.due_date, status=excluded.status, section=excluded.section, done=excluded.done,
                    done_at=excluded.done_at, sort_order=excluded.sort_order, notes=excluded.notes,
                    deleted=excluded.deleted, updated_at=excluded.updated_at,
                    recur=excluded.recur, series_id=excluded.series_id, remind_time=excluded.remind_time,
-                   scheduling_type=excluded.scheduling_type, priority=excluded.priority, min_session_minutes=excluded.min_session_minutes",
+                   scheduling_type=excluded.scheduling_type, priority=excluded.priority, min_session_minutes=excluded.min_session_minutes,
+                   execution_mode=excluded.execution_mode",
                 params![r.id, origin, title, cat, gi(p, "est_minutes").unwrap_or(30), gs(p, "planned_date").unwrap_or_default(),
                         gs(p, "start_date").unwrap_or_default(), gs(p, "due_date").unwrap_or_default(),
                         gs(p, "status").unwrap_or_else(|| "todo".into()), gs(p, "section").unwrap_or_default(),
@@ -494,7 +496,8 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
                         gs(p, "recur").filter(|s| !s.is_empty()), gs(p, "series_id").filter(|s| !s.is_empty()), gs(p, "remind_time").unwrap_or_default(),
                         gs(p, "scheduling_type").filter(|v| ["deep_work","flexible","micro"].contains(&v.as_str())).unwrap_or_else(|| "flexible".into()),
                         gs(p, "priority").filter(|v| ["high","medium","low"].contains(&v.as_str())).unwrap_or_else(|| "medium".into()),
-                        gi(p, "min_session_minutes").filter(|v| (5..=180).contains(v)).unwrap_or(25)],
+                        gi(p, "min_session_minutes").filter(|v| (5..=180).contains(v)).unwrap_or(25),
+                        gs(p, "execution_mode").filter(|v| ["scheduled","background"].contains(&v.as_str())).unwrap_or_else(|| "scheduled".into())],
             )
             .map_err(es)?;
         }

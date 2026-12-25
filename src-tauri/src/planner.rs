@@ -61,6 +61,9 @@ pub struct TaskInput {
     pub priority: Option<String>,
     #[serde(default)]
     pub min_session_minutes: Option<i64>,
+    /// "scheduled" | "background"; None = giữ nguyên khi cập nhật.
+    #[serde(default)]
+    pub execution_mode: Option<String>,
 }
 
 pub const STATUSES: [&str; 3] = ["todo", "doing", "done"];
@@ -156,6 +159,9 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
     if t.min_session_minutes.is_some_and(|v| !(5..=180).contains(&v)) {
         return Err("Phiên tối thiểu phải từ 5 đến 180 phút".into());
     }
+    if t.execution_mode.as_deref().is_some_and(|v| !["scheduled", "background"].contains(&v)) {
+        return Err("Chế độ thực thi không hợp lệ".into());
+    }
     let conn = lock_db(sh);
     let cat = t.category_id.filter(|c| !c.is_empty());
     if let Some(c) = &cat {
@@ -189,10 +195,11 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
                  remind_time = COALESCE(?12, remind_time),
                  scheduling_type = COALESCE(?13, scheduling_type),
                  priority = COALESCE(?14, priority),
-                 min_session_minutes = COALESCE(?15, min_session_minutes)
+                 min_session_minutes = COALESCE(?15, min_session_minutes),
+                 execution_mode = COALESCE(?16, execution_mode)
                  WHERE id=?6 AND deleted=0",
                 params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes, t.section, start, due, t.recur, t.remind_time,
-                        t.scheduling_type, t.priority, t.min_session_minutes],
+                        t.scheduling_type, t.priority, t.min_session_minutes, t.execution_mode],
             )
             .map_err(|e| e.to_string())?;
             conn.execute("UPDATE tasks SET series_id = id WHERE id=?1 AND recur IS NOT NULL AND series_id IS NULL", [&id]).map_err(|e| e.to_string())?;
@@ -215,10 +222,11 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
                 return Err("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành".into());
             }
             conn.execute(
-                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,recur,remind_time,series_id,scheduling_type,priority,min_session_minutes,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,NULLIF(?13,''),?14,CASE WHEN ?13 <> '' THEN ?1 END,?15,?16,?17,?8,?8)",
+                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,recur,remind_time,series_id,scheduling_type,priority,min_session_minutes,execution_mode,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,NULLIF(?13,''),?14,CASE WHEN ?13 <> '' THEN ?1 END,?15,?16,?17,?18,?8,?8)",
                 params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default(), section, start, due, recur_s, t.remind_time.clone().unwrap_or_default(),
-                        t.scheduling_type.clone().unwrap_or_else(|| "flexible".into()), t.priority.clone().unwrap_or_else(|| "medium".into()), t.min_session_minutes.unwrap_or(25)],
+                        t.scheduling_type.clone().unwrap_or_else(|| "flexible".into()), t.priority.clone().unwrap_or_else(|| "medium".into()), t.min_session_minutes.unwrap_or(25),
+                        t.execution_mode.clone().unwrap_or_else(|| "scheduled".into())],
             )
             .map_err(|e| e.to_string())?;
             if let Some(st) = &t.status {
@@ -257,16 +265,16 @@ fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(
 /// và việc đã bị xóa thì không bị tạo lại.
 fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
     #[allow(clippy::type_complexity)]
-    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String, String, String, i64)> = conn
+    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String, String, String, i64, String)> = conn
         .query_row(
-            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id, scheduling_type, priority, min_session_minutes
+            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id, scheduling_type, priority, min_session_minutes, execution_mode
              FROM tasks WHERE id=?1 AND deleted=0",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device, scheduling_type, priority, min_session_minutes)) = row else { return Ok(()) };
+    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device, scheduling_type, priority, min_session_minutes, execution_mode)) = row else { return Ok(()) };
     let Some(rule) = recur_s.as_deref().and_then(recur::parse) else { return Ok(()) };
     let anchor_s = if !due.is_empty() { &due } else { &planned };
     let Ok(anchor) = NaiveDate::parse_from_str(anchor_s, "%Y-%m-%d") else { return Ok(()) };
@@ -283,9 +291,9 @@ fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
         return Ok(());
     }
     conn.execute(
-        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,scheduling_type,priority,min_session_minutes,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?18)",
-        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, scheduling_type, priority, min_session_minutes, now],
+        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,scheduling_type,priority,min_session_minutes,execution_mode,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?19)",
+        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, scheduling_type, priority, min_session_minutes, execution_mode, now],
     )
     .map_err(|e| e.to_string())?;
     // Danh sách việc con được chép sang (chưa tick), với mã cũng suy ra được.
@@ -368,6 +376,7 @@ pub struct TaskCard {
     pub scheduling_type: String,
     pub priority: String,
     pub min_session_minutes: i64,
+    pub execution_mode: String,
 }
 
 #[derive(Serialize)]
@@ -386,7 +395,7 @@ pub struct TaskDetail {
 const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.est_minutes, t.planned_date, t.done, t.notes,
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0),
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1),
-    t.status, t.section, t.start_date, t.due_date, t.sort_order, t.recur, t.remind_time, t.scheduling_type, t.priority, t.min_session_minutes
+    t.status, t.section, t.start_date, t.due_date, t.sort_order, t.recur, t.remind_time, t.scheduling_type, t.priority, t.min_session_minutes, t.execution_mode
     FROM tasks t LEFT JOIN work_categories c ON c.id = t.category_id AND c.deleted = 0";
 
 fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
@@ -413,6 +422,7 @@ fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
         scheduling_type: r.get(18)?,
         priority: r.get(19)?,
         min_session_minutes: r.get(20)?,
+        execution_mode: r.get(21)?,
     })
 }
 

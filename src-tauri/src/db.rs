@@ -351,6 +351,16 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 18 {
+        // Execution Mode: separate automated/background work from user-scheduled tasks.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'scheduled';
+             CREATE INDEX idx_tasks_execution_mode ON tasks(execution_mode, deleted, status);
+             PRAGMA user_version = 18;"
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

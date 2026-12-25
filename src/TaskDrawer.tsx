@@ -41,6 +41,7 @@ export default function TaskDrawer({
   const [schedulingType, setSchedulingType] = useState<"deep_work" | "flexible" | "micro">("flexible");
   const [priority, setPriority] = useState<"high" | "medium" | "low">("medium");
   const [minSession, setMinSession] = useState(25);
+  const [executionMode, setExecutionMode] = useState<"scheduled" | "background">("scheduled");
   const [items, setItems] = useState<TaskItem[]>([]);
   const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
   const [newItem, setNewItem] = useState("");
@@ -61,6 +62,7 @@ export default function TaskDrawer({
     setSchedulingType(d.card.scheduling_type ?? "flexible");
     setPriority(d.card.priority ?? "medium");
     setMinSession(d.card.min_session_minutes ?? 25);
+    setExecutionMode(d.card.execution_mode ?? "scheduled");
     try {
       const r = d.card.recur ? (JSON.parse(d.card.recur) as { freq: "daily" | "weekly" | "monthly"; interval?: number; days?: number[] }) : null;
       setFreq(r ? r.freq : "none");
@@ -82,7 +84,7 @@ export default function TaskDrawer({
         ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
         ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
       });
-      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, priority, min_session_minutes: minSession });
+      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, priority, min_session_minutes: minSession, execution_mode: executionMode });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -165,6 +167,12 @@ export default function TaskDrawer({
       )}
       {freq !== "none" && <small className="hint">Khi bạn hoàn thành việc này, việc kế tiếp sẽ tự được tạo (kèm việc con). Bỏ chọn “Không lặp” để dừng chuỗi.</small>}
       <div className="row-inline">
+        <label className="fld">Chế độ thực thi
+          <select value={executionMode} onChange={(e) => setExecutionMode(e.target.value as typeof executionMode)}>
+            <option value="scheduled">Scheduled – cần bố trí thời gian</option>
+            <option value="background">Background – chạy tự động / không cần thời gian</option>
+          </select>
+        </label>
         <label className="fld">Loại công việc
           <select value={schedulingType} onChange={(e) => {
             const v = e.target.value as typeof schedulingType;

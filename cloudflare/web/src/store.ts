@@ -84,6 +84,7 @@ export interface Task {
   scheduling_type: "deep_work" | "flexible" | "micro";
   priority: "high" | "medium" | "low";
   min_session_minutes: number;
+  execution_mode: "scheduled" | "background";
 }
 export interface Item { id: string; task_id: string; title: string; done: boolean; sort_order: number }
 export interface Category { id: string; name: string; color: string | null; kind: string; sort_order: number }
@@ -422,7 +423,7 @@ export class Store {
       status, section: p.section ?? "", done: status === "done" ? 1 : 0, done_at: status === "done" ? this.now() : null,
       sort_order: p.sort_order ?? maxOrder + 10, notes: p.notes ?? null, created_at: this.now(),
       recur: p.recur || null, series_id: p.recur ? id : null, remind_time: p.remind_time ?? "",
-      scheduling_type: p.scheduling_type ?? "flexible", priority: p.priority ?? "medium", min_session_minutes: p.min_session_minutes ?? 25,
+      scheduling_type: p.scheduling_type ?? "flexible", execution_mode: p.execution_mode ?? "scheduled", priority: p.priority ?? "medium", min_session_minutes: p.min_session_minutes ?? 25,
     });
     return id;
   }
@@ -515,6 +516,7 @@ function taskOf(r: Rec): Task {
     series_id: (p.series_id as string | null) ?? null,
     remind_time: String(p.remind_time ?? ""),
     scheduling_type: (["deep_work", "flexible", "micro"].includes(String(p.scheduling_type)) ? p.scheduling_type : "flexible") as Task["scheduling_type"],
+    execution_mode: (["scheduled", "background"].includes(String(p.execution_mode)) ? p.execution_mode : "scheduled") as Task["execution_mode"],
     priority: (["high", "medium", "low"].includes(String(p.priority)) ? p.priority : "medium") as Task["priority"],
     min_session_minutes: Math.max(5, Math.min(180, Number(p.min_session_minutes ?? 25))),
   };

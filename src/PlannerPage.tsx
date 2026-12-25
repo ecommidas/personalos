@@ -379,8 +379,8 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
       )}
       {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
         onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} />}
-      {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "all" && <ListView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "projects" && <TimelineView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}

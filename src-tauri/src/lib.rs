@@ -258,6 +258,10 @@ fn get_task_sections(sh: State<'_, Arc<Shared>>) -> Vec<String> {
     planner::list_sections(&sh)
 }
 #[tauri::command]
+fn manage_projects(sh: State<'_, Arc<Shared>>, action:String, names:Vec<String>, new_name:Option<String>) -> Result<(),String> {
+    planner::manage_projects(&sh,&action,names,new_name)
+}
+#[tauri::command]
 fn get_daily_events(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<daily_events::DailyEventDto>, String> {
     daily_events::list_day(&sh, &day)
 }
@@ -491,7 +495,7 @@ pub fn run() {
             get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime, diagnose_urls,
             get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
             get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item,
-            query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections,
+            query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections, manage_projects,
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_daily_events, import_daily_events, sync_availability_daily, set_daily_event_done, delete_daily_event,

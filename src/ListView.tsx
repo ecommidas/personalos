@@ -7,7 +7,7 @@ import { CheckCircle, Tag } from "./ui";
 const NO_SECTION = "Chưa phân section";
 
 /** Danh sách theo section (kiểu Asana): thu gọn, sửa nhanh tại chỗ, kéo thả đổi thứ tự hoặc đổi section. */
-export default function ListView({ cards, today, onOpen, onToggle, run, statuses }: FlowProps) {
+export default function ListView({ cards, today, onOpen, onToggle, run, statuses, sections=[] }: FlowProps & {sections?:string[]}) {
   const [extra, setExtra] = useState<string[]>([]); // section mới tạo, chưa có việc nào
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [newSection, setNewSection] = useState<string | null>(null);
@@ -20,11 +20,10 @@ export default function ListView({ cards, today, onOpen, onToggle, run, statuses
     const to = renaming.to.trim().slice(0, 60);
     setRenaming(null);
     if (!to || to === from) return;
-    setExtra((x) => x.map((s) => (s === from ? to : s)));
-    setCollapsed((s) => { if (!s.has(from)) return s; const n = new Set(s); n.delete(from); n.add(to); return n; });
-    run(async () => {
-      const all = await api.queryTasks({ section: from, limit: 5000 });
-      for (const t of all) await api.setTaskSection(t.id, to);
+    void run(async () => {
+      await api.manageProjects("rename",[from],to);
+      setExtra((x) => x.map((s) => (s === from ? to : s)));
+      setCollapsed((s) => { if (!s.has(from)) return s; const n = new Set(s); n.delete(from); n.add(to); return n; });
     });
   };
 
@@ -34,10 +33,10 @@ export default function ListView({ cards, today, onOpen, onToggle, run, statuses
       const list = by.get(c.section);
       if (list) list.push(c); else by.set(c.section, [c]);
     }
-    for (const s of extra) if (!by.has(s)) by.set(s, []);
+    for (const s of [...sections,...extra]) if (!by.has(s)) by.set(s, []);
     const names = [...by.keys()].filter((k) => k !== "").sort((a, b) => a.localeCompare(b, "vi"));
     return ["", ...names].map((name) => ({ name, items: by.get(name)! }));
-  }, [cards, extra]);
+  }, [cards, extra, sections]);
 
   const toggle = (name: string) =>
     setCollapsed((s) => { const n = new Set(s); if (n.has(name)) n.delete(name); else n.add(name); return n; });
@@ -45,7 +44,7 @@ export default function ListView({ cards, today, onOpen, onToggle, run, statuses
   const addSection = () => {
     const name = (newSection ?? "").trim().slice(0, 60);
     setNewSection(null);
-    if (name) setExtra((x) => (x.includes(name) ? x : [...x, name]));
+    if (name) void run(async()=>{await api.manageProjects("create",[],name);setExtra(x=>x.includes(name)?x:[...x,name]);});
   };
 
   const moveInto = (name: string, items: TaskCard[], id: string, beforeId: string | null) =>

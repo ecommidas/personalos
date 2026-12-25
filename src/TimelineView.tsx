@@ -26,9 +26,13 @@ function applyDrag(s: number, e: number, mode: Mode, d: number): [number, number
 }
 
 /** Timeline (Gantt): thanh theo ngày bắt đầu → hạn; kéo thân thanh để dời, kéo hai đầu để đổi ngày bắt đầu/hạn. */
-export default function TimelineView({ cards, today, onOpen, onToggle, run }: FlowProps) {
+export default function TimelineView({ cards, today, onOpen, onToggle, run, sections }: FlowProps & {sections:string[]}) {
   const [zoom, setZoom] = useState<Zoom>("week");
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [selected,setSelected]=useState<Set<string>>(new Set());
+  const [adding,setAdding]=useState(false);
+  const [newName,setNewName]=useState("");
+  const [renaming,setRenaming]=useState<{from:string;to:string}|null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const px = ZOOMS.find((z) => z[0] === zoom)![2];
 
@@ -48,10 +52,26 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run }: Fl
     const start = (c: TaskCard) => { const r = rangeOf(c); return r ? dayIdx(origin, r[0]) : 1e9; };
     const by = new Map<string, TaskCard[]>();
     for (const c of cards) { const l = by.get(c.section); if (l) l.push(c); else by.set(c.section, [c]); }
+    for(const name of sections)if(!by.has(name))by.set(name,[]);
     const names = [...by.keys()].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b, "vi")));
     const groups = names.map((name) => ({ name, items: by.get(name)!.slice().sort((a, b) => start(a) - start(b) || a.sort_order - b.sort_order) }));
     return { origin, days, groups };
-  }, [cards, today]);
+  }, [cards, today, sections]);
+  useEffect(()=>{setSelected(s=>new Set([...s].filter(n=>sections.includes(n))));},[sections]);
+  const createProject=()=>{
+    const name=newName.trim();if(!name)return;
+    void run(async()=>{await api.manageProjects("create",[],name);setAdding(false);setNewName("");});
+  };
+  const renameProject=()=>{
+    if(!renaming)return;
+    const {from,to}=renaming;setRenaming(null);
+    if(to.trim()&&to.trim()!==from)void run(()=>api.manageProjects("rename",[from],to.trim()));
+  };
+  const deleteProjects=()=>{
+    const names=[...selected];
+    if(!names.length||!confirm("Xóa toàn bộ Project đã chọn và các việc trong Project?\n"+names.join(", ")))return;
+    void run(async()=>{await api.manageProjects("delete",names);setSelected(new Set());});
+  };
 
   const todayIdx = dayIdx(origin, today);
   const scrollToToday = () => { if (scroller.current) scroller.current.scrollLeft = Math.max(0, todayIdx * px - 120); };
@@ -84,6 +104,11 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run }: Fl
   return (
     <div className="tl-wrap">
       <div className="tl-bar-top">
+        {adding?<form className="tl-project-add" onSubmit={e=>{e.preventDefault();createProject();}}>
+          <input autoFocus maxLength={60} aria-label="Tên Project mới" placeholder="Tên Project" value={newName} onChange={e=>setNewName(e.target.value)}/>
+          <button className="chipbtn" disabled={!newName.trim()}>Lưu</button><button type="button" className="chipbtn" onClick={()=>{setAdding(false);setNewName("");}}>Hủy</button>
+        </form>:<button className="chipbtn" onClick={()=>setAdding(true)}>+ Thêm Project</button>}
+        <button className="chipbtn" disabled={!selected.size} onClick={deleteProjects}>Xóa Project đã chọn ({selected.size})</button>
         <div className="seg-btns" role="tablist" aria-label="Thang thời gian">
           {ZOOMS.map(([z, l]) => (
             <button key={z} role="tab" aria-selected={zoom === z} className={zoom === z ? "chipbtn on" : "chipbtn"} onClick={() => setZoom(z)}>{l}</button>
@@ -117,7 +142,13 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run }: Fl
 
           {groups.map(({ name, items }) => (
             <div key={name || "_"}>
-              <div className="tl-sec"><span>{name || "Chưa phân section"}</span></div>
+              <div className="tl-sec tl-project-head">
+                {name&&<input type="checkbox" aria-label={"Chọn Project "+name} checked={selected.has(name)} onChange={e=>setSelected(s=>{const n=new Set(s);e.target.checked?n.add(name):n.delete(name);return n;})}/>}
+                {name&&renaming?.from===name?<input autoFocus maxLength={60} aria-label="Đổi tên Project" value={renaming.to}
+                  onChange={e=>setRenaming({from:name,to:e.target.value})} onBlur={renameProject}
+                  onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setRenaming(null);}}/>:
+                  <span title={name?"Nhấp đúp để đổi tên Project":undefined} onDoubleClick={name?()=>setRenaming({from:name,to:name}):undefined}>{name || "Chưa phân section"}</span>}
+              </div>
               {items.map((t) => {
                 const r = rangeOf(t);
                 let s = r ? dayIdx(origin, r[0]) : 0;

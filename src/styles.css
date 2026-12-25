@@ -626,3 +626,5 @@ button.link.left { text-align: left; padding: 0; }
 
 .daily-event-kind{font-size:11px;font-weight:500;white-space:nowrap}
 .daily-event-main select{max-width:100%;font:inherit;font-size:11px;color:#34445b;background:#ffffffb8;border:1px solid #34445b30;border-radius:5px;padding:2px 4px;cursor:pointer}
+
+.tl-project-head{display:flex;align-items:center;gap:8px}.tl-project-head span{cursor:text}.tl-project-head input:not([type=checkbox]),.tl-project-add input{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:4px 8px;font:inherit}.tl-project-add{display:flex;align-items:center;gap:6px}

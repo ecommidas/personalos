@@ -333,6 +333,7 @@ export const api = {
   setBoardColumns: (cols: string[]) => invoke<void>("set_board_columns", { cols }),
   backupDatabase: () => invoke<string>("backup_database"),
   taskSections: () => invoke<string[]>("get_task_sections"),
+  manageProjects: (action:"create"|"rename"|"delete",names:string[],newName:string|null=null) => invoke<void>("manage_projects",{action,names,newName}),
   overdueTasks: () => invoke<TaskCard[]>("get_overdue_tasks"),
   taskDetail: (id: string) => invoke<TaskDetail>("get_task_detail", { id }),
   moveTask: (id: string, date: string | null) => invoke<void>("move_task", { id, date }),

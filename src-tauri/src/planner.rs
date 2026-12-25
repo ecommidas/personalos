@@ -684,9 +684,81 @@ pub fn reorder_tasks(sh: &Shared, ids: Vec<String>, status: Option<String>, sect
 /// Danh sách section đang dùng (để hiển thị nhóm trong List).
 pub fn list_sections(sh: &Shared) -> Vec<String> {
     let conn = lock_db(sh);
-    let Ok(mut st) = conn.prepare("SELECT DISTINCT section FROM tasks WHERE deleted=0 AND section <> '' ORDER BY section ASC") else { return Vec::new() };
-    let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) else { return Vec::new() };
-    rows.flatten().collect()
+    project_sections(&conn).unwrap_or_default()
+}
+
+const PROJECT_SECTIONS_KEY:&str="project_sections.v1";
+fn project_sections(conn:&rusqlite::Connection)->Result<Vec<String>,String>{
+    let raw:Option<String>=conn.query_row("SELECT value FROM synced_settings WHERE key=?1",[PROJECT_SECTIONS_KEY],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    let mut names=raw.and_then(|s|serde_json::from_str::<Vec<String>>(&s).ok()).unwrap_or_default();
+    let mut st=conn.prepare("SELECT DISTINCT section FROM tasks WHERE deleted=0 AND section<>''").map_err(|e|e.to_string())?;
+    for name in st.query_map([],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())? {
+        let name=name.map_err(|e|e.to_string())?;
+        if !names.contains(&name){names.push(name);}
+    }
+    names.sort();names.dedup();Ok(names)
+}
+// Sections are the projects shown in the project timeline. Keep empty projects in synced settings.
+fn manage_sections(conn:&rusqlite::Connection,action:&str,names:Vec<String>,new_name:Option<String>)->Result<(),String>{
+    let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
+    let mut projects=project_sections(&tx)?;
+    let clean=|s:&str|->Result<String,String>{
+        let s=s.trim();if s.is_empty()||s.chars().count()>60{return Err("Tên Project phải từ 1 đến 60 ký tự".into());} Ok(s.to_string())
+    };
+    let now=db::now_ms();
+    match action {
+        "create"=>{
+            let name=clean(new_name.as_deref().unwrap_or(""))?;
+            if projects.contains(&name){return Err("Project đã tồn tại".into());}
+            projects.push(name);
+        }
+        "rename"=>{
+            if names.len()!=1{return Err("Chọn một Project để đổi tên".into());}
+            let from=clean(&names[0])?;let to=clean(new_name.as_deref().unwrap_or(""))?;
+            if !projects.contains(&from){return Err("Không tìm thấy Project".into());}
+            if from==to{return Ok(());}
+            if projects.contains(&to){return Err("Tên Project đã tồn tại".into());}
+            tx.execute("UPDATE tasks SET section=?1,updated_at=?2 WHERE section=?3 AND deleted=0",params![to,now,from]).map_err(|e|e.to_string())?;
+            projects.retain(|n|n!=&from);projects.push(to);
+        }
+        "delete"=>{
+            if names.is_empty(){return Err("Chọn Project cần xóa".into());}
+            let names:Vec<String>=names.iter().map(|n|clean(n)).collect::<Result<_,_>>()?;
+            if names.iter().any(|n|!projects.contains(n)){return Err("Không tìm thấy Project".into());}
+            for name in &names{tx.execute("UPDATE tasks SET deleted=1,updated_at=?1 WHERE section=?2 AND deleted=0",params![now,name]).map_err(|e|e.to_string())?;}
+            projects.retain(|n|!names.contains(n));
+        }
+        _=>return Err("Thao tác Project không hợp lệ".into()),
+    }
+    let json=serde_json::to_string(&projects).map_err(|e|e.to_string())?;
+    tx.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+        params![PROJECT_SECTIONS_KEY,json,now]).map_err(|e|e.to_string())?;
+    tx.commit().map_err(|e|e.to_string())
+}
+pub fn manage_projects(sh:&Shared,action:&str,names:Vec<String>,new_name:Option<String>)->Result<(),String>{
+    manage_sections(&lock_db(sh),action,names,new_name)
+}
+
+#[cfg(test)]
+mod project_section_tests {
+    use super::*;
+    #[test]
+    fn create_rename_delete_projects_preserves_other_tasks(){
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tasks(id TEXT,section TEXT,deleted INTEGER,updated_at INTEGER);
+          CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);
+          INSERT INTO tasks VALUES('a','Existing',0,0),('b','Other',0,0);").unwrap();
+        manage_sections(&conn,"create",vec![],Some("Empty".into())).unwrap();
+        assert!(project_sections(&conn).unwrap().contains(&"Empty".into()));
+        assert!(manage_sections(&conn,"rename",vec!["Existing".into()],Some("Other".into())).is_err());
+        manage_sections(&conn,"rename",vec!["Existing".into()],Some("Renamed".into())).unwrap();
+        let section:String=conn.query_row("SELECT section FROM tasks WHERE id='a'",[],|r|r.get(0)).unwrap();
+        assert_eq!(section,"Renamed");
+        manage_sections(&conn,"delete",vec!["Renamed".into(),"Empty".into()],None).unwrap();
+        let remaining:i64=conn.query_row("SELECT count(*) FROM tasks WHERE deleted=0",[],|r|r.get(0)).unwrap();
+        assert_eq!(remaining,1);
+        assert_eq!(project_sections(&conn).unwrap(),vec!["Other".to_string()]);
+    }
 }
 
 // ---------------------------------------------------------------- Cấu hình dùng chung và sao lưu

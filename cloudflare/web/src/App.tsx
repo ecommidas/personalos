@@ -4,7 +4,8 @@ import Notify from "./Notify";
 import { longDate } from "./fmt";
 import { AuthError, type KV, Store, today } from "./store";
 import { Icon, Sheet } from "./ui";
-import { BoardView, ListView, TodayView } from "./views";
+import { BoardView, ListView } from "./views";
+import DailyCalendar from "./DailyCalendar";
 
 const kv: KV = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -111,7 +112,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
         <button className="icon" onClick={() => setMenu(true)} aria-label="Menu"><Icon name="more" size={22} /></button>
       </header>
       <main>
-        {tab === "today" && <TodayView store={store} onOpen={open} />}
+        {tab === "today" && <DailyCalendar store={store} onOpen={open} />}
         {tab === "list" && <ListView store={store} onOpen={open} />}
         {tab === "board" && <BoardView store={store} onOpen={open} />}
       </main>

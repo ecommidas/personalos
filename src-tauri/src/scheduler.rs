@@ -321,9 +321,9 @@ pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Re
  if end<=start{return Err("Giờ kết thúc phải sau giờ bắt đầu".into());}
  let duration=end-start;
  if duration<5||duration>720{return Err("Thời lượng phiên phải từ 5 đến 720 phút".into());}
- let (day,old_duration):(String,i64)={
+ let day:String={
   let conn=lock_db(sh);
-  conn.query_row("SELECT day,duration_minutes FROM schedule_sessions WHERE id=?1 AND deleted=0",[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Không tìm thấy phiên lịch")?
+  conn.query_row("SELECT day FROM schedule_sessions WHERE id=?1 AND deleted=0",[id],|r|r.get(0)).map_err(|_|"Không tìm thấy phiên lịch")?
  };
  let routines=routines::list_day(sh,&day)?;
  for r in routines{
@@ -367,7 +367,6 @@ pub fn update_session_time(sh:&Shared,id:&str,start_time:&str,end_time:&str)->Re
   rusqlite::params![start_time,end_time,duration,now,id]).map_err(|e|e.to_string())?;
  if changed==0{return Err("Không tìm thấy phiên lịch".into());}
  tx.commit().map_err(|e|e.to_string())?;
- let _=old_duration;
  Ok(())
 }
 pub fn delete_session(sh:&Shared,id:&str)->Result<(),String>{
@@ -387,7 +386,8 @@ pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
     for row in rows {
         let (id,task_id,title,day,start_time,end_time,duration_minutes,source,locked)=row.map_err(|e|e.to_string())?;
         let mut links=conn.prepare("SELECT sst.task_id,t.title,sst.minutes FROM schedule_session_tasks sst JOIN tasks t ON t.id=sst.task_id WHERE sst.session_id=?1 ORDER BY t.title").map_err(|e|e.to_string())?;
-        let tasks=links.query_map([&id],|r|Ok(TaskAllocation{task_id:r.get(0)?,title:r.get(1)?,minutes:r.get(2)?})).map_err(|e|e.to_string())?.flatten().collect();
+        let task_rows=links.query_map([&id],|r|Ok(TaskAllocation{task_id:r.get(0)?,title:r.get(1)?,minutes:r.get(2)?})).map_err(|e|e.to_string())?;
+        let tasks=task_rows.map(|r|r.map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
         out.push(StoredSession{id,task_id,title,day,start_time,end_time,duration_minutes,source,locked:locked!=0,tasks});
     }
     Ok(out)
@@ -396,6 +396,7 @@ pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn clock_parser_rejects_invalid_and_accepts_valid_times(){assert_eq!(clock_minutes("09:30"),Some(570));assert_eq!(clock_minutes("23:59"),Some(1439));assert_eq!(clock_minutes("24:00"),None);assert_eq!(clock_minutes("9:60"),None);assert_eq!(clock_minutes("09:30:00"),None);}
  #[test]fn subtract_splits_slot(){let mut v=vec![(480,720)];subtract(&mut v,540,600);assert_eq!(v,vec![(480,540),(600,720)]);}
  #[test]fn time_validation(){assert_eq!(parse_time("25:00"),None);assert_eq!(parse_time("10:30"),Some(630));}
  #[test]fn replacement_preserves_original_capacity(){

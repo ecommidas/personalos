@@ -64,8 +64,7 @@ fn valid_time(s: &str) -> bool {
 /// Materialize the selected day's recurring templates as persistent Daily Occurrences.
 /// Existing occurrences (including user-edited/completed rows) are never overwritten.
 pub fn ensure_day_occurrences(sh: &Shared, day: &str) -> Result<usize, String> {
-    let date = NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
-    let _weekday = date.weekday().num_days_from_monday() + 1;
+    NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
     let templates = {
         let conn = lock_db(sh);
         let mut st = conn.prepare(
@@ -100,7 +99,6 @@ pub fn ensure_day_occurrences(sh: &Shared, day: &str) -> Result<usize, String> {
 
 pub fn list_day(sh: &Shared, day: &str) -> Result<Vec<RoutineDto>, String> {
     let date = NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
-    let weekday = date.weekday().num_days_from_monday() + 1;
     let conn = lock_db(sh);
     let mut st = conn.prepare(
         "SELECT id,title,start_time,duration_minutes,weekdays,project_task_id,color_key
@@ -115,6 +113,7 @@ pub fn list_day(sh: &Shared, day: &str) -> Result<Vec<RoutineDto>, String> {
     let mut out = Vec::new();
     for row in rows {
         let (id,title,start_time,duration,days,project_task_id,color_key) = row.map_err(|e| e.to_string())?;
+        let weekdays: Vec<u8> = serde_json::from_str(&days).unwrap_or_default();
         if !matches_weekday(&days, day) { continue; }
         let occurrence: Option<(String,String,String,i64,String)> = conn.query_row(
             "SELECT content_title,content_url,notes,done,color_override FROM routine_occurrences

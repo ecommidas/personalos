@@ -1,7 +1,7 @@
 # PersonalOS Sync – máy chủ đồng bộ trên Cloudflare
 
 Worker + D1, chỉ một người dùng. Định dạng bản ghi và luật xung đột: `../docs/SYNC.md`.
-Máy chủ không đọc nội dung (`payload`), nên sau này bật mã hóa đầu cuối không cần đổi máy chủ.
+API đồng bộ xem `payload` là dữ liệu opaque; riêng bộ lập lịch nhắc việc đọc các trường của Project Task cần thiết (`title`, ngày và `remind_time`). Vì vậy, nếu bật mã hóa đầu cuối sau này, phần nhắc việc cần được thiết kế lại.
 
 ## Triển khai (làm một lần)
 

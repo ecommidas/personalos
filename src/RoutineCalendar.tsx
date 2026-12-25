@@ -100,7 +100,13 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     const color=content[r.id]?.color||r.color_key;
     return {...r,top,height:r.duration_minutes*pxPerMinute,color,key:"r:"+r.id,kind:"routine" as const};
   }).filter(r=>r.top+r.height>0&&r.top<(endHour-startHour)*60*pxPerMinute+120);
-  const rawSchedules=scheduleSessions.map(session=>{\n    const [h,m]=session.start_time.split(":").map(Number),[eh,em]=session.end_time.split(":").map(Number);\n    const linked=session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)).filter(Boolean);\n    const color=linked[0]?.color||"#e8eaf6";\n    return {...session,top:(h*60+m-startHour*60)*pxPerMinute,height:session.duration_minutes*pxPerMinute,color,key:"s:"+session.id,kind:"schedule" as const};\n  }).filter(s=>s.top+s.height>0&&s.top<(endHour-startHour)*60*pxPerMinute+120);\n  const rawEvents=events.map(ev=>{
+  const rawSchedules=scheduleSessions.map(session=>{
+    const [h,m]=session.start_time.split(":").map(Number),[eh,em]=session.end_time.split(":").map(Number);
+    const linked=session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)).filter(Boolean);
+    const color=linked[0]?.color||"#e8eaf6";
+    return {...session,top:(h*60+m-startHour*60)*pxPerMinute,height:session.duration_minutes*pxPerMinute,color,key:"s:"+session.id,kind:"schedule" as const};
+  }).filter(s=>s.top+s.height>0&&s.top<(endHour-startHour)*60*pxPerMinute+120);
+  const rawEvents=events.map(ev=>{
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);
     return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:(eh*60+em-h*60-m)*pxPerMinute,key:"e:"+ev.id,kind:"event" as const};
   }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents,...rawSchedules]);

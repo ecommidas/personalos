@@ -74,6 +74,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
    <p className="hint">Mỗi dòng gồm thời gian | tên | loại | giới hạn phút | ngữ cảnh | ngày trong tuần. Có thể dùng dấu phẩy, chấm phẩy hoặc tab với dòng tiêu đề. Ngày là all hoặc 1–7, cách nhau bằng dấu cách. Dùng 24:00 cho cuối ngày.</p>
    <div className="actions"><label>Chọn file TXT/CSV <input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={e=>void importFile(e.target.files?.[0])}/></label><button onClick={()=>setImportText(dailyAvailabilitySample)}>Nạp lịch sinh hoạt mẫu</button></div>
    <textarea aria-label="Nội dung lịch nhập" rows={10} style={{width:"100%"}} value={importText} onChange={e=>setImportText(e.target.value)} placeholder="07:20-08:00 | Rảnh tập trung | deep_work | - | any | all"/>
+   <div className="actions"><button className="primary" disabled={saving||!imported.rows.length||!!imported.errors.length||!!importConflicts.length} onClick={saveImport}>Lưu các khoảng nhập</button></div>
    {imported.errors.map((e,i)=><p className="err" key={i}>{e}</p>)}
    {!!importConflicts.length&&<p className="err">Trùng lịch đã lưu: {importConflicts.map(x=>x.title).join(", ")}. Hãy sửa các dòng trùng trước khi nhập.</p>}
    {!!imported.rows.length&&<><p className="hint">Xem trước {imported.rows.length} khoảng. Lịch hiện có được giữ nguyên.</p>

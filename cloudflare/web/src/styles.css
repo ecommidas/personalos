@@ -226,3 +226,23 @@ main { padding: 0; }
 .web-daily-backlog > button { display:flex; justify-content:space-between; gap:8px; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:var(--panel); text-align:left; font-size:13px; }
 .web-daily-backlog small { color:var(--ink2); flex:none; }
 @media (min-width:720px) { .web-daily { padding-left:20px; padding-right:20px; } .web-daily-title { font-size:13px; } }
+
+
+/* Four primary navigation views: Daily and Project timeline */
+.web-project { padding:8px 12px 20px; }
+.web-project-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.web-project-tools small { color:var(--ink2); margin-left:auto; font-size:11px; }
+.web-project-scroll { overflow:auto; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+.web-project-inner { position:relative; min-height:100px; }
+.web-project-head { position:sticky; top:0; z-index:3; display:flex; height:40px; background:var(--panel); border-bottom:1px solid var(--line); }
+.web-project-head>b { position:sticky; left:0; z-index:4; flex:none; width:230px; padding:12px 10px; background:var(--panel); font-size:12px; }
+.web-project-head>div { display:flex; font-size:10px; color:var(--ink2); }
+.web-project-head span { flex:none; padding:12px 0; text-align:center; border-left:1px solid var(--line); }
+.web-project-today { position:absolute; z-index:1; top:40px; bottom:0; width:2px; background:var(--accent); opacity:.65; pointer-events:none; }
+.web-project-group h3 { position:sticky; left:0; z-index:2; margin:0; padding:7px 10px; background:var(--bg2,var(--panel)); border-bottom:1px solid var(--line); font-size:12px; }
+.web-project-row { display:flex; min-height:38px; border-bottom:1px solid var(--line); }
+.web-project-name { position:sticky; left:0; z-index:2; flex:none; width:230px; padding:7px 10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; border:0; border-right:1px solid var(--line); background:var(--panel); color:var(--ink); font-size:12px; }
+.web-project-track { position:relative; flex:1; min-height:38px; background-image:linear-gradient(to right,var(--line) 1px,transparent 1px); background-size:18px 100%; }
+.web-project-bar { position:absolute; top:10px; height:18px; min-width:7px; border:0; border-radius:5px; background:var(--accent); opacity:.8; }
+.web-project-bar.done { opacity:.35; }
+@media(min-width:720px){.web-project{padding-left:20px;padding-right:20px;}}

@@ -2,7 +2,7 @@ name = "personalos-sync"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
-# Trang web cho iPhone (bước D) sẽ được đặt vào thư mục public; hiện chỉ có trang kiểm tra.
+# Trang web được build từ web/ vào public/ trước khi deploy.
 [assets]
 directory = "./public"
 binding = "ASSETS"

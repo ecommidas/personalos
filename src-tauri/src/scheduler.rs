@@ -124,8 +124,11 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let mut blockers=Vec::new();
     if let Some(es)=config.get("exceptions").and_then(Value::as_array){
         for e in es{
-            if s(e,"day","")!=input.day||!context_matches(s(e,"condition","any"),input.context.as_deref()){continue;}
+            if s(e,"day","")!=input.day{continue;}
             let action=s(e,"action","lock");
+            let condition=s(e,"condition","any");
+            if condition!="any"&&input.context.is_none()&&action!="lock"{continue;}
+            if !context_matches(condition,input.context.as_deref())&&!(input.context.is_none()&&action=="lock"){continue;}
             let start=if s(e,"start_time","").is_empty(){0}else{parse_time(s(e,"start_time","")).unwrap_or(0)};
             let end=if s(e,"end_time","").is_empty(){1440}else{parse_time(s(e,"end_time","")).unwrap_or(1440)};
             if end<=start{continue;}
@@ -141,18 +144,27 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     for e in daily_events::list_day(sh,&input.day)?{if let (Some(a),Some(b))=(parse_time(&e.start_time),parse_time(&e.end_time)){blockers.push((a,b));}}
     blockers.sort();let mut merged:Vec<(i64,i64)>=Vec::new();
     for (a,b) in blockers{if b<=a{continue;}if let Some(last)=merged.last_mut(){if a<=last.1{last.1=last.1.max(b);continue;}}merged.push((a,b));}
-    let fixed_minutes:i64=merged.iter().map(|(a,b)|b-a).sum();
+    let fixed_minutes:i64=windows.iter().map(|w|merged.iter().map(|(a,b)|(w.end.min(*b)-w.start.max(*a)).max(0)).sum::<i64>()).sum();
     let mut slots=Vec::new();
     for (i,w) in windows.iter().enumerate(){let mut pieces=vec![(w.start,w.end)];for (a,b) in &merged{subtract(&mut pieces,*a,*b);}
         for (a,b) in pieces{if b>a{slots.push(Slot{start:a,end:b,window:i});}}}
     slots.sort_by_key(|x|(x.start,x.end,x.window));
-    let available_minutes:i64=slots.iter().map(|x|x.end-x.start).sum();
+    let mut free_by_window=vec![0_i64;windows.len()];
+    for slot in &slots{free_by_window[slot.window]+=slot.end-slot.start;}
+    let available_minutes:i64=free_by_window.iter().enumerate().map(|(i,n)|(*n).min(windows[i].capacity)).sum();
     let mut capacity:Vec<i64>=windows.iter().map(|w|w.capacity).collect();
     let mut sessions=Vec::new();let mut allocated:HashMap<String,i64>=HashMap::new();let mut reasons:HashMap<String,String>=HashMap::new();
     let mut eligible=Vec::new();
+    let mut excluded=Vec::new();
     for t in tasks{
-        if t.estimate<=0{reasons.insert(t.id.clone(),"missing_estimate".into());continue;}
-        if !t.start_date.is_empty()&&t.start_date>input.day{reasons.insert(t.id.clone(),"starts_later".into());continue;}
+        if t.estimate<=0{
+            excluded.push(UnscheduledTask{task_id:t.id,title:t.title,requested_minutes:t.estimate.max(0),scheduled_minutes:0,remaining_minutes:t.estimate.max(0),reason:"missing_estimate".into()});
+            continue;
+        }
+        if !t.start_date.is_empty()&&t.start_date>input.day{
+            excluded.push(UnscheduledTask{task_id:t.id,title:t.title,requested_minutes:t.estimate,scheduled_minutes:0,remaining_minutes:t.estimate,reason:"starts_later".into()});
+            continue;
+        }
         eligible.push(t);
     }
     eligible.sort_by(|a,b|{
@@ -201,7 +213,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         for t in micros{if t.estimate>*allocated.get(&t.id).unwrap_or(&0){reasons.insert(t.id.clone(),"capacity_or_no_micro_window".into());}}
     }
     sessions.sort_by(|a,b|a.start_time.cmp(&b.start_time));
-    let mut unscheduled=Vec::new();let mut scheduled_ids=HashSet::new();
+    let mut unscheduled=excluded;let mut scheduled_ids=HashSet::new();
     for t in &eligible{let done=*allocated.get(&t.id).unwrap_or(&0);if done>0{scheduled_ids.insert(t.id.clone());}
         if done<t.estimate{unscheduled.push(UnscheduledTask{task_id:t.id.clone(),title:t.title.clone(),requested_minutes:t.estimate,
           scheduled_minutes:done,remaining_minutes:t.estimate-done,reason:reasons.get(&t.id).cloned().unwrap_or_else(||"capacity_or_no_compatible_window".into())});}}

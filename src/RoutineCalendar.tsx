@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEventInput, type DailyEvent, type ScheduleSession } from "./api";
+import { availabilityForDay, availabilityClock, availabilityLabels, type AvailabilityConfig } from "./availabilityDaily";
 
 const DAYS: [number,string][] = [[1,"T2"],[2,"T3"],[3,"T4"],[4,"T5"],[5,"T6"],[6,"T7"],[7,"CN"]];
 const COLORS: {key: Exclude<ActivityColor,"">; label:string; hex:string}[] = [
@@ -32,14 +33,16 @@ type ImportRow = {start_time:string;end_time:string;title:string;details:string;
 const parseClock=(s:string):string|null=>{const m=s.trim().match(/^(\d{1,2})(?::|h)(\d{1,2})?$/i);if(!m)return null;const h=Number(m[1]),n=Number(m[2]??0);if(h>23||n>59)return null;return String(h).padStart(2,"0")+":"+String(n).padStart(2,"0");};
 const splitCsv=(line:string,sep:string)=>{const out:string[]=[];let cur="",q=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'&&line[i+1]==='"'&&q){cur+='"';i++;}else if(ch==='"'){q=!q;}else if(ch===sep&&!q){out.push(cur.trim());cur="";}else cur+=ch;}out.push(cur.trim());return out;};
 const parseImport=(raw:string):ImportRow[]=>raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).flatMap((line,i)=>{const cols=splitCsv(line,line.includes("\t")?"\t":",");if(i===0&&/^(thời gian|time)$/i.test(cols[0]??""))return [];const range=(cols[0]??"").match(/^(.+?)\s*-\s*(.+)$/);if(cols.length>=3&&range){const a=parseClock(range[1]),b=parseClock(range[2]);if(a&&b)return [{start_time:a,end_time:b,title:cols[1]??"",details:cols.slice(2).join(", "),line:i+1}];}const m=line.match(/^(\d{1,2}(?::|h)\d{0,2})\s*-\s*(\d{1,2}(?::|h)\d{0,2})\s*:\s*(.+?)\s*:\s*(.+)$/i);if(m){const a=parseClock(m[1]),b=parseClock(m[2]);if(a&&b)return [{start_time:a,end_time:b,title:m[3].trim(),details:m[4].trim(),line:i+1}];}return [];});
-export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenTask, onToggleTask, onChanged, notify }: {
+export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availabilityContext, onOpenTask, onToggleTask, onChanged, notify }: {
   day:string; tasks:TaskCard[]; dayTasks:TaskCard[]; backlog:TaskCard[];
+  availabilityContext:"home"|"outside"|"";
   onOpenTask:(id:string)=>void; onToggleTask:(id:string,done:boolean)=>void;
   onChanged:()=>void; notify:(message:string)=>void;
 }) {
   const [rows,setRows]=useState<Routine[]>([]);
   const [events,setEvents]=useState<DailyEvent[]>([]);
   const [scheduleSessions,setScheduleSessions]=useState<ScheduleSession[]>([]);
+  const [availability,setAvailability]=useState<AvailabilityConfig>({templates:[],exceptions:[]});
   const [sessionDraft,setSessionDraft]=useState<{id:string;start_time:string;end_time:string}|null>(null);
   const [importProject,setImportProject]=useState("");
   const [importColor,setImportColor]=useState<Exclude<ActivityColor,"">>("blue");
@@ -57,6 +60,14 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     }catch(e){notify(errText(e));}
   };
   useEffect(()=>{void load();},[day]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{
+    let active=true;
+    api.availabilityConfig().then(raw=>{
+      const parsed=JSON.parse(raw) as AvailabilityConfig;
+      if(active)setAvailability({templates:Array.isArray(parsed.templates)?parsed.templates:[],exceptions:Array.isArray(parsed.exceptions)?parsed.exceptions:[]});
+    }).catch(e=>{if(active)notify(errText(e));});
+    return ()=>{active=false;};
+  },[day,notify]);
   const saveTemplate=async()=>{
     if(!draft)return;
     try{
@@ -90,7 +101,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     setImporting(true);try{const count=await api.importDailyEvents(payload);setImportText("");setImportOpen(false);await load();onChanged();notify("Đã nhập "+count+" Daily Event");}
     catch(e){notify("Import thất bại; không lưu dở dữ liệu: "+errText(e));}finally{setImporting(false);}
   };
-  const startHour=6,endHour=23,pxPerMinute=1.6;
+  const startHour=0,endHour=24,pxPerMinute=1.6;
   const today=new Date();
   const isToday=day===today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
   const nowTop=(today.getHours()*60+today.getMinutes()-startHour*60)*pxPerMinute;
@@ -107,10 +118,15 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     const color=linked[0]?.color||"#e8eaf6";
     return {...session,top:(h*60+m-startHour*60)*pxPerMinute,height:session.duration_minutes*pxPerMinute,color,key:"s:"+session.id,kind:"schedule" as const};
   }).filter(s=>s.top+s.height>0&&s.top<(endHour-startHour)*60*pxPerMinute+120);
+  const rawAvailability=useMemo(()=>availabilityForDay(availability,day)
+    .filter(a=>!availabilityContext||a.condition==="any"||a.condition===availabilityContext)
+    .map(a=>({...a,top:a.start*pxPerMinute,height:(a.end-a.start)*pxPerMinute,kindType:a.kind})),
+    [availability,day,availabilityContext]);
   const rawEvents=events.map(ev=>{
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);
     return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:(eh*60+em-h*60-m)*pxPerMinute,key:"e:"+ev.id,kind:"event" as const};
-  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents,...rawSchedules]);
+  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);
+  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents,...rawSchedules,...rawAvailability]);
   const laneByKey=new Map(laneItems.map(x=>[x.key,x]));
   const laneStyle=(key:string)=>{const x=laneByKey.get(key);if(!x)return {left:132,width:"calc(100% - 138px)"};return {left:"calc(132px + (100% - 138px) * "+(x.lane/x.lanes)+")",width:"calc((100% - 138px) / "+x.lanes+")"};};
   const categoryColumn=(color:ActivityColor)=>Math.max(1,COLORS.findIndex(x=>x.key===color)+1);
@@ -123,6 +139,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         <button onClick={()=>setImportOpen(v=>!v)}>⇧ Import Daily</button>
       </div>
     </header>
+    {!!rawAvailability.length&&<p className="hint">Lịch sinh hoạt hiển thị từ Cài đặt → Lịch sinh hoạt. Các phiên công việc được hiển thị cùng lịch.</p>}
     <div className="daily-color-legend">{COLORS.map(c=><span key={c.key}><i style={{background:c.hex}}/>{c.label}</span>)}</div>
     <div className="daily-category-columns">{COLORS.map(c=><b key={c.key}>{c.label}</b>)}</div>
     {eventDraft&&<div className="routine-editor daily-event-editor">
@@ -170,6 +187,12 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
         <div className="daily-category-grid" aria-hidden="true"><i/><i/><i/><i/><i/></div>
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
+        {rawAvailability.map(a=><article key={a.key} className={"daily-availability "+a.kindType}
+          style={{top:a.top,height:a.height,...laneStyle(a.key)}} title="Nguồn: Cài đặt → Lịch sinh hoạt">
+          <b>{a.title}</b><small>{availabilityClock(a.start)}–{availabilityClock(a.end)} · {availabilityLabels[a.kindType]}
+            {a.condition!=="any"?" · "+(a.condition==="home"?"Ở nhà":"Ở ngoài"):""}
+            {a.capacity!==null?" · tối đa "+a.capacity+" phút":""}</small>
+        </article>)}
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);
           return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle(r.key)}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">

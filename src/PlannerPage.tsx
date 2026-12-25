@@ -362,7 +362,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           <p style={{opacity:.7,marginBottom:0}}>Đây chỉ là Preview. Chưa ghi vào Daily và chưa thay đổi Project Task.</p>
         </div>
       )}
-      {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog}
+      {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
         onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={refresh} notify={notify} />}
       {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}

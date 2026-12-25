@@ -1,7 +1,7 @@
 -- Bản ghi đồng bộ (định dạng: xem docs/SYNC.md). Máy chủ không đọc `payload`:
 -- hiện là JSON, sau này có thể là dữ liệu đã mã hóa (E2EE).
 CREATE TABLE IF NOT EXISTS records (
-  kind        TEXT    NOT NULL,            -- task | task_item | category | goal | setting
+  kind        TEXT    NOT NULL,            -- task | task_item | category | goal | setting | routine_template | routine_occurrence | daily_event | schedule_session
   id          TEXT    NOT NULL,
   updated_at  INTEGER NOT NULL,            -- ms, do máy khách đặt
   deleted     INTEGER NOT NULL DEFAULT 0,

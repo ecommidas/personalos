@@ -46,6 +46,12 @@ pub struct OccurrenceInput {
     pub color_override: Option<String>,
 }
 
+fn matches_weekday(weekdays_json: &str, day: &str) -> bool {
+    let date = match NaiveDate::parse_from_str(day, "%Y-%m-%d") { Ok(value) => value, Err(_) => return false };
+    let weekdays: Vec<u8> = serde_json::from_str(weekdays_json).unwrap_or_default();
+    weekdays.contains(&((date.weekday().num_days_from_monday() + 1) as u8))
+}
+
 fn valid_date(s: &str) -> bool {
     s.is_empty() || NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
 }
@@ -59,7 +65,7 @@ fn valid_time(s: &str) -> bool {
 /// Existing occurrences (including user-edited/completed rows) are never overwritten.
 pub fn ensure_day_occurrences(sh: &Shared, day: &str) -> Result<usize, String> {
     let date = NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
-    let weekday = date.weekday().num_days_from_monday() + 1;
+    let _weekday = date.weekday().num_days_from_monday() + 1;
     let templates = {
         let conn = lock_db(sh);
         let mut st = conn.prepare(
@@ -78,8 +84,7 @@ pub fn ensure_day_occurrences(sh: &Shared, day: &str) -> Result<usize, String> {
     let conn = lock_db(sh);
     let mut created = 0usize;
     for (id, days_json, active_from, active_until) in templates {
-        let weekdays: Vec<u8> = serde_json::from_str(&days_json).unwrap_or_default();
-        if !weekdays.contains(&(weekday as u8)) { continue; }
+        if !matches_weekday(&days_json, day) { continue; }
         if (!active_from.is_empty() && active_from.as_str() > day)
             || (!active_until.is_empty() && active_until.as_str() < day) { continue; }
         let occurrence_id = format!("{}:{}", id, day);
@@ -110,8 +115,7 @@ pub fn list_day(sh: &Shared, day: &str) -> Result<Vec<RoutineDto>, String> {
     let mut out = Vec::new();
     for row in rows {
         let (id,title,start_time,duration,days,project_task_id,color_key) = row.map_err(|e| e.to_string())?;
-        let weekdays: Vec<u8> = serde_json::from_str(&days).unwrap_or_default();
-        if !weekdays.contains(&(weekday as u8)) { continue; }
+        if !matches_weekday(&days, day) { continue; }
         let occurrence: Option<(String,String,String,i64,String)> = conn.query_row(
             "SELECT content_title,content_url,notes,done,color_override FROM routine_occurrences
              WHERE routine_id=?1 AND day=?2 AND deleted=0",
@@ -232,4 +236,17 @@ pub fn delete_template(sh: &Shared, id: &str) -> Result<(), String> {
     conn.execute("UPDATE routine_templates SET deleted=1,updated_at=?1 WHERE id=?2",params![now,id]).map_err(|e| e.to_string())?;
     conn.execute("UPDATE routine_occurrences SET deleted=1,updated_at=?1 WHERE routine_id=?2",params![now,id]).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routine_occurrence_generation_matches_weekday() {
+        assert!(matches_weekday("[1,3,5]", "2026-12-25"));
+        assert!(!matches_weekday("[1,2,3]", "2026-12-25"));
+        assert!(!matches_weekday("[1,3,5]", "not-a-date"));
+    }
 }

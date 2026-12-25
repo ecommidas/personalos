@@ -51,6 +51,7 @@ fn strings(v:&Value,k:&str)->Vec<String> {
     v.get(k).and_then(Value::as_array).map(|a|a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
 }
 fn context_matches(condition:&str,context:Option<&str>)->bool { condition=="any" || context==Some(condition) }
+fn condition_applies(condition:&str,context:Option<&str>,locked:bool)->bool { context_matches(condition,context)||(context.is_none()&&locked) }
 fn priority_rank(p:&str)->i32 { match p {"high"=>0,"medium"=>1,_=>2} }
 fn minimum_session(t:&Task)->i64 { t.min_session.clamp(5,180) }
 fn window_fit_rank(t:&Task,w:&Window)->i32 {
@@ -181,7 +182,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
             let from=s(t,"active_from","");let until=s(t,"active_until","");
             if (!from.is_empty()&&from>input.day.as_str())||(!until.is_empty()&&until<input.day.as_str()){continue;}
             let kind=s(t,"availability_type","flexible");
-            if !context_matches(s(t,"condition","any"),input.context.as_deref())&&!(input.context.is_none()&&kind=="locked"){continue;}
+            if !condition_applies(s(t,"condition","any"),input.context.as_deref(),kind=="locked"){continue;}
             if let Some(w)=window(t){if w.kind=="locked"{blockers.push((w.start,w.end));}else{add_window(&mut windows,w);}}
         }
     }
@@ -536,6 +537,7 @@ mod tests{
   assert_eq!(deep_work_take(40,60,50),40);
   assert_eq!(deep_work_take(120,55,60),0);
  }
+ #[test]fn conditional_locks_apply_when_context_is_unknown(){assert!(condition_applies("home",None,true));assert!(!condition_applies("home",None,false));assert!(!condition_applies("home",Some("outside"),true));}
  #[test]fn conditional_windows_require_an_explicit_matching_context(){
   assert!(context_matches("any",None));
   assert!(!context_matches("home",None));

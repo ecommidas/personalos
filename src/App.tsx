@@ -146,7 +146,7 @@ export default function App() {
 
   const title =
     page === "reports" ? (ios ? "Báo cáo iPhone" : "Báo cáo")
-    : page === "today" ? (ios ? "Hôm nay" : isToday ? greeting() : "Tổng quan ngày")
+    : page === "today" ? "Hôm nay"
     : TITLES[page] ?? "";
   const subtitle = SUBTITLES[page] ?? fmtLongDate(dateMs);
 
@@ -206,8 +206,7 @@ export default function App() {
 
           {error && <div className="error">Không đọc được dữ liệu từ agent: {error}</div>}
 
-          {page === "today" && !ios && <Today status={status} day={day} isToday={isToday} onChanged={refreshDay} goto={setPage} notify={notify} />}
-          {page === "today" && ios && <PlannerPage compact onChanged={changed} notify={notify} />}
+          {page === "today" && <PlannerPage compact onChanged={changed} notify={notify} />}
           {page === "ios-import" && (
             <IosImportPage
               key={importDay}

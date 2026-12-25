@@ -36,3 +36,16 @@ Bản thắng ghi đè toàn bộ dòng. Bản ghi `deleted = 1` thắng/thua th
 - Đẩy: các dòng có `updated_at > sync.last_push_ms` (có chỉ mục `idx_*_updated`).
 - Kéo: bản ghi mới từ máy chủ, áp dụng nếu thắng bản cục bộ. Khi áp dụng, giữ nguyên `updated_at` của bản ghi (không ghi lại giờ hiện tại) để không đẩy ngược vòng lặp.
 - Ràng buộc cục bộ cần xử lý khi kéo: `goals` có chỉ mục duy nhất (category_id, period, scope) cho dòng chưa xóa; `task.category_id` trỏ tới category phải tồn tại (kéo `category` trước `task`).
+
+
+## Availability configuration
+
+The weekly availability template and day-level lock exceptions are stored as one versioned
+`setting` record with ID `availability.v1`. Its payload contains a JSON `value` with
+`templates` and `exceptions` arrays. This deliberately reuses the existing setting sync
+kind so older clients safely ignore the new key while current clients can sync it without
+adding a new server record kind.
+
+The web editor validates same-day time ranges and prevents overlapping enabled templates
+for the same weekday. The first UI supports full-day exceptions; partial-day overrides and
+the scheduling engine are not part of this stage.

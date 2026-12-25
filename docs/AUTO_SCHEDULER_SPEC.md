@@ -269,6 +269,6 @@ The rule-first engine has been tightened beyond the initial Preview/Apply founda
 - Locked weekly availability is treated as unavailable time, not as available capacity.
 - Conditional windows remain conservative: a home/outside window is not used unless the matching context is explicitly selected.
 - Sessions already started today, including scheduler-generated sessions, are treated as occupied and preserved by re-planning. Same-minute starts are protected at the minute-level precision used by the calendar.
-- Past or already-started sessions cannot be moved, resized or deleted through the session editing commands.
+- Past or already-started sessions cannot be moved, resized or deleted through the session editing commands. Manual edits also reject weekly Locked windows and date-specific Locked exceptions.
 
 The CI workflow now executes Rust unit tests before the Windows Tauri build. These tests cover time validation, slot subtraction, availability replacement capacity, Deep Work fit/minimum behavior, Flexible minimum-session splitting, task/window preference, locked windows, conditional context handling, and final proposal overlap/allocation validation.

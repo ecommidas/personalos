@@ -76,6 +76,26 @@ fn deep_work_take(left:i64,room:i64,min:i64)->i64 {
     let take=left.min(room).min(target);
     if take<min&&left>take {0} else {take}
 }
+fn validate_sessions(sessions:&[ProposedSession])->Result<(),String>{
+    let mut ranges=Vec::with_capacity(sessions.len());
+    for session in sessions{
+        let start=parse_time(&session.start_time).ok_or("Scheduler tạo giờ bắt đầu không hợp lệ")?;
+        let end=parse_time(&session.end_time).ok_or("Scheduler tạo giờ kết thúc không hợp lệ")?;
+        if end<=start||end-start!=session.duration_minutes{
+            return Err("Scheduler tạo phiên có thời lượng không nhất quán".into());
+        }
+        let allocated:i64=session.tasks.iter().map(|t|t.minutes).sum();
+        if allocated!=session.duration_minutes{
+            return Err("Tổng phút của Project Task không khớp thời lượng phiên".into());
+        }
+        ranges.push((start,end));
+    }
+    ranges.sort();
+    for pair in ranges.windows(2){
+        if pair[1].0<pair[0].1{return Err("Scheduler tạo các phiên bị chồng giờ".into());}
+    }
+    Ok(())
+}
 fn task_fits(t:&Task,w:&Window)->bool {
     if w.kind=="locked" || !w.allowed.iter().any(|x|x==&t.kind) { return false; }
     match t.kind.as_str() {
@@ -276,6 +296,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         for t in micros{if t.estimate>*allocated.get(&t.id).unwrap_or(&0){reasons.insert(t.id.clone(),"capacity_or_no_micro_window".into());}}
     }
     sessions.sort_by(|a,b|a.start_time.cmp(&b.start_time));
+    validate_sessions(&sessions)?;
     let mut unscheduled=excluded;let mut scheduled_ids=HashSet::new();
     for t in &eligible{let done=*allocated.get(&t.id).unwrap_or(&0);if done>0{scheduled_ids.insert(t.id.clone());}
         if done<t.estimate{unscheduled.push(UnscheduledTask{task_id:t.id.clone(),title:t.title.clone(),requested_minutes:t.estimate,
@@ -460,7 +481,13 @@ mod tests{
   assert_eq!(flexible_take(60,20,25),0);
   assert_eq!(flexible_take(60,60,25),60);
  }
- #[test]fn deep_work_honors_minimum_even_when_above_default_target(){
+ #[test]fn proposal_validation_rejects_overlaps_and_bad_task_allocations(){
+  let make=|start:&str,end:&str,minutes:i64|ProposedSession{start_time:start.into(),end_time:end.into(),duration_minutes:minutes,availability_type:"deep_work".into(),scheduling_type:"deep_work".into(),title:"x".into(),tasks:vec![TaskAllocation{task_id:"1".into(),title:"x".into(),minutes}]};
+  assert!(validate_sessions(&[make("09:00","10:00",60),make("09:30","10:30",60)]).is_err());
+  assert!(validate_sessions(&[make("09:00","10:00",50)]).is_err());
+  assert!(validate_sessions(&[make("09:00","10:00",60)]).is_ok());
+ }
+  #[test]fn deep_work_honors_minimum_even_when_above_default_target(){
   assert_eq!(deep_work_take(120,120,60),60);
   assert_eq!(deep_work_take(40,60,50),40);
   assert_eq!(deep_work_take(120,55,60),0);

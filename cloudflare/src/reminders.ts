@@ -72,7 +72,6 @@ export async function applyReminders(env: RemEnv, recs: { id: string; deleted: n
     return d ? upsertSql(env.DB, r.id, d, now) : env.DB.prepare("DELETE FROM reminders WHERE task_id = ?1").bind(r.id);
   });
   await env.DB.batch(stmts);
-  await rebuildDailyReminders(env);
 }
 
 /** Dựng lại toàn bộ bảng nhắc việc (khi đổi múi giờ). */
@@ -90,32 +89,6 @@ export async function rebuildReminders(env: RemEnv): Promise<void> {
 }
 
 
-type RecordRow = { kind:string; id:string; payload:string; deleted:number };
-const parsePayload=(raw:string):Record<string,unknown>=>{try{return JSON.parse(raw) as Record<string,unknown>}catch{return {}}};
-const addDays=(date:string,n:number)=>{const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
-function dailyDerived(title:string,date:string,start:string,minutes:number,tz:string,now:number):Derived|null{
-  if(!validTime(start)||!Number.isInteger(minutes)||minutes<1||minutes>1440)return null;
-  const [h,m]=start.split(":").map(Number);const total=h*60+m-minutes;
-  const day=addDays(date,Math.floor(total/1440));const minute=((total%1440)+1440)%1440;
-  const fire=zonedToUtc(day,String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0"),tz);
-  if(fire===null)return null;
-  return {fire_at:fire,title:(title.trim()||"Hoạt động sắp bắt đầu").slice(0,120),body:"Bắt đầu lúc "+start+" · "+date,sent:fire<now-STALE_MS?1:0};
-}
-/** Đồng bộ nhắc cho các thẻ Daily có liên kết Project Task; Routine lặp được dựng cho 14 ngày tới. */
-export async function rebuildDailyReminders(env:RemEnv,now=Date.now()):Promise<void>{
-  const {tz}=await getSettings(env.DB);
-  const rows=(await env.DB.prepare("SELECT kind,id,payload,deleted FROM records WHERE kind IN ('task','routine_template','daily_event','routine_occurrence') AND deleted=0").all<RecordRow>()).results??[];
-  const tasks=new Map<string,Record<string,unknown>>();const routines:RecordRow[]=[];const events:RecordRow[]=[];const occurrences=new Map<string,Record<string,unknown>>();
-  for(const r of rows){const p=parsePayload(r.payload);if(r.kind==="task")tasks.set(r.id,p);else if(r.kind==="routine_template")routines.push(r);else if(r.kind==="daily_event")events.push(r);else if(r.kind==="routine_occurrence")occurrences.set(String(p.routine_id??"")+":"+String(p.day??""),p);}
-  const today=localParts(now,tz).date;const desired=new Map<string,Derived>();
-  const add=(key:string,p:Record<string,unknown>,date:string,start:string)=>{const taskId=String(p.project_task_id??"");const task=tasks.get(taskId);const mins=Number(p.reminder_minutes_before??0);if(!taskId||!task||task.done===1||task.done===true||!Number.isInteger(mins)||mins<=0)return;const d=dailyDerived(String(p.title??task.title??"Hoạt động"),date,start,mins,tz,now);if(d)desired.set(key,d);};
-  for(const r of events){const p=parsePayload(r.payload);if(p.done===1||p.done===true)continue;const date=String(p.day??"");if(date<today||date>addDays(today,14))continue;add("daily:event:"+r.id+":"+date,p,date,String(p.start_time??""));}
-  for(const r of routines){const p=parsePayload(r.payload);if(!(p.enabled===1||p.enabled===true))continue;let weekdays:number[]=[];try{weekdays=Array.isArray(p.weekdays)?p.weekdays as number[]:JSON.parse(String(p.weekdays??"[]")) as number[]}catch{};const start=String(p.start_time??"");for(let i=0;i<=14;i++){const date=addDays(today,i);if((p.active_from&&date<String(p.active_from))||(p.active_until&&date>String(p.active_until)))continue;const weekday=((new Date(date+"T00:00:00Z").getUTCDay()+6)%7)+1;if(!weekdays.includes(weekday))continue;const occ=occurrences.get(r.id+":"+date);if(occ&&(occ.done===1||occ.done===true))continue;add("daily:routine:"+r.id+":"+date,p,date,start);}}
-  const existing=(await env.DB.prepare("SELECT task_id FROM reminders WHERE task_id LIKE 'daily:%'").all<{task_id:string}>()).results??[];const stmts:D1PreparedStatement[]=[];
-  for(const e of existing)if(!desired.has(e.task_id))stmts.push(env.DB.prepare("DELETE FROM reminders WHERE task_id=?1").bind(e.task_id));
-  for(const [id,d] of desired)stmts.push(upsertSql(env.DB,id,d,now));
-  for(let i=0;i<stmts.length;i+=90)await env.DB.batch(stmts.slice(i,i+90));
-}
 
 export interface NotifyResult { subs: number; delivered: number; failures: { status: number; detail: string }[] }
 
@@ -144,7 +117,8 @@ export async function notifyAll(env: RemEnv, payload: { title: string; body: str
 /** Chạy mỗi phút (Cron Trigger). */
 export async function runScheduled(env: RemEnv, now = Date.now()): Promise<{ reminders: number; digest: boolean }> {
   const settings = await getSettings(env.DB);
-  await rebuildDailyReminders(env,now);
+  // Remove legacy Daily-generated reminders so only Project Task reminders remain.
+  await env.DB.prepare("DELETE FROM reminders WHERE task_id LIKE 'daily:%'").run();
   let sentCount = 0;
 
   await env.DB.prepare("UPDATE reminders SET sent = 1 WHERE sent = 0 AND fire_at < ?1").bind(now - GIVE_UP_MS).run();

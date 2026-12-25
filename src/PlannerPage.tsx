@@ -206,6 +206,15 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
     onOpenDay: (date) => { setAnchor(new Date(date + "T00:00:00")); setView("day"); },
   };
 
+  const applyScheduler = async () => {
+    if (!schedulerPreview || schedulerBusy) return;
+    if (!confirm("Áp dụng lịch đề xuất cho "+schedulerPreview.day+"? Các phiên đã qua, phiên thủ công và phiên đã khóa sẽ được giữ nguyên.")) return;
+    setSchedulerBusy(true); setSchedulerError("");
+    try { const result=await api.applyAutoSchedule(schedulerPreview.day,schedulerPreview.context); setSchedulerPreview(null); refresh(); notify("Đã áp dụng "+result.sessions_created+" phiên; giữ nguyên "+result.preserved_sessions+" phiên hiện có."); }
+    catch(e){setSchedulerError(errText(e));}
+    finally{setSchedulerBusy(false);}
+  };
+
   const runSchedulerPreview = async () => {
     setSchedulerBusy(true); setSchedulerError(""); setSchedulerPreview(null);
     try { setSchedulerPreview(await api.previewAutoSchedule(toYmd(anchor), schedulerContext || null)); }
@@ -326,7 +335,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         <div className="overdue-banner" style={{display:"block",margin:"12px 0",padding:16}}>
           <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
             <b>Auto Schedule Preview · {schedulerPreview.day}</b>
-            <button className="tbtn" onClick={()=>setSchedulerPreview(null)}>Đóng</button>
+            <div style={{display:"flex",gap:8}}><button className="tbtn" disabled={schedulerBusy} onClick={applyScheduler}>{schedulerBusy?"Đang lưu…":"Apply lịch"}</button><button className="tbtn" onClick={()=>setSchedulerPreview(null)}>Đóng</button></div>
           </div>
           <div style={{display:"flex",gap:16,flexWrap:"wrap",margin:"10px 0"}}>
             <span>Khả dụng: <b>{schedulerPreview.summary.available_minutes}′</b></span>

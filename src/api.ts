@@ -74,6 +74,9 @@ export type TaskCard = {
   recur: string | null;
   /** "HH:MM" hoặc rỗng: giờ nhắc trên iPhone vào ngày của việc. */
   remind_time: string;
+  scheduling_type: "deep_work" | "flexible" | "micro";
+  priority: "high" | "medium" | "low";
+  min_session_minutes: number;
 };
 /** "todo" | "doing" | "done", hoặc tên cột tự đặt trên Bảng. */
 export type SyncStatus = {
@@ -286,7 +289,7 @@ export const api = {
   iosReport: (days: number) => invoke<IosReportDay[]>("get_ios_report", { days }),
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
-  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string }) => invoke<string>("save_task", { task }),
+  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string; scheduling_type?: "deep_work" | "flexible" | "micro"; priority?: "high" | "medium" | "low"; min_session_minutes?: number }) => invoke<string>("save_task", { task }),
   dailyEventsForDay: (day: string) => invoke<DailyEvent[]>("get_daily_events", { day }),
   importDailyEvents: (events: DailyEventInput[]) => invoke<number>("import_daily_events", { events }),
   setDailyEventDone: (id: string, done: boolean) => invoke<void>("set_daily_event_done", { id, done }),

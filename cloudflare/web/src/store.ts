@@ -4,8 +4,8 @@
  */
 import { diffDays, nextOnOrAfter, parseRule, shiftDate } from "./recur";
 
-export type Kind = "task" | "task_item" | "category" | "goal" | "setting" | "routine_template" | "routine_occurrence" | "daily_event";
-const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting", "routine_template", "routine_occurrence", "daily_event"];
+export type Kind = "task" | "task_item" | "category" | "goal" | "setting" | "routine_template" | "routine_occurrence" | "daily_event" | "schedule_session";
+const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting", "routine_template", "routine_occurrence", "daily_event", "schedule_session"];
 
 export type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
 export type AvailabilityCondition = "any" | "home" | "outside";
@@ -103,6 +103,12 @@ export interface RoutineOccurrence {
 export interface DailyEvent {
   id: string; day: string; start_time: string; end_time: string; title: string; details: string;
   project_task_id: string | null; color_key: ActivityColor; done: boolean; reminder_minutes_before: number;
+}
+
+export interface ScheduleAllocation { task_id: string; minutes: number }
+export interface ScheduleSession {
+  id: string; day: string; start_time: string; end_time: string; duration_minutes: number;
+  source: "scheduler" | "manual"; locked: boolean; task_id: string | null; allocations: ScheduleAllocation[];
 }
 
 export const BUILTIN = ["todo", "doing", "done"];
@@ -374,6 +380,33 @@ export class Store {
       done:r.payload.done===1||r.payload.done===true,reminder_minutes_before:Number(r.payload.reminder_minutes_before??0),
     })).filter(e=>e.day===day).sort((a,b)=>a.start_time.localeCompare(b.start_time));
   }
+  scheduleSessionsForDay(day:string):ScheduleSession[] {
+    return this.live("schedule_session",(r):ScheduleSession=>({
+      id:r.id,day:String(r.payload.day??""),start_time:String(r.payload.start_time??""),end_time:String(r.payload.end_time??""),
+      duration_minutes:Number(r.payload.duration_minutes??0),source:r.payload.source==="scheduler"?"scheduler":"manual",
+      locked:r.payload.locked===1||r.payload.locked===true,task_id:(r.payload.task_id as string|null)??null,
+      allocations:Array.isArray(r.payload.allocations)?r.payload.allocations.filter((a:any)=>a&&typeof a.task_id==="string").map((a:any)=>({task_id:String(a.task_id),minutes:Number(a.minutes??0)})):[],
+    })).filter(s=>s.day===day).sort((a,b)=>a.start_time.localeCompare(b.start_time));
+  }
+  setScheduleSessionLocked(id:string,locked:boolean):void {
+    const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return;
+    this.save("schedule_session",id,{...r.payload,locked:locked?1:0});
+  }
+  updateScheduleSessionTime(id:string,start_time:string,end_time:string):void {
+    const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return;
+    const [sh,sm]=start_time.split(":").map(Number),[eh,em]=end_time.split(":").map(Number);
+    const duration=eh*60+em-(sh*60+sm);
+    if(!Number.isFinite(duration)||duration<5||duration>720||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(start_time)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(end_time))return;
+    const allocations=Array.isArray(r.payload.allocations)?r.payload.allocations:[];
+    const total=allocations.reduce((n:number,a:any)=>n+Math.max(0,Number(a.minutes)||0),0)||1;
+    const next=allocations.map((a:any)=>({...a,minutes:Math.max(1,Math.floor(Math.max(0,Number(a.minutes)||0)*duration/total))}));
+    if(next.length){let sum=next.reduce((n:number,a:any)=>n+a.minutes,0);while(sum>duration){const x=next.find((a:any)=>a.minutes>1);if(!x)return;x.minutes--;sum--;}next[0].minutes+=duration-sum;}
+    this.save("schedule_session",id,{...r.payload,start_time,end_time,duration_minutes:duration,allocations:next,source:"manual",locked:1});
+  }
+  deleteScheduleSession(id:string):void {
+    const r=this.recs.get(key("schedule_session",id)); if(r&&!r.deleted)this.save("schedule_session",id,{...r.payload,source:"manual",locked:1},1);
+  }
+
   saveDailyEvent(input: Omit<DailyEvent,"id"|"done"> & {id?:string;done?:boolean}): string {
     const id=input.id??uuid();
     this.save("daily_event",id,{origin_device:this.deviceId,day:input.day,start_time:input.start_time,end_time:input.end_time,

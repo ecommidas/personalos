@@ -289,6 +289,32 @@ fn delete_routine(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> 
     routines::delete_template(&sh, &id)
 }
 #[tauri::command]
+fn get_availability_config(sh: State<'_, Arc<Shared>>) -> String {
+    let conn = agent::lock_db(&sh);
+    conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'", [], |r| r.get::<_, String>(0))
+        .unwrap_or_else(|_| "{\\"templates\\":[],\\"exceptions\\":[]}".to_string())
+}
+
+#[tauri::command]
+fn save_availability_config(sh: State<'_, Arc<Shared>>, config_json: String) -> Result<(), String> {
+    let value: serde_json::Value = serde_json::from_str(&config_json).map_err(|e| format!("JSON lịch sinh hoạt không hợp lệ: {e}"))?;
+    if !value.is_object() || !value.get("templates").map_or(false, |v| v.is_array())
+        || !value.get("exceptions").map_or(false, |v| v.is_array()) {
+        return Err("Cấu hình phải có templates và exceptions dạng danh sách".into());
+    }
+    if config_json.len() > 256_000 {
+        return Err("Cấu hình lịch sinh hoạt vượt quá giới hạn 256 KB".into());
+    }
+    let conn = agent::lock_db(&sh);
+    conn.execute(
+        "INSERT INTO synced_settings(key,value,updated_at) VALUES('availability.v1',?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        rusqlite::params![config_json, db::now_ms()],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn get_sync_status(sh: State<'_, Arc<Shared>>) -> cloudsync::SyncStatus {
     cloudsync::status(&sh)
 }
@@ -437,7 +463,7 @@ pub fn run() {
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_daily_events, import_daily_events, set_daily_event_done, delete_daily_event,
-            get_sync_status, save_sync_config, sync_now
+            get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

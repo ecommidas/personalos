@@ -272,3 +272,13 @@ The rule-first engine has been tightened beyond the initial Preview/Apply founda
 - Past or already-started sessions cannot be moved, resized or deleted through the session editing commands. Manual edits also reject weekly Locked windows and date-specific Locked exceptions.
 
 The CI workflow now executes Rust unit tests before the Windows Tauri build. These tests cover time validation, slot subtraction, availability replacement capacity, Deep Work fit/minimum behavior, Flexible minimum-session splitting, task/window preference, locked windows, conditional context handling, and final proposal overlap/allocation validation.
+
+
+## Implementation status — PR #4 Daily Schedule Generation
+
+- Routine Templates remain the canonical source for recurring fixed-time commitments; the Daily calendar is a dated execution view, not a second source of recurring times.
+- Opening a Daily date materializes any missing matching Routine Occurrences for that date. Generation is idempotent (INSERT OR IGNORE): existing occurrence content, links, notes, completion state and color overrides are never overwritten.
+- Occurrences are generated only for enabled templates whose weekday and effective date range match the selected day. The template remains the owner of the recurring time and Project Task link; each occurrence owns that day's content and completion state.
+- Scheduler Preview remains read-only. Merely previewing a proposal does not create Routine Occurrences or alter saved schedule sessions; occurrence materialization happens when the Daily calendar is loaded.
+- Project Task sessions remain separate schedule-session records linked to the original task IDs. Background tasks remain excluded. Apply remains an explicit, selected-day action; no multi-day global optimizer, Cloudflare/mobile schedule-session sync, or push notifications are introduced by this increment.
+- Recalculation continues to preserve past, completed/started, manual and locked sessions; only future, unlocked scheduler-generated sessions are replaceable.

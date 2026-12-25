@@ -257,16 +257,16 @@ fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(
 /// và việc đã bị xóa thì không bị tạo lại.
 fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
     #[allow(clippy::type_complexity)]
-    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String)> = conn
+    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String, String, String, i64)> = conn
         .query_row(
-            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id
+            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id, scheduling_type, priority, min_session_minutes
              FROM tasks WHERE id=?1 AND deleted=0",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device)) = row else { return Ok(()) };
+    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device, scheduling_type, priority, min_session_minutes)) = row else { return Ok(()) };
     let Some(rule) = recur_s.as_deref().and_then(recur::parse) else { return Ok(()) };
     let anchor_s = if !due.is_empty() { &due } else { &planned };
     let Ok(anchor) = NaiveDate::parse_from_str(anchor_s, "%Y-%m-%d") else { return Ok(()) };

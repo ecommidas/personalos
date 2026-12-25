@@ -357,10 +357,11 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
             <span>Chưa xếp: <b>{schedulerPreview.summary.unscheduled_tasks}</b></span>
           </div>
           {schedulerPreview.warnings.map((w,i)=><p key={i} role="alert">{w}</p>)}
+          <p className="hint">Sức chứa theo loại việc · Deep Work {schedulerPreview.capacity_by_type.deep_work}′ · Flexible {schedulerPreview.capacity_by_type.flexible}′ · Micro {schedulerPreview.capacity_by_type.micro}′. Các loại có thể dùng chung khung giờ.</p>
           {!!schedulerPreview.choices.length&&<p className="hint">Ngữ cảnh theo khung giờ · {schedulerPreview.choices.map(c=>c.start_time+"–"+c.end_time+" "+(c.context==="home"?"Ở nhà":"Ở ngoài")).join(" · ")}</p>}
           <details><summary>Khung giờ khả dụng và giới hạn</summary>
-            {schedulerPreview.windows.length===0?<p>Không có khung giờ phù hợp.</p>:schedulerPreview.windows.map((w,i)=><p key={i}>{w.start_time}–{w.end_time} · {schedulerKindLabel(w.kind)} · còn {w.available_minutes}′ / giới hạn {w.capacity_minutes}′</p>)}
-            <small>Phút khả dụng đã trừ thời gian qua, lịch cố định và giới hạn của từng khung.</small>
+            {schedulerPreview.windows.length===0?<p>Không có khung giờ phù hợp.</p>:schedulerPreview.windows.map((w,i)=><p key={i}>{w.start_time}–{w.end_time} · {schedulerKindLabel(w.kind)} · còn {w.available_minutes}′ / giới hạn {w.capacity_minutes}′ · Cho phép {w.allowed_task_types.map(schedulerKindLabel).join(", ")||"Không có"}</p>)}
+            <small>Phút khả dụng đã trừ thời gian qua, lịch cố định và giới hạn của từng khung. Sức chứa theo loại chưa xét độ dài phiên tối thiểu.</small>
           </details>
           {schedulerPreview.sessions.length===0 ? <p>Chưa có phiên phù hợp với Availability và Routine của ngày này.</p> : schedulerPreview.sessions.map((s,i)=>(
             <div key={i} style={{display:"flex",gap:12,justifyContent:"space-between",padding:"8px 0",borderTop:"1px solid var(--line,#ddd)"}}>

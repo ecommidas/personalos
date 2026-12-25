@@ -31,12 +31,16 @@ pub struct PreviewSummary {
 pub struct PreviewWindow {
     pub start_time:String, pub end_time:String, pub kind:String,
     pub available_minutes:i64, pub capacity_minutes:i64,
+    pub allowed_task_types:Vec<String>,
 }
+#[derive(Serialize)]
+pub struct TypeCapacity { pub deep_work:i64, pub flexible:i64, pub micro:i64 }
 #[derive(Serialize)]
 pub struct PreviewResult {
     pub day: String, pub context: Option<String>, pub sessions: Vec<ProposedSession>,
     pub choices: Vec<SlotChoice>,
     pub windows: Vec<PreviewWindow>,
+    pub capacity_by_type: TypeCapacity,
     pub unscheduled: Vec<UnscheduledTask>, pub warnings: Vec<String>, pub summary: PreviewSummary,
 }
 #[derive(Clone)]
@@ -128,15 +132,16 @@ fn validate_sessions(sessions:&[ProposedSession])->Result<(),String>{
     }
     Ok(())
 }
-fn task_fits(t:&Task,w:&Window)->bool {
-    if w.kind=="locked" || !w.allowed.iter().any(|x|x==&t.kind) { return false; }
-    match t.kind.as_str() {
+fn kind_fits(kind:&str,w:&Window)->bool {
+    if w.kind=="locked" || !w.allowed.iter().any(|x|x==kind) { return false; }
+    match kind {
         "deep_work"=>w.kind=="deep_work",
         "flexible"=>["deep_work","flexible","passive","low_focus"].contains(&w.kind.as_str()),
         "micro"=>["micro","flexible","passive","low_focus"].contains(&w.kind.as_str()),
         _=>false,
     }
 }
+fn task_fits(t:&Task,w:&Window)->bool { kind_fits(&t.kind,w) }
 fn subtract(slots:&mut Vec<(i64,i64)>,start:i64,end:i64) {
     if end<=start{return;} let mut out=Vec::new();
     for (a,b) in slots.drain(..) {
@@ -272,8 +277,11 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let available_minutes:i64=free_by_window.iter().enumerate().map(|(i,n)|(*n).min(windows[i].capacity)).sum();
     let preview_windows:Vec<PreviewWindow>=windows.iter().enumerate().map(|(i,w)|PreviewWindow{
         start_time:fmt_time(w.start),end_time:fmt_time(w.end),kind:w.kind.clone(),
-        available_minutes:free_by_window[i].min(w.capacity),capacity_minutes:w.capacity
+        available_minutes:free_by_window[i].min(w.capacity),capacity_minutes:w.capacity,allowed_task_types:w.allowed.clone()
     }).collect();
+    let capacity_for=|kind:&str|windows.iter().enumerate().filter(|(_,w)|kind_fits(kind,w))
+        .map(|(i,w)|free_by_window[i].min(w.capacity)).sum::<i64>();
+    let capacity_by_type=TypeCapacity{deep_work:capacity_for("deep_work"),flexible:capacity_for("flexible"),micro:capacity_for("micro")};
     let mut capacity:Vec<i64>=windows.iter().map(|w|w.capacity).collect();
     let mut sessions=Vec::new();let mut allocated:HashMap<String,i64>=HashMap::new();let mut reasons:HashMap<String,String>=HashMap::new();
     let mut eligible=Vec::new();
@@ -372,7 +380,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     })) {
         warnings.push("Một số phiên Deep Work ngắn hơn mức tối thiểu vì phần việc còn lại nhỏ hơn mức đó.".into());
     }
-    Ok(PreviewResult{day:input.day,context:input.context,choices:input.choices,windows:preview_windows,sessions,unscheduled,warnings,
+    Ok(PreviewResult{day:input.day,context:input.context,choices:input.choices,windows:preview_windows,capacity_by_type,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
         unscheduled_tasks:unscheduled_count}})
 }

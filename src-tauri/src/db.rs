@@ -366,7 +366,7 @@ fn migrate(conn: &Connection) -> Result<()> {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(
             "CREATE TABLE schedule_sessions (
-                id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
+                id TEXT PRIMARY KEY, task_id TEXT REFERENCES tasks(id),
                 day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
                 duration_minutes INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'scheduler',
                 locked INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
@@ -374,6 +374,11 @@ fn migrate(conn: &Connection) -> Result<()> {
              );
              CREATE INDEX idx_schedule_sessions_day ON schedule_sessions(day, deleted, start_time);
              CREATE INDEX idx_schedule_sessions_task ON schedule_sessions(task_id, deleted);
+             CREATE TABLE schedule_session_tasks (
+                session_id TEXT NOT NULL REFERENCES schedule_sessions(id),
+                task_id TEXT NOT NULL REFERENCES tasks(id), minutes INTEGER NOT NULL,
+                PRIMARY KEY(session_id, task_id)
+             );
              CREATE TABLE schedule_runs (
                 id TEXT PRIMARY KEY, day TEXT NOT NULL, context TEXT,
                 algorithm_version INTEGER NOT NULL DEFAULT 1, applied_at INTEGER NOT NULL,

@@ -180,7 +180,8 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
             if !days.contains(&weekday){continue;}
             let from=s(t,"active_from","");let until=s(t,"active_until","");
             if (!from.is_empty()&&from>input.day.as_str())||(!until.is_empty()&&until<input.day.as_str()){continue;}
-            if !context_matches(s(t,"condition","any"),input.context.as_deref()){continue;}
+            let kind=s(t,"availability_type","flexible");
+            if !context_matches(s(t,"condition","any"),input.context.as_deref())&&!(input.context.is_none()&&kind=="locked"){continue;}
             if let Some(w)=window(t){if w.kind=="locked"{blockers.push((w.start,w.end));}else{add_window(&mut windows,w);}}
         }
     }

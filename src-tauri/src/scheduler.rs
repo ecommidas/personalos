@@ -1,0 +1,229 @@
+//! Deterministic, preview-only Auto Scheduler. No writes are performed here.
+use crate::{agent::{lock_db, Shared}, daily_events, routines};
+use chrono::{Datelike, NaiveDate};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Deserialize)]
+pub struct PreviewInput { pub day: String, #[serde(default)] pub context: Option<String> }
+#[derive(Clone, Serialize)]
+pub struct TaskAllocation { pub task_id: String, pub title: String, pub minutes: i64 }
+#[derive(Serialize)]
+pub struct ProposedSession {
+    pub start_time: String, pub end_time: String, pub duration_minutes: i64,
+    pub availability_type: String, pub scheduling_type: String, pub title: String,
+    pub tasks: Vec<TaskAllocation>,
+}
+#[derive(Serialize)]
+pub struct UnscheduledTask {
+    pub task_id: String, pub title: String, pub requested_minutes: i64,
+    pub scheduled_minutes: i64, pub remaining_minutes: i64, pub reason: String,
+}
+#[derive(Serialize)]
+pub struct PreviewSummary {
+    pub available_minutes: i64, pub allocated_minutes: i64, pub remaining_minutes: i64,
+    pub fixed_minutes: i64, pub scheduled_tasks: usize, pub unscheduled_tasks: usize,
+}
+#[derive(Serialize)]
+pub struct PreviewResult {
+    pub day: String, pub context: Option<String>, pub sessions: Vec<ProposedSession>,
+    pub unscheduled: Vec<UnscheduledTask>, pub warnings: Vec<String>, pub summary: PreviewSummary,
+}
+#[derive(Clone)]
+struct Task {
+    id: String, title: String, estimate: i64, kind: String, priority: String,
+    min_session: i64, start_date: String, due_date: String, sort_order: i64, created_at: i64,
+}
+#[derive(Clone)]
+struct Window { start: i64, end: i64, kind: String, allowed: Vec<String>, capacity: i64 }
+#[derive(Clone)]
+struct Slot { start: i64, end: i64, window: usize }
+
+fn parse_time(s: &str) -> Option<i64> {
+    let mut p=s.split(':'); let h=p.next()?.parse::<i64>().ok()?; let m=p.next()?.parse::<i64>().ok()?;
+    if p.next().is_some() || !(0..24).contains(&h) || !(0..60).contains(&m) { return None; }
+    Some(h*60+m)
+}
+fn fmt_time(v:i64)->String { format!("{:02}:{:02}",v/60,v%60) }
+fn s<'a>(v:&'a Value,k:&str,d:&'a str)->&'a str { v.get(k).and_then(Value::as_str).unwrap_or(d) }
+fn strings(v:&Value,k:&str)->Vec<String> {
+    v.get(k).and_then(Value::as_array).map(|a|a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+fn context_matches(condition:&str,context:Option<&str>)->bool { condition=="any" || context==Some(condition) }
+fn priority_rank(p:&str)->i32 { match p {"high"=>0,"medium"=>1,_=>2} }
+fn task_fits(t:&Task,w:&Window)->bool {
+    if w.kind=="locked" || !w.allowed.iter().any(|x|x==&t.kind) { return false; }
+    match t.kind.as_str() {
+        "deep_work"=>w.kind=="deep_work",
+        "flexible"=>["deep_work","flexible","passive","low_focus"].contains(&w.kind.as_str()),
+        "micro"=>["micro","flexible","passive","low_focus"].contains(&w.kind.as_str()),
+        _=>false,
+    }
+}
+fn subtract(slots:&mut Vec<(i64,i64)>,start:i64,end:i64) {
+    if end<=start{return;} let mut out=Vec::new();
+    for (a,b) in slots.drain(..) {
+        if end<=a || start>=b {out.push((a,b));}
+        else {if a<start{out.push((a,start));} if end<b{out.push((end,b));}}
+    }
+    *slots=out;
+}
+fn window(v:&Value)->Option<Window> {
+    let start=parse_time(s(v,"start_time",""))?; let end=parse_time(s(v,"end_time",""))?;
+    if end<=start{return None;}
+    let kind=s(v,"availability_type","flexible");
+    if !["deep_work","flexible","passive","micro","low_focus","locked"].contains(&kind){return None;}
+    let allowed=strings(v,"allowed_task_types");
+    let cap=v.get("capacity_minutes").and_then(Value::as_i64).unwrap_or(end-start).clamp(0,end-start);
+    Some(Window{start,end,kind:kind.into(),allowed,capacity:cap})
+}
+fn add_window(windows:&mut Vec<Window>,w:Window) {
+    let mut free=vec![(w.start,w.end)];
+    for x in windows.iter(){subtract(&mut free,x.start,x.end);}
+    for (a,b) in free {if b>a {windows.push(Window{start:a,end:b,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity:w.capacity.min(b-a)});}}
+}
+fn replace_window(windows:&mut Vec<Window>,start:i64,end:i64) {
+    let mut out=Vec::new();
+    for w in windows.drain(..) {
+        if end<=w.start || start>=w.end {out.push(w);continue;}
+        if w.start<start {let e=start.min(w.end);out.push(Window{start:w.start,end:e,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity:w.capacity.min(e-w.start)});}
+        if end<w.end {let a=end.max(w.start);out.push(Window{start:a,end:w.end,kind:w.kind,allowed:w.allowed,capacity:w.capacity.min(w.end-a)});}
+    }
+    *windows=out;
+}
+
+pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
+    let date=NaiveDate::parse_from_str(&input.day,"%Y-%m-%d").map_err(|_|"Ngày lập lịch không hợp lệ")?;
+    if let Some(c)=input.context.as_deref(){if !["home","outside"].contains(&c){return Err("Ngữ cảnh phải là home hoặc outside".into());}}
+    let weekday=date.weekday().num_days_from_monday() as i64+1;
+    let (config,tasks)={
+        let conn=lock_db(sh);
+        let raw=conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'",[],|r|r.get::<_,String>(0))
+            .unwrap_or_else(|_|r#"{"templates":[],"exceptions":[]}"#.to_string());
+        let config:Value=serde_json::from_str(&raw).unwrap_or_else(|_|serde_json::json!({"templates":[],"exceptions":[]}));
+        let mut st=conn.prepare("SELECT id,title,est_minutes,scheduling_type,priority,min_session_minutes,start_date,due_date,sort_order,created_at
+          FROM tasks WHERE deleted=0 AND done=0 AND status<>'done' AND execution_mode='scheduled' AND planned_date=''
+          ORDER BY due_date, CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, sort_order, created_at, id").map_err(|e|e.to_string())?;
+        let rows=st.query_map([],|r|Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,kind:r.get(3)?,priority:r.get(4)?,
+          min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?})).map_err(|e|e.to_string())?;
+        let mut ts=Vec::new();for row in rows{ts.push(row.map_err(|e|e.to_string())?);} (config,ts)
+    };
+    let mut windows=Vec::new();
+    if let Some(ts)=config.get("templates").and_then(Value::as_array){
+        for t in ts{
+            if t.get("enabled").and_then(Value::as_bool)==Some(false){continue;}
+            let days=t.get("weekdays").and_then(Value::as_array).map(|a|a.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).unwrap_or_default();
+            if !days.contains(&weekday){continue;}
+            let from=s(t,"active_from","");let until=s(t,"active_until","");
+            if (!from.is_empty()&&from>input.day.as_str())||(!until.is_empty()&&until<input.day.as_str()){continue;}
+            if !context_matches(s(t,"condition","any"),input.context.as_deref()){continue;}
+            if let Some(w)=window(t){add_window(&mut windows,w);}
+        }
+    }
+    let mut blockers=Vec::new();
+    if let Some(es)=config.get("exceptions").and_then(Value::as_array){
+        for e in es{
+            if s(e,"day","")!=input.day||!context_matches(s(e,"condition","any"),input.context.as_deref()){continue;}
+            let action=s(e,"action","lock");
+            let start=if s(e,"start_time","").is_empty(){0}else{parse_time(s(e,"start_time","")).unwrap_or(0)};
+            let end=if s(e,"end_time","").is_empty(){1440}else{parse_time(s(e,"end_time","")).unwrap_or(1440)};
+            if end<=start{continue;}
+            match action{
+                "lock"=>blockers.push((start,end)),
+                "replace"=>{replace_window(&mut windows,start,end);if let Some(w)=window(e){if w.kind!="locked"{add_window(&mut windows,w);}}},
+                "add"=>{if let Some(w)=window(e){if w.kind!="locked"{add_window(&mut windows,w);}}},
+                _=>{}
+            }
+        }
+    }
+    for r in routines::list_day(sh,&input.day)?{if let Some(a)=parse_time(&r.start_time){blockers.push((a,(a+r.duration_minutes).min(1440)));}}
+    for e in daily_events::list_day(sh,&input.day)?{if let (Some(a),Some(b))=(parse_time(&e.start_time),parse_time(&e.end_time)){blockers.push((a,b));}}
+    blockers.sort();let mut merged:Vec<(i64,i64)>=Vec::new();
+    for (a,b) in blockers{if b<=a{continue;}if let Some(last)=merged.last_mut(){if a<=last.1{last.1=last.1.max(b);continue;}}merged.push((a,b));}
+    let fixed_minutes:i64=merged.iter().map(|(a,b)|b-a).sum();
+    let mut slots=Vec::new();
+    for (i,w) in windows.iter().enumerate(){let mut pieces=vec![(w.start,w.end)];for (a,b) in &merged{subtract(&mut pieces,*a,*b);}
+        for (a,b) in pieces{if b>a{slots.push(Slot{start:a,end:b,window:i});}}}
+    slots.sort_by_key(|x|(x.start,x.end,x.window));
+    let available_minutes:i64=slots.iter().map(|x|x.end-x.start).sum();
+    let mut capacity:Vec<i64>=windows.iter().map(|w|w.capacity).collect();
+    let mut sessions=Vec::new();let mut allocated:HashMap<String,i64>=HashMap::new();let mut reasons:HashMap<String,String>=HashMap::new();
+    let mut eligible=Vec::new();
+    for t in tasks{
+        if t.estimate<=0{reasons.insert(t.id.clone(),"missing_estimate".into());continue;}
+        if !t.start_date.is_empty()&&t.start_date>input.day{reasons.insert(t.id.clone(),"starts_later".into());continue;}
+        eligible.push(t);
+    }
+    eligible.sort_by(|a,b|{
+        let ad=if a.due_date.is_empty(){"9999-99-99"}else{&a.due_date};
+        let bd=if b.due_date.is_empty(){"9999-99-99"}else{&b.due_date};
+        ad.cmp(bd).then(priority_rank(&a.priority).cmp(&priority_rank(&b.priority)))
+          .then(a.sort_order.cmp(&b.sort_order)).then(a.created_at.cmp(&b.created_at)).then(a.id.cmp(&b.id))
+    });
+    for kind in ["deep_work","flexible"]{
+        for t in eligible.iter().filter(|t|t.kind==kind){
+            let mut left=t.estimate;let min=t.min_session.max(25);let mut compatible=false;
+            for si in 0..slots.len(){
+                if left<=0{break;}let slot=slots[si].clone();let w=&windows[slot.window];
+                if !task_fits(t,w){continue;}compatible=true;
+                let room=(slot.end-slot.start).min(capacity[slot.window]);
+                if room<=0||(room<min&&left>room){continue;}
+                let take=if kind=="deep_work"{room.min(55).min(left)}else{room.min(left)};
+                if take<=0||(take<min&&left>take){continue;}
+                let end=slot.start+take;
+                sessions.push(ProposedSession{start_time:fmt_time(slot.start),end_time:fmt_time(end),duration_minutes:take,
+                  availability_type:w.kind.clone(),scheduling_type:kind.into(),title:t.title.clone(),
+                  tasks:vec![TaskAllocation{task_id:t.id.clone(),title:t.title.clone(),minutes:take}]});
+                *allocated.entry(t.id.clone()).or_insert(0)+=take;left-=take;capacity[slot.window]-=take;
+                slots[si].start=(end+5).min(slots[si].end);
+            }
+            if left>0{reasons.insert(t.id.clone(),if compatible{"capacity_or_min_session"}else{"no_compatible_window"}.into());}
+        }
+    }
+    let micros:Vec<&Task>=eligible.iter().filter(|t|t.kind=="micro").collect();
+    if !micros.is_empty(){
+        for si in 0..slots.len(){
+            let slot=slots[si].clone();let w=&windows[slot.window];
+            if w.kind=="locked"||!w.allowed.iter().any(|x|x=="micro")||!["micro","flexible","passive","low_focus"].contains(&w.kind.as_str()){continue;}
+            let room=(slot.end-slot.start).min(capacity[slot.window]).min(15);if room<5{continue;}
+            let mut left=room;let mut allocations=Vec::new();
+            for t in &micros{let remain=t.estimate-*allocated.get(&t.id).unwrap_or(&0);if remain<=0||left<=0{continue;}
+                let take=remain.min(left);allocations.push(TaskAllocation{task_id:t.id.clone(),title:t.title.clone(),minutes:take});
+                *allocated.entry(t.id.clone()).or_insert(0)+=take;left-=take;
+            }
+            let duration=room-left;if duration>0{let end=slot.start+duration;
+                sessions.push(ProposedSession{start_time:fmt_time(slot.start),end_time:fmt_time(end),duration_minutes:duration,
+                  availability_type:w.kind.clone(),scheduling_type:"micro".into(),title:format!("Micro Tasks ({})",allocations.len()),tasks:allocations});
+                capacity[slot.window]-=duration;slots[si].start=(end+5).min(slots[si].end);
+            }
+        }
+        for t in micros{if t.estimate>*allocated.get(&t.id).unwrap_or(&0){reasons.insert(t.id.clone(),"capacity_or_no_micro_window".into());}}
+    }
+    sessions.sort_by(|a,b|a.start_time.cmp(&b.start_time));
+    let mut unscheduled=Vec::new();let mut scheduled_ids=HashSet::new();
+    for t in &eligible{let done=*allocated.get(&t.id).unwrap_or(&0);if done>0{scheduled_ids.insert(t.id.clone());}
+        if done<t.estimate{unscheduled.push(UnscheduledTask{task_id:t.id.clone(),title:t.title.clone(),requested_minutes:t.estimate,
+          scheduled_minutes:done,remaining_minutes:t.estimate-done,reason:reasons.get(&t.id).cloned().unwrap_or_else(||"capacity_or_no_compatible_window".into())});}}
+    let allocated_minutes:i64=sessions.iter().map(|x|x.duration_minutes).sum();
+    let remaining_minutes=(available_minutes-allocated_minutes).max(0);
+    let mut warnings=Vec::new();
+    if windows.is_empty(){warnings.push("Chưa có khoảng thời gian khả dụng phù hợp với ngày và ngữ cảnh đã chọn.".into());}
+    if eligible.iter().any(|t|!t.due_date.is_empty()&&t.due_date<input.day&&unscheduled.iter().any(|u|u.task_id==t.id)){
+        warnings.push("Có công việc đã quá hạn; Preview chỉ đề xuất thời gian còn khả dụng.".into());}
+    Ok(PreviewResult{day:input.day,context:input.context,sessions,unscheduled,warnings,
+      summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
+        unscheduled_tasks:eligible.iter().filter(|t|t.estimate>*allocated.get(&t.id).unwrap_or(&0)).count()}})
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test]fn subtract_splits_slot(){let mut v=vec![(480,720)];subtract(&mut v,540,600);assert_eq!(v,vec![(480,540),(600,720)]);}
+ #[test]fn time_validation(){assert_eq!(parse_time("25:00"),None);assert_eq!(parse_time("10:30"),Some(630));}
+ #[test]fn deep_work_never_uses_passive_window(){
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),priority:"high".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["deep_work".into()],capacity:120};
+  assert!(!task_fits(&t,&w));
+ }
+}

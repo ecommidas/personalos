@@ -14,7 +14,7 @@ const blank:Config={templates:[],exceptions:[]};
 const newId=()=>crypto.randomUUID();
 const timeOk=(s:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const mins=(s:string)=>Number(s.slice(0,2))*60+Number(s.slice(3,5));
-const dateOk=(s:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00");return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;};
+const dateOk=(s:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=s.split("-").map(Number);const v=new Date(y,m-1,d);return v.getFullYear()===y&&v.getMonth()===m-1&&v.getDate()===d;};
 const conditionClashes=(a:Condition,b:Condition)=>a==="any"||b==="any"||a===b;
 const defaultTemplate=():Template=>({id:"",title:"",start_time:"14:00",end_time:"16:00",weekdays:[1,2,3,4,5],availability_type:"deep_work",capacity_minutes:null,allowed_task_types:["deep_work"],condition:"any",enabled:true,active_from:"",active_until:"",sort_order:0});
 const defaultException=(day:string):Exception=>({id:newId(),day,action:"lock",start_time:"",end_time:"",availability_type:"locked",capacity_minutes:null,allowed_task_types:[],condition:"any",note:""});
@@ -27,9 +27,9 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
  const [exCondition,setExCondition]=useState<Condition>("any"),[exAllowed,setExAllowed]=useState<TaskType[]>(["flexible","micro"]),[exNote,setExNote]=useState("");
  useEffect(()=>{api.availabilityConfig().then(raw=>{try{const v=JSON.parse(raw) as Partial<Config>;setConfig({templates:Array.isArray(v.templates)?v.templates:[],exceptions:Array.isArray(v.exceptions)?v.exceptions:[]});}catch{setError("Không đọc được cấu hình Availability.");}}).catch(e=>setError(errText(e))).finally(()=>setLoaded(true));},[]);
  const sorted=useMemo(()=>[...config.templates].sort((a,b)=>a.start_time.localeCompare(b.start_time)),[config.templates]);
- const persist=async(next:Config)=>{setSaving(true);setError("");try{await api.saveAvailabilityConfig(JSON.stringify(next));setConfig(next);notify("Đã lưu lịch sinh hoạt.");}catch(e){setError(errText(e));}finally{setSaving(false);}};
+ const persist=async(next:Config):Promise<boolean>=>{setSaving(true);setError("");try{await api.saveAvailabilityConfig(JSON.stringify(next));setConfig(next);notify("Đã lưu lịch sinh hoạt.");return true;}catch(e){setError(errText(e));return false;}finally{setSaving(false);}};
  const toggle=(list:TaskType[],v:TaskType)=>list.includes(v)?list.filter(x=>x!==v):[...list,v];
- const updateDraft=<K extends keyof Template>(key:K,value:Template[K])=>setDraft(d=>({...d,[key]:value}));
+ const updateDraft=<K extends keyof Template,>(key:K,value:Template[K])=>setDraft(d=>({...d,[key]:value}));
  const saveTemplate=async()=>{
   if(!timeOk(draft.start_time)||!timeOk(draft.end_time)||mins(draft.end_time)<=mins(draft.start_time)){setError("Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.");return;}
   if(!draft.weekdays.length){setError("Chọn ít nhất một ngày trong tuần.");return;}
@@ -39,7 +39,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   const overlap=config.templates.some(t=>t.id!==draft.id&&t.enabled&&draft.enabled&&draft.weekdays.some(d=>t.weekdays.includes(d))&&mins(draft.start_time)<mins(t.end_time)&&mins(draft.end_time)>mins(t.start_time)&&conditionClashes(draft.condition,t.condition));
   if(overlap){setError("Khoảng giờ bị trùng với lịch đang bật có cùng ngữ cảnh.");return;}
   const row={...draft,id:draft.id||newId(),sort_order:draft.sort_order||config.templates.length};
-  await persist({...config,templates:draft.id?config.templates.map(t=>t.id===draft.id?row:t):[...config.templates,row]});setEditing(false);setDraft(defaultTemplate());
+  if(await persist({...config,templates:draft.id?config.templates.map(t=>t.id===draft.id?row:t):[...config.templates,row]})){setEditing(false);setDraft(defaultTemplate());}
  };
  const addException=async()=>{
   if(!dateOk(exDay)){setError("Ngày ngoại lệ không hợp lệ.");return;}
@@ -49,7 +49,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   const clash=config.exceptions.some(x=>x.day===exDay&&((x.action==="lock"&&!x.start_time&&!x.end_time)||fullDay||(mins(exStart)<mins(x.end_time)&&mins(exEnd)>mins(x.start_time)&&conditionClashes(exCondition,x.condition))));
   if(clash){setError("Ngoại lệ bị trùng với khoảng đã có trong ngày.");return;}
   const row:Exception={...defaultException(exDay),action:exAction,start_time:fullDay?"":exStart,end_time:fullDay?"":exEnd,availability_type:exAction==="lock"?"locked":exType,allowed_task_types:exAction==="lock"?[]:exAllowed,condition:exCondition,note:exNote.trim()};
-  await persist({...config,exceptions:[...config.exceptions,row]});setExNote("");setError("");
+  if(await persist({...config,exceptions:[...config.exceptions,row]})){setExNote("");setError("");}
  };
  if(!loaded)return <section className="panel"><p className="empty">Đang tải lịch sinh hoạt…</p></section>;
  return <section className="panel">
@@ -70,7 +70,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
     <label>Bắt đầu<input type="time" value={draft.start_time} onChange={e=>updateDraft("start_time",e.target.value)} /></label>
     <label>Kết thúc<input type="time" value={draft.end_time} onChange={e=>updateDraft("end_time",e.target.value)} /></label>
     <label>Ngữ cảnh<select value={draft.condition} onChange={e=>updateDraft("condition",e.target.value as Condition)}><option value="any">Mọi ngữ cảnh</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option></select></label>
-    <label>Giới hạn công việc (phút)<input type="number" min={0} max={1440} value={draft.capacity_minutes??""} onChange={e=>updateDraft("capacity_minutes",e.target.value===""?null:Math.max(0,Math.min(1440,Number(e.target.value)||0)))} placeholder="Không giới hạn" /></label>
+    <label>Giới hạn công việc (phút)<input type="number" min={0} max={1440} value={draft.capacity_minutes??""} onChange={e=>updateDraft("capacity_minutes",e.target.value===""?null:Math.max(0,Math.min(1440,Math.round(Number(e.target.value)||0))))} placeholder="Không giới hạn" /></label>
     <label>Áp dụng từ ngày<input type="date" value={draft.active_from} onChange={e=>updateDraft("active_from",e.target.value)} /></label>
     <label>Áp dụng đến ngày<input type="date" value={draft.active_until} onChange={e=>updateDraft("active_until",e.target.value)} /></label>
    </div>

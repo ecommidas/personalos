@@ -55,6 +55,44 @@ fn valid_time(s: &str) -> bool {
         && p[1].parse::<u8>().map_or(false, |m| m < 60)
 }
 
+/// Materialize the selected day's recurring templates as persistent Daily Occurrences.
+/// Existing occurrences (including user-edited/completed rows) are never overwritten.
+pub fn ensure_day_occurrences(sh: &Shared, day: &str) -> Result<usize, String> {
+    let date = NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
+    let weekday = date.weekday().num_days_from_monday() + 1;
+    let templates = {
+        let conn = lock_db(sh);
+        let mut st = conn.prepare(
+            "SELECT id,weekdays,active_from,active_until FROM routine_templates
+             WHERE deleted=0 AND enabled=1
+               AND (active_from='' OR active_from<=?1) AND (active_until='' OR active_until>=?1)
+             ORDER BY start_time,sort_order,created_at"
+        ).map_err(|e| e.to_string())?;
+        let rows = st.query_map([day], |r| Ok((
+            r.get::<_, String>(0)?, r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?, r.get::<_, String>(3)?
+        ))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+    };
+    let now = db::now_ms();
+    let conn = lock_db(sh);
+    let mut created = 0usize;
+    for (id, days_json, active_from, active_until) in templates {
+        let weekdays: Vec<u8> = serde_json::from_str(&days_json).unwrap_or_default();
+        if !weekdays.contains(&(weekday as u8)) { continue; }
+        if (!active_from.is_empty() && active_from.as_str() > day)
+            || (!active_until.is_empty() && active_until.as_str() < day) { continue; }
+        let occurrence_id = format!("{}:{}", id, day);
+        created += conn.execute(
+            "INSERT OR IGNORE INTO routine_occurrences
+             (id,device_id,routine_id,day,created_at,updated_at)
+             VALUES(?1,?2,?3,?4,?5,?5)",
+            params![occurrence_id, sh.device_id, id, day, now]
+        ).map_err(|e| e.to_string())?;
+    }
+    Ok(created)
+}
+
 pub fn list_day(sh: &Shared, day: &str) -> Result<Vec<RoutineDto>, String> {
     let date = NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Ngày không hợp lệ")?;
     let weekday = date.weekday().num_days_from_monday() + 1;

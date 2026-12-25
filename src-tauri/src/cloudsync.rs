@@ -437,7 +437,7 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
         "setting" => ("synced_settings", "key"),
         _ => return Ok(false),
     };
-    if r.kind == "setting" && r.id != "board_columns" {
+    if r.kind == "setting" && !["board_columns", "availability.v1"].contains(&r.id.as_str()) {
         return Ok(false);
     }
     let local: Option<i64> = tx

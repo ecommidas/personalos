@@ -52,7 +52,7 @@ export default function Editor({ store, id, defaults, onClose }: {
       title: f.title, status: f.status, category_id: f.cat || null, section: f.section.trim().slice(0, 60), planned_date: f.planned,
       start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
       scheduling_type: f.scheduling as "deep_work" | "flexible" | "micro", priority: f.priority as "high" | "medium" | "low",
-      min_session_minutes: Math.min(180, Math.max(5, Math.round(Number(f.minSession) || 25)),
+      min_session_minutes: Math.min(180, Math.max(5, Math.round(Number(f.minSession) || 25))),
     };
     if (id) store.updateTask(id, patch); else store.createTask(patch);
     onClose();

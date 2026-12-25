@@ -15,7 +15,8 @@
     "test:web": "tsx test/web-e2e.mts",
     "vapid": "node scripts/vapid.mjs",
     "test:recur": "tsx test/recur.test.mts",
-    "test:tz": "tsx test/tz.test.mts"
+    "test:tz": "tsx test/tz.test.mts",
+    "test:reminders": "tsx test/reminders.test.mts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251001.0",

@@ -115,7 +115,8 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
         <button onClick={()=>setImportOpen(v=>!v)}>⇧ Import Daily</button>
       </div>
     </header>
-    <div className="daily-color-legend">{COLORS.map(c=><span key={c.key}><i style={{background:c.hex}}/>{c.label}</span>)}</div>\n    <div className="daily-category-columns">{COLORS.map(c=><b key={c.key}>{c.label}</b>)}</div>
+    <div className="daily-color-legend">{COLORS.map(c=><span key={c.key}><i style={{background:c.hex}}/>{c.label}</span>)}</div>
+    <div className="daily-category-columns">{COLORS.map(c=><b key={c.key}>{c.label}</b>)}</div>
     {eventDraft&&<div className="routine-editor daily-event-editor">
       <b>Chỉnh sửa hoạt động</b>
       <div className="routine-fields">
@@ -158,7 +159,8 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     <div className="daily-timeline-scroll">
       <div className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>
         <div className="daily-hour-labels">{ticks.map(t=><div key={t.minute} style={{top:t.minute*pxPerMinute}}>{t.label}</div>)}</div>
-        <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>\n        <div className="daily-category-grid" aria-hidden="true"><i/><i/><i/><i/><i/></div>
+        <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
+        <div className="daily-category-grid" aria-hidden="true"><i/><i/><i/><i/><i/></div>
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);

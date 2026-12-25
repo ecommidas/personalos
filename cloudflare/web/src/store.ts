@@ -318,12 +318,12 @@ export class Store {
       enabled:r.payload.enabled===1||r.payload.enabled===true, color_key:(r.payload.color_key as ActivityColor)??"blue",
       sort_order:Number(r.payload.sort_order??0),
     })).filter(r=>r.enabled && (!r.active_from||r.active_from<=day) && (!r.active_until||r.active_until>=day) && r.weekdays.includes(weekday));
-    const occurrences = new Map(this.live("routine_occurrence",(r):RoutineOccurrence=>({
+    const occurrences = new Map<string,RoutineOccurrence>(this.live("routine_occurrence",(r):RoutineOccurrence=>({
       id:r.id,routine_id:String(r.payload.routine_id??""),day:String(r.payload.day??""),
       content_title:String(r.payload.content_title??""),content_url:String(r.payload.content_url??""),
       notes:String(r.payload.notes??""),done:r.payload.done===1||r.payload.done===true,
       color_override:(r.payload.color_override as ActivityColor)??"",
-    })).filter(o=>o.day===day).map(o=>[o.routine_id,o]));
+    })).filter(o=>o.day===day).map(o=>[o.routine_id,o] as const));
     return templates.map(r=>({...r,occurrence:occurrences.get(r.id)})).sort((a,b)=>a.start_time.localeCompare(b.start_time)||a.sort_order-b.sort_order);
   }
   dailyEventsForDay(day: string): DailyEvent[] {

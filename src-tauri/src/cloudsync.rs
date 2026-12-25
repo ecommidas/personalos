@@ -449,6 +449,14 @@ fn exists(conn: &Connection, table: &str, id: &str) -> bool {
     conn.query_row(&format!("SELECT 1 FROM {table} WHERE id=?1"), [id], |_| Ok(())).optional().ok().flatten().is_some()
 }
 
+fn parse_session_clock(value: &str) -> Option<i64> {
+    let (h,m)=value.split_once(':')?;
+    if h.len()!=2||m.len()!=2{return None;}
+    let h=h.parse::<i64>().ok()?;let m=m.parse::<i64>().ok()?;
+    if !(0..24).contains(&h)||!(0..60).contains(&m){return None;}
+    Some(h*60+m)
+}
+
 /// Áp dụng một bản ghi từ máy chủ nếu nó thắng bản cục bộ. Trả về true nếu đã ghi vào DB.
 fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
     let (table, idcol) = match r.kind.as_str() {
@@ -587,17 +595,19 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
         "schedule_session" => {
             let (Some(day),Some(start),Some(end))=(gs(p,"day"),gs(p,"start_time"),gs(p,"end_time")) else { return Ok(false) };
             let duration=gi(p,"duration_minutes").unwrap_or(0);
-            if duration<=0 || duration>720 || start>=end { return Ok(false); }
+            let start_min=match parse_session_clock(&start){Some(v)=>v,None=>return Ok(false)};
+            let end_min=match parse_session_clock(&end){Some(v)=>v,None=>return Ok(false)};
+            if duration<=0 || duration>720 || end_min<=start_min || end_min-start_min!=duration { return Ok(false); }
             let allocations=p.get("allocations").and_then(Value::as_array).cloned().unwrap_or_default();
             let mut clean=Vec::new();
             for allocation in allocations {
                 let Some(task_id)=gs(&allocation,"task_id") else { return Ok(false) };
                 let minutes=gi(&allocation,"minutes").unwrap_or(0);
-                if minutes<=0 || !exists(tx,"tasks",&task_id) { return Ok(false); }
+                if minutes<=0 || !exists(tx,"tasks",&task_id) || clean.iter().any(|(id,_)|id==&task_id) { return Ok(false); }
                 clean.push((task_id,minutes));
             }
             if clean.is_empty() || clean.iter().map(|x|x.1).sum::<i64>()!=duration { return Ok(false); }
-            let primary=gs(p,"task_id").filter(|id|exists(tx,"tasks",id)).or_else(||clean.first().map(|x|x.0.clone()));
+            let primary=clean.first().map(|x|x.0.clone());
             tx.execute(
                 "INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,run_id)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL)

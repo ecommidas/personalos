@@ -53,6 +53,29 @@ fn strings(v:&Value,k:&str)->Vec<String> {
 fn context_matches(condition:&str,context:Option<&str>)->bool { condition=="any" || context==Some(condition) }
 fn priority_rank(p:&str)->i32 { match p {"high"=>0,"medium"=>1,_=>2} }
 fn minimum_session(t:&Task)->i64 { t.min_session.clamp(5,180) }
+fn window_fit_rank(t:&Task,w:&Window)->i32 {
+    match t.kind.as_str() {
+        "deep_work" => 0,
+        "flexible" => match w.kind.as_str() {"flexible"=>0,"low_focus"=>1,"passive"=>2,"deep_work"=>3,_=>9},
+        "micro" => match w.kind.as_str() {"micro"=>0,"flexible"=>1,"low_focus"=>2,"passive"=>3,_=>9},
+        _=>9,
+    }
+}
+fn flexible_take(left:i64,room:i64,min:i64)->i64 {
+    if left<=0||room<min||left<min{return 0;}
+    if left<=room{return left;}
+    let remainder=left-room;
+    if remainder>0&&remainder<min {
+        let adjusted=room-(min-remainder);
+        if adjusted>=min {adjusted} else {0}
+    } else {room}
+}
+fn deep_work_take(left:i64,room:i64,min:i64)->i64 {
+    if left<=0||room<min{return 0;}
+    let target=55.max(min);
+    let take=left.min(room).min(target);
+    if take<min&&left>take {0} else {take}
+}
 fn task_fits(t:&Task,w:&Window)->bool {
     if w.kind=="locked" || !w.allowed.iter().any(|x|x==&t.kind) { return false; }
     match t.kind.as_str() {
@@ -122,7 +145,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         let allocated_filter=" AND (ss.day<>?1 OR ss.start_time<?2 OR ss.source<>'scheduler' OR ss.locked=1)";
         let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.priority,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at
           FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled' AND t.planned_date=''
-            AND t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)
+            AND (t.est_minutes<=0 OR t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0))
           ORDER BY t.due_date, CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, t.sort_order, t.created_at, t.id")).map_err(|e|e.to_string())?;
         let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,kind:r.get(3)?,priority:r.get(4)?,
           min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?})).map_err(|e|e.to_string())?;
@@ -179,6 +202,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         slots.retain(|slot|slot.end>slot.start);
     }
     slots.sort_by_key(|x|(x.start,x.end,x.window));
+    // Calculate capacity only after clipping elapsed time for today.
     let mut free_by_window=vec![0_i64;windows.len()];
     for slot in &slots{free_by_window[slot.window]+=slot.end-slot.start;}
     let available_minutes:i64=free_by_window.iter().enumerate().map(|(i,n)|(*n).min(windows[i].capacity)).sum();
@@ -206,21 +230,29 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     for kind in ["deep_work","flexible"]{
         for t in eligible.iter().filter(|t|t.kind==kind){
             let mut left=t.estimate;let min=minimum_session(t);let mut compatible=false;
-            for si in 0..slots.len(){
+            let mut order:Vec<usize>=(0..slots.len()).collect();
+            order.sort_by_key(|si|{
+                let slot=&slots[*si];let w=&windows[slot.window];
+                (window_fit_rank(t,w),slot.start,slot.end-slot.start)
+            });
+            for si in order{
                 if left<=0{break;}let slot=slots[si].clone();let w=&windows[slot.window];
                 if !task_fits(t,w){continue;}compatible=true;
                 let room=(slot.end-slot.start).min(capacity[slot.window]);
-                if room<=0||(room<min&&left>room){continue;}
-                let take=if kind=="deep_work"{room.min(55).min(left)}else{room.min(left)};
-                if take<=0||(take<min&&left>take){continue;}
+                let take=if kind=="deep_work"{deep_work_take(left,room,min)}else{flexible_take(left,room,min)};
+                if take<=0{continue;}
                 let end=slot.start+take;
                 sessions.push(ProposedSession{start_time:fmt_time(slot.start),end_time:fmt_time(end),duration_minutes:take,
                   availability_type:w.kind.clone(),scheduling_type:kind.into(),title:t.title.clone(),
                   tasks:vec![TaskAllocation{task_id:t.id.clone(),title:t.title.clone(),minutes:take}]});
                 *allocated.entry(t.id.clone()).or_insert(0)+=take;left-=take;capacity[slot.window]-=take;
+                // Five-minute transition buffer is kept outside the work session.
                 slots[si].start=(end+5).min(slots[si].end);
             }
-            if left>0{reasons.insert(t.id.clone(),if compatible{"capacity_or_min_session"}else{"no_compatible_window"}.into());}
+            if left>0{
+                let reason=if !compatible{"no_compatible_window"}else if left==t.estimate&&t.estimate<min&&kind=="flexible"{"below_minimum_session"}else{"capacity_or_min_session"};
+                reasons.insert(t.id.clone(),reason.into());
+            }
         }
     }
     let micros:Vec<&Task>=eligible.iter().filter(|t|t.kind=="micro").collect();
@@ -230,6 +262,7 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
             if w.kind=="locked"||!w.allowed.iter().any(|x|x=="micro")||!["micro","flexible","passive","low_focus"].contains(&w.kind.as_str()){continue;}
             let room=(slot.end-slot.start).min(capacity[slot.window]).min(15);if room<5{continue;}
             let mut left=room;let mut allocations=Vec::new();
+            // Keep the micro queue stable by deadline, priority, then task order.
             for t in &micros{let remain=t.estimate-*allocated.get(&t.id).unwrap_or(&0);if remain<=0||left<=0{continue;}
                 let take=remain.min(left);allocations.push(TaskAllocation{task_id:t.id.clone(),title:t.title.clone(),minutes:take});
                 *allocated.entry(t.id.clone()).or_insert(0)+=take;left-=take;
@@ -253,7 +286,13 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     let mut warnings=Vec::new();
     if windows.is_empty(){warnings.push("Chưa có khoảng thời gian khả dụng phù hợp với ngày và ngữ cảnh đã chọn.".into());}
     if eligible.iter().any(|t|!t.due_date.is_empty()&&t.due_date<input.day){
-        warnings.push("Có công việc đã quá hạn; Preview chỉ đề xuất thời gian còn khả dụng.".into());}
+        warnings.push("Có công việc đã quá hạn; Preview chỉ đề xuất thời gian còn khả dụng.".into());
+    }
+    if unscheduled.iter().any(|t| {
+        eligible.iter().any(|task|task.id==t.task_id&&!task.due_date.is_empty()&&task.due_date<=input.day)
+    }) {
+        warnings.push("Có công việc đến hạn trong hoặc trước ngày này vẫn còn thời lượng chưa được xếp.".into());
+    }
     Ok(PreviewResult{day:input.day,context:input.context,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
         unscheduled_tasks:unscheduled_count}})
@@ -413,6 +452,25 @@ mod tests{
  #[test]fn flexible_minimum_session_respects_user_value(){
   let t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:10,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   assert_eq!(minimum_session(&t),10);
+ }
+ #[test]fn flexible_work_never_creates_a_short_final_fragment(){
+  assert_eq!(flexible_take(60,45,25),35);
+  assert_eq!(60-flexible_take(60,45,25),25);
+  assert_eq!(flexible_take(20,60,25),0);
+  assert_eq!(flexible_take(60,20,25),0);
+  assert_eq!(flexible_take(60,60,25),60);
+ }
+ #[test]fn deep_work_honors_minimum_even_when_above_default_target(){
+  assert_eq!(deep_work_take(120,120,60),60);
+  assert_eq!(deep_work_take(40,60,50),40);
+  assert_eq!(deep_work_take(120,55,60),0);
+ }
+ #[test]fn flexible_prefers_flexible_windows_over_premium_focus_windows(){
+  let t=Task{id:"1".into(),title:"x".into(),estimate:30,kind:"flexible".into(),priority:"medium".into(),min_session:25,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let deep=Window{start:480,end:600,kind:"deep_work".into(),allowed:vec!["flexible".into()],capacity:120};
+  let flex=Window{start:600,end:720,kind:"flexible".into(),allowed:vec!["flexible".into()],capacity:120};
+  assert!(task_fits(&t,&deep)&&task_fits(&t,&flex));
+  assert!(window_fit_rank(&t,&flex)<window_fit_rank(&t,&deep));
  }
  #[test]fn minimum_session_is_clamped_to_valid_range(){
   let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:1,start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};

@@ -409,6 +409,18 @@ fn migrate(conn: &Connection) -> Result<()> {
             PRAGMA user_version = 21;")?;
         tx.commit()?;
     }
+    if version < 22 {
+        let tx=conn.unchecked_transaction()?;
+        let raw:Option<String>=tx.query_row("SELECT value FROM synced_settings WHERE key='project_topics.v1'",[],|r|r.get(0)).ok();
+        let links:std::collections::HashMap<String,String>=raw.and_then(|s|serde_json::from_str(&s).ok()).unwrap_or_default();
+        for (project,topic) in links {
+            tx.execute("UPDATE tasks SET category_id=?1,updated_at=?2 WHERE section=?3 AND deleted=0
+                AND EXISTS(SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0)",
+                params![topic,now_ms(),project])?;
+        }
+        tx.execute_batch("PRAGMA user_version=22;")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

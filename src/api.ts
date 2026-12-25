@@ -129,14 +129,14 @@ export type RoutineInput = {
 export type TaskItem = { id: string; title: string; done: boolean };
 export type TaskDetail = { card: TaskCard; items: TaskItem[] };
 export type AppliedSchedule = { run_id:string; day:string; sessions_created:number; task_links_created:number; preserved_sessions:number };
-export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; done:boolean; tasks:{task_id:string;title:string;minutes:number}[] };
+export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; done:boolean; tasks:{task_id:string;title:string;minutes:number;section:string}[] };
 export type HorizonPreview = { day:string; days:number; context:"home"|"outside"|null; previews:SchedulerPreview[]; remaining:SchedulerPreview["unscheduled"] };
 export type SchedulerPreview = {
   day: string; context: "home" | "outside" | null;
   choices: {start_time:string;end_time:string;context:"home"|"outside"}[];
   windows: {start_time:string;end_time:string;kind:string;available_minutes:number;capacity_minutes:number;allowed_task_types:string[]}[];
   capacity_by_type: {deep_work:number;flexible:number;micro:number};
-  sessions: { start_time: string; end_time: string; duration_minutes: number; availability_type: string; scheduling_type: string; title: string; tasks: { task_id: string; title: string; minutes: number }[] }[];
+  sessions: { start_time: string; end_time: string; duration_minutes: number; availability_type: string; scheduling_type: string; title: string; tasks: { task_id: string; title: string; minutes: number; section:string }[] }[];
   unscheduled: { task_id: string; title: string; requested_minutes: number; scheduled_minutes: number; remaining_minutes: number; reason: string }[];
   warnings: string[];
   summary: { available_minutes: number; allocated_minutes: number; remaining_minutes: number; fixed_minutes: number; scheduled_tasks: number; unscheduled_tasks: number };

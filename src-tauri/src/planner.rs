@@ -184,6 +184,10 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
             return Err("Nhóm công việc không tồn tại".into());
         }
     }
+    if let Some(section)=t.section.as_deref().filter(|s|!s.is_empty()) {
+        let links=project_topics(&conn)?;
+        cat=links.get(section).filter(|id|check_topic(&conn,id).is_ok()).cloned();
+    }
     let now = db::now_ms();
     match t.id {
         Some(id) => {
@@ -663,10 +667,17 @@ pub fn set_task_section(sh: &Shared, id: &str, section: &str) -> Result<(), Stri
     if section.chars().count() > 60 {
         return Err("Tên section tối đa 60 ký tự".into());
     }
-    lock_db(sh)
-        .execute("UPDATE tasks SET section=?1, updated_at=?2 WHERE id=?3 AND deleted=0", params![section, db::now_ms(), id])
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    let conn=lock_db(sh);
+    move_task_project(&conn,id,section,db::now_ms())
+}
+
+fn move_task_project(conn:&Connection,id:&str,section:&str,now:i64)->Result<(),String>{
+    let topic=project_topics(conn)?.get(section).filter(|id|check_topic(conn,id).is_ok()).cloned();
+    if section.is_empty(){
+        conn.execute("UPDATE tasks SET section=?1,updated_at=?2 WHERE id=?3 AND deleted=0",params![section,now,id])
+    }else{
+        conn.execute("UPDATE tasks SET section=?1,category_id=?4,updated_at=?2 WHERE id=?3 AND deleted=0",params![section,now,id,topic])
+    }.map(|_|()).map_err(|e|e.to_string())
 }
 
 /// Kéo thả sắp xếp: `ids` là thứ tự mới của một nhóm (một section hoặc một cột).
@@ -687,8 +698,7 @@ pub fn reorder_tasks(sh: &Shared, ids: Vec<String>, status: Option<String>, sect
             )
             .map_err(|e| e.to_string())?;
             if let Some(sec) = &section {
-                conn.execute("UPDATE tasks SET section=?1 WHERE id=?2 AND deleted=0", params![sec.trim(), id])
-                    .map_err(|e| e.to_string())?;
+                move_task_project(&conn,id,sec.trim(),now)?;
             }
             if let Some(st) = &status {
                 apply_status(&conn, id, st, now)?;
@@ -790,10 +800,9 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
         }
         "set_topic"=>{
             if names.len()!=1||!projects.contains(&names[0]){return Err("Không tìm thấy Project".into());}
-            let old=links.get(&names[0]).cloned();
             if let Some(id)=topic.as_deref(){check_topic(&tx,id)?;}
-            tx.execute("UPDATE tasks SET category_id=?1,updated_at=?2 WHERE section=?3 AND deleted=0 AND (category_id IS NULL OR category_id IS ?4)",
-                params![topic,now,names[0],old]).map_err(|e|e.to_string())?;
+            tx.execute("UPDATE tasks SET category_id=?1,updated_at=?2 WHERE section=?3 AND deleted=0",
+                params![topic,now,names[0]]).map_err(|e|e.to_string())?;
             if let Some(id)=topic{check_topic(&tx,&id)?;links.insert(names[0].clone(),id);}
             else{links.remove(&names[0]);}
         }
@@ -815,10 +824,10 @@ mod project_section_tests {
     #[test]
     fn create_rename_delete_projects_preserves_other_tasks(){
         let conn=Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE tasks(id TEXT,section TEXT,deleted INTEGER,updated_at INTEGER);
+        conn.execute_batch("CREATE TABLE tasks(id TEXT,section TEXT,category_id TEXT,deleted INTEGER,updated_at INTEGER);
           CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);
           CREATE TABLE work_categories(id TEXT PRIMARY KEY,device_id TEXT,name TEXT,color TEXT,kind TEXT,sort_order INTEGER,created_at INTEGER,updated_at INTEGER,deleted INTEGER DEFAULT 0);
-          INSERT INTO tasks VALUES('a','Existing',0,0),('b','Other',0,0);").unwrap();
+          INSERT INTO tasks VALUES('a','Existing',NULL,0,0),('b','Other',NULL,0,0);").unwrap();
         manage_sections(&conn,"test","create",vec![],Some("Empty".into()),None).unwrap();
         assert!(project_sections(&conn).unwrap().contains(&"Empty".into()));
         assert!(manage_sections(&conn,"test","rename",vec!["Existing".into()],Some("Other".into()),None).is_err());
@@ -829,6 +838,23 @@ mod project_section_tests {
         let remaining:i64=conn.query_row("SELECT count(*) FROM tasks WHERE deleted=0",[],|r|r.get(0)).unwrap();
         assert_eq!(remaining,1);
         assert_eq!(project_sections(&conn).unwrap(),vec!["Other".to_string()]);
+    }
+    #[test]
+    fn changing_project_topic_updates_its_tasks_and_move_uses_destination_topic(){
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tasks(id TEXT,section TEXT,category_id TEXT,deleted INTEGER,updated_at INTEGER);
+          CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);
+          CREATE TABLE work_categories(id TEXT PRIMARY KEY,device_id TEXT,name TEXT,color TEXT,kind TEXT,sort_order INTEGER,created_at INTEGER,updated_at INTEGER,deleted INTEGER DEFAULT 0);
+          INSERT INTO work_categories(id,device_id,name,color,kind,sort_order,created_at,updated_at) VALUES('one','test','One','#fff','valuable',0,1,1),('two','test','Two','#fff','valuable',0,1,1);
+          INSERT INTO tasks VALUES('task','A','one',0,1);").unwrap();
+        manage_sections(&conn,"test","create",vec![],Some("B".into()),Some("two".into())).unwrap();
+        move_task_project(&conn,"task","B",2).unwrap();
+        let row:(String,String)=conn.query_row("SELECT section,category_id FROM tasks WHERE id='task'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(row,("B".into(),"two".into()));
+        manage_sections(&conn,"test","create",vec![],Some("A".into()),Some("one".into())).unwrap();
+        manage_sections(&conn,"test","set_topic",vec!["B".into()],None,Some("one".into())).unwrap();
+        let topic:String=conn.query_row("SELECT category_id FROM tasks WHERE id='task'",[],|r|r.get(0)).unwrap();
+        assert_eq!(topic,"one");
     }
 }
 

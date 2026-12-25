@@ -26,10 +26,12 @@ function applyDrag(s: number, e: number, mode: Mode, d: number): [number, number
 }
 
 /** Timeline (Gantt): thanh theo ngày bắt đầu → hạn; kéo thân thanh để dời, kéo hai đầu để đổi ngày bắt đầu/hạn. */
-export default function TimelineView({ cards, today, onOpen, onToggle, run, sections, topics, projectTopics }: FlowProps & {sections:string[];topics:Category[];projectTopics:Record<string,string>}) {
+export default function TimelineView({ cards, today, onOpen, onToggle, run, sections, topics, projectTopics, onAddTask }: FlowProps & {sections:string[];topics:Category[];projectTopics:Record<string,string>;onAddTask:(project:string)=>void}) {
   const [zoom, setZoom] = useState<Zoom>("week");
   const [drag, setDrag] = useState<Drag | null>(null);
   const [selected,setSelected]=useState<Set<string>>(new Set());
+  const [dragTask,setDragTask]=useState<string|null>(null);
+  const [dropProject,setDropProject]=useState<string|null>(null);
   const [adding,setAdding]=useState(false);
   const [newName,setNewName]=useState("");
   const [newTopic,setNewTopic]=useState("");
@@ -154,13 +156,19 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
 
           {groups.map(({ name, items }) => (
             <div key={name || "_"}>
-              <div className="tl-sec tl-project-head">
+              <div className="tl-sec tl-project-head"
+                style={dropProject===name?{outline:"2px solid var(--accent)",outlineOffset:-2}:undefined}
+                onDragOver={e=>{if(dragTask){e.preventDefault();e.dataTransfer.dropEffect="move";setDropProject(name);}}}
+                onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDropProject(null);}}
+                onDrop={e=>{e.preventDefault();const id=dragTask;setDragTask(null);setDropProject(null);
+                  if(id&&cards.find(t=>t.id===id)?.section!==name)void run(()=>api.setTaskSection(id,name));}}>
                 {name&&<input type="checkbox" aria-label={"Chọn Project "+name} checked={selected.has(name)} onChange={e=>setSelected(s=>{const n=new Set(s);e.target.checked?n.add(name):n.delete(name);return n;})}/>}
                 {name&&renaming?.from===name?<input autoFocus maxLength={60} aria-label="Đổi tên Project" value={renaming.to}
                   onChange={e=>setRenaming({from:name,to:e.target.value})} onBlur={renameProject}
                   onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setRenaming(null);}}/>:
-                  <span title={name?"Nhấp đúp để đổi tên Project":undefined} onDoubleClick={name?()=>setRenaming({from:name,to:name}):undefined}>{name || "Chưa phân section"}</span>}
+                  <span title={name?"Nhấp đúp để đổi tên Project":undefined} onDoubleClick={name?()=>setRenaming({from:name,to:name}):undefined}>{name || "Chưa phân Project"}</span>}
                 {name&&<small> · {topics.find(t=>t.id===projectTopics[name])?.name??"Chưa liên kết"}</small>}
+                <button className="chipbtn" onClick={()=>onAddTask(name)}>+ Thêm Task</button>
               </div>
               {items.map((t) => {
                 const r = rangeOf(t);
@@ -172,7 +180,10 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
                   <div key={t.id} className={`tl-row${t.done ? " done" : ""}`}>
                     <div className="tl-label">
                       <input type="checkbox" checked={t.done} aria-label={`Hoàn thành: ${t.title}`} onChange={(e) => onToggle(t.id, e.target.checked)} />
-                      <button className="ltitle" onClick={() => onOpen(t.id)} title={t.title}>{t.title}</button>
+                      <button className="ltitle" draggable
+                        onDragStart={e=>{e.dataTransfer.setData("application/x-personalos-task",t.id);e.dataTransfer.effectAllowed="move";setDragTask(t.id);}}
+                        onDragEnd={()=>{setDragTask(null);setDropProject(null);}}
+                        onClick={() => onOpen(t.id)} title={t.title+" · Kéo vào tên Project để di chuyển"}>{t.title}</button>
                     </div>
                     <div
                       className="tl-track"

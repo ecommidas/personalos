@@ -12,6 +12,7 @@ export default function TaskDrawer({
   cats,
   sections = [],
   projectTopics = {},
+  defaultProject = "",
   statuses = ["todo", "doing", "done"],
   onClose,
   onChanged,
@@ -22,6 +23,7 @@ export default function TaskDrawer({
   cats: Category[];
   sections?: string[];
   projectTopics?: Record<string,string>;
+  defaultProject?: string;
   statuses?: TaskStatus[];
   onClose: () => void;
   onChanged: () => void;
@@ -33,7 +35,7 @@ export default function TaskDrawer({
   const [est, setEst] = useState(30);
   const [notes, setNotes] = useState("");
   const [status, setStatus] = useState<TaskStatus>("todo");
-  const [section, setSection] = useState("");
+  const [section, setSection] = useState(defaultProject);
   const [start, setStart] = useState("");
   const [due, setDue] = useState("");
   const [freq, setFreq] = useState<"none" | "daily" | "weekly" | "monthly">("none");
@@ -45,7 +47,7 @@ export default function TaskDrawer({
   const [minSession, setMinSession] = useState(25);
   const [maxSession,setMaxSession]=useState(60);
   const [maxPerDay,setMaxPerDay]=useState(1);
-  const [autoSchedule,setAutoSchedule]=useState(true);
+  const [autoSchedule,setAutoSchedule]=useState(!defaultDate);
   const [completed,setCompleted]=useState(0);
   const [executionMode, setExecutionMode] = useState<"scheduled" | "background">("scheduled");
   const [items, setItems] = useState<TaskItem[]>([]);
@@ -116,11 +118,17 @@ export default function TaskDrawer({
       <label className="fld">Tên việc
         <input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
       </label>
+      <label className="fld">Project
+        <select value={section} onChange={e=>setSection(e.target.value)}>
+          <option value="">Ngoài Project</option>{[...new Set([...sections,...(section?[section]:[])])].filter(Boolean).map(x=><option key={x} value={x}>{x}</option>)}
+        </select>
+      </label>
+      {section&&<small className="hint">Chủ đề theo Project · {cats.find(c=>c.id===projectTopics[section])?.name??"Project chưa gán chủ đề"}</small>}
       <div className="row-inline">
         <label className="fld">Ngày
           <input type="date" value={date} disabled={autoSchedule} onChange={(e) => setDate(e.target.value)} />
         </label>
-        {!section&&<label className="fld">Chủ đề (ngoài Project)
+        {id&&!section&&<label className="fld">Chủ đề
           <select value={cat} onChange={(e) => setCat(e.target.value)}>
             <option value="">Không chọn</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
@@ -134,11 +142,6 @@ export default function TaskDrawer({
         <label className="fld">Trạng thái
           <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
             {(statuses.includes(status) ? statuses : [...statuses, status]).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-          </select>
-        </label>
-        <label className="fld">Project
-          <select value={section} onChange={e=>setSection(e.target.value)}>
-            <option value="">Ngoài Project</option>{[...new Set([...sections,...(section?[section]:[])])].filter(Boolean).map(x=><option key={x} value={x}>{x}</option>)}
           </select>
         </label>
         <label className="fld">Bắt đầu

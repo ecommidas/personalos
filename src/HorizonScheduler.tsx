@@ -41,7 +41,7 @@ export default function HorizonScheduler({ day, onClose, onApplied, notify }: {
       <p><b>{total} phút</b> được đề xuất trong {preview.days} ngày.</p>
       {preview.previews.filter(p=>p.sessions.length>0).map(p=><section key={p.day}>
         <h4>{p.day}</h4>
-        {p.sessions.map((s,i)=><div key={i}>{s.start_time}–{s.end_time} · {s.title} · {s.duration_minutes}′</div>)}
+        {p.sessions.map((s,i)=><div key={i}>{s.start_time}–{s.end_time} · {s.tasks.map(t=>(t.section||"Chưa phân Project")+" · "+t.title).join(", ")} · {s.duration_minutes}′</div>)}
       </section>)}
       {!total&&<p>Chưa có phiên phù hợp.</p>}
       {!!preview.remaining.length&&<section><h4>Chưa xếp hết</h4>{preview.remaining.map(t=><div key={t.task_id}>{t.title} · còn {t.remaining_minutes}′</div>)}</section>}

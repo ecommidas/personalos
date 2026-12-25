@@ -78,7 +78,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [hideDone, setHideDone] = useState<boolean>(loadHideDone);
   const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
+  const [drawer, setDrawer] = useState<{ id: string | null; project?:string } | null>(null);
   const [schedulerPreview, setSchedulerPreview] = useState<SchedulerPreview | null>(null);
   const [horizonOpen,setHorizonOpen]=useState(false);
   const [schedulerContext, setSchedulerContext] = useState<"home" | "outside" | "">("");
@@ -373,7 +373,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           {schedulerPreview.sessions.length===0 ? <p>Chưa có phiên phù hợp với Availability và Routine của ngày này.</p> : schedulerPreview.sessions.map((s,i)=>(
             <div key={i} style={{display:"flex",gap:12,justifyContent:"space-between",padding:"8px 0",borderTop:"1px solid var(--line,#ddd)"}}>
               <b style={{minWidth:105}}>{s.start_time}–{s.end_time}</b>
-              <span style={{flex:1}}>{s.title}<small style={{display:"block",opacity:.7}}>{s.scheduling_type} · {s.availability_type} · {s.tasks.map(t=>t.title+" ("+t.minutes+"′)").join(", ")}</small></span>
+              <span style={{flex:1}}>{s.title}<small style={{display:"block",opacity:.7}}>{s.scheduling_type} · {s.availability_type} · {s.tasks.map(t=>(t.section||"Chưa phân Project")+" · "+t.title+" ("+t.minutes+"′)").join(", ")}</small></span>
               <b>{s.duration_minutes}′</b>
             </div>
           ))}
@@ -387,7 +387,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
       {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
         onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} />}
       {mode === "all" && <ListView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {mode === "projects" && <TimelineView cards={shown} sections={sections} topics={cats} projectTopics={projectTopics} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "projects" && <TimelineView cards={shown} sections={sections} topics={cats} projectTopics={projectTopics} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} onAddTask={project=>setDrawer({id:null,project})}/>}
       
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
@@ -398,6 +398,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         <TaskDrawer
           key={drawer.id ?? "new"}
           id={drawer.id}
+          defaultProject={drawer.project}
           defaultDate={isCal ? (view === "day" ? toYmd(anchor) : today) : ""}
           cats={cats}
           sections={sections}

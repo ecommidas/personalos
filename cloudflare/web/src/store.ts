@@ -7,6 +7,42 @@ import { diffDays, nextOnOrAfter, parseRule, shiftDate } from "./recur";
 export type Kind = "task" | "task_item" | "category" | "goal" | "setting" | "routine_template" | "routine_occurrence" | "daily_event";
 const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting", "routine_template", "routine_occurrence", "daily_event"];
 
+export type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
+export type AvailabilityCondition = "any" | "home" | "outside";
+export interface AvailabilityTemplate {
+  id: string; title: string; start_time: string; end_time: string; weekdays: number[];
+  availability_type: AvailabilityType; capacity_minutes: number | null;
+  allowed_task_types: ("deep_work" | "flexible" | "micro")[]; condition: AvailabilityCondition;
+  enabled: boolean; active_from: string; active_until: string; sort_order: number;
+}
+export interface AvailabilityException {
+  id: string; day: string; action: "lock" | "replace" | "add"; start_time: string; end_time: string;
+  availability_type: AvailabilityType; capacity_minutes: number | null;
+  allowed_task_types: ("deep_work" | "flexible" | "micro")[]; condition: AvailabilityCondition; note: string;
+}
+export interface AvailabilityConfig { templates: AvailabilityTemplate[]; exceptions: AvailabilityException[] }
+const AVAIL_TYPES: AvailabilityType[] = ["deep_work","flexible","passive","micro","low_focus","locked"];
+function normalizeAvailability(v: any): AvailabilityConfig {
+  const templates = Array.isArray(v?.templates) ? v.templates.filter((x:any)=>x && typeof x.id==="string" && /^\\d{2}:\\d{2}$/.test(x.start_time) && /^\\d{2}:\\d{2}$/.test(x.end_time)).map((x:any)=>({
+    id:x.id,title:String(x.title??"").slice(0,100),start_time:x.start_time,end_time:x.end_time,
+    weekdays:Array.isArray(x.weekdays)?x.weekdays.filter((n:any)=>Number.isInteger(n)&&n>=1&&n<=7):[1,2,3,4,5,6,7],
+    availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"flexible",
+    capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
+    allowed_task_types:Array.isArray(x.allowed_task_types)?x.allowed_task_types.filter((t:any)=>["deep_work","flexible","micro"].includes(t)):["flexible","micro"],
+    condition:["any","home","outside"].includes(x.condition)?x.condition:"any",enabled:x.enabled!==false,
+    active_from:String(x.active_from??""),active_until:String(x.active_until??""),sort_order:Number(x.sort_order??0)
+  })) : [];
+  const exceptions = Array.isArray(v?.exceptions) ? v.exceptions.filter((x:any)=>x && /^\\d{4}-\\d{2}-\\d{2}$/.test(x.day)).map((x:any)=>({
+    id:String(x.id),day:x.day,action:["lock","replace","add"].includes(x.action)?x.action:"lock",
+    start_time:String(x.start_time??""),end_time:String(x.end_time??""),
+    availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"locked",
+    capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
+    allowed_task_types:Array.isArray(x.allowed_task_types)?x.allowed_task_types.filter((t:any)=>["deep_work","flexible","micro"].includes(t)):[],
+    condition:["any","home","outside"].includes(x.condition)?x.condition:"any",note:String(x.note??"").slice(0,300)
+  })) : [];
+  return {templates,exceptions};
+}
+
 export interface KV {
   get(k: string): string | null;
   set(k: string, v: string): void;
@@ -358,6 +394,21 @@ export class Store {
   }
   deleteDailyEvent(id:string):void {
     const r=this.recs.get(key("daily_event",id)); if(r&&!r.deleted)this.save("daily_event",id,r.payload,1);
+  }
+
+  // ------------------------------------------------------------ Availability / lịch sinh hoạt
+  getAvailabilityConfig(): AvailabilityConfig {
+    const rec = this.recs.get(key("setting", "availability.v1"));
+    const raw = rec?.payload?.value;
+    if (typeof raw === "string") {
+      try { return normalizeAvailability(JSON.parse(raw)); } catch { /* dùng mặc định an toàn */ }
+    }
+    if (raw && typeof raw === "object") return normalizeAvailability(raw);
+    return { templates: [], exceptions: [] };
+  }
+  saveAvailabilityConfig(config: AvailabilityConfig): void {
+    const clean = normalizeAvailability(config);
+    this.save("setting", "availability.v1", { key: "availability.v1", value: JSON.stringify(clean), created_at: this.now() });
   }
 
   // ------------------------------------------------------------ Sửa dữ liệu

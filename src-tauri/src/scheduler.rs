@@ -157,6 +157,12 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
         }
     }
     for r in routines::list_day(sh,&input.day)?{if let Some(a)=parse_time(&r.start_time){blockers.push((a,(a+r.duration_minutes).min(1440)));}}
+    {
+        let conn=lock_db(sh);
+        let mut st=conn.prepare("SELECT start_time,end_time FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (source<>'scheduler' OR locked=1)").map_err(|e|e.to_string())?;
+        let rows=st.query_map([&input.day],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
+        for row in rows { let (a,b)=row.map_err(|e|e.to_string())?; if let (Some(a),Some(b))=(parse_time(&a),parse_time(&b)){blockers.push((a,b));} }
+    }
     for e in daily_events::list_day(sh,&input.day)?{if let (Some(a),Some(b))=(parse_time(&e.start_time),parse_time(&e.end_time)){blockers.push((a,b));}}
     blockers.sort();let mut merged:Vec<(i64,i64)>=Vec::new();
     for (a,b) in blockers{if b<=a{continue;}if let Some(last)=merged.last_mut(){if a<=last.1{last.1=last.1.max(b);continue;}}merged.push((a,b));}
@@ -243,6 +249,63 @@ pub fn preview(sh:&Shared,input:PreviewInput)->Result<PreviewResult,String>{
     Ok(PreviewResult{day:input.day,context:input.context,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
         unscheduled_tasks:unscheduled_count}})
+}
+
+
+#[derive(Deserialize)]
+pub struct ApplyInput { pub day: String, #[serde(default)] pub context: Option<String> }
+#[derive(Serialize)]
+pub struct AppliedResult { pub run_id: String, pub day: String, pub sessions_created: usize, pub task_links_created: usize, pub preserved_sessions: usize }
+#[derive(Serialize)]
+pub struct StoredSession {
+    pub id:String, pub task_id:Option<String>, pub title:String, pub day:String,
+    pub start_time:String, pub end_time:String, pub duration_minutes:i64,
+    pub source:String, pub locked:bool, pub tasks:Vec<TaskAllocation>
+}
+pub fn apply(sh:&Shared,input:ApplyInput)->Result<AppliedResult,String>{
+    let proposal=preview(sh,PreviewInput{day:input.day.clone(),context:input.context.clone()})?;
+    let now=chrono::Local::now();
+    let cutoff=if input.day==planner::date_string(0){now.format("%H:%M").to_string()}else{"00:00".to_string()};
+    let conn=lock_db(sh);
+    let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
+    let run_id=uuid::Uuid::new_v4().to_string();
+    let now_ms=crate::db::now_ms();
+    tx.execute("INSERT INTO schedule_runs(id,day,context,algorithm_version,applied_at) VALUES(?1,?2,?3,1,?4)",
+        rusqlite::params![run_id,input.day,input.context,now_ms]).map_err(|e|e.to_string())?;
+    let preserved_sessions:usize=tx.query_row(
+        "SELECT COUNT(*) FROM schedule_sessions WHERE day=?1 AND deleted=0 AND (source<>'scheduler' OR locked=1 OR start_time<?2)",
+        rusqlite::params![input.day,cutoff],|r|r.get(0)).map_err(|e|e.to_string())?;
+    tx.execute("UPDATE schedule_sessions SET deleted=1,updated_at=?2 WHERE day=?1 AND deleted=0 AND source='scheduler' AND locked=0 AND start_time>=?3",
+        rusqlite::params![input.day,now_ms,cutoff]).map_err(|e|e.to_string())?;
+    let mut sessions_created=0usize;let mut task_links_created=0usize;
+    for s in proposal.sessions {
+        let sid=uuid::Uuid::new_v4().to_string();
+        let first=s.tasks.first().map(|t|t.task_id.clone());
+        tx.execute("INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,run_id) VALUES(?1,?2,?3,?4,?5,?6,'scheduler',0,0,?7,?7,?8)",
+            rusqlite::params![sid,first,input.day,s.start_time,s.end_time,s.duration_minutes,now_ms,run_id]).map_err(|e|e.to_string())?;
+        for t in s.tasks {
+            tx.execute("INSERT INTO schedule_session_tasks(session_id,task_id,minutes) VALUES(?1,?2,?3)",
+                rusqlite::params![sid,t.task_id,t.minutes]).map_err(|e|e.to_string())?;
+            task_links_created+=1;
+        }
+        sessions_created+=1;
+    }
+    tx.commit().map_err(|e|e.to_string())?;
+    Ok(AppliedResult{run_id,day:input.day,sessions_created,task_links_created,preserved_sessions})
+}
+pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
+    NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
+    let conn=lock_db(sh);
+    let mut st=conn.prepare("SELECT ss.id,ss.task_id,COALESCE(t.title,''),ss.day,ss.start_time,ss.end_time,ss.duration_minutes,ss.source,ss.locked FROM schedule_sessions ss LEFT JOIN tasks t ON t.id=ss.task_id WHERE ss.day=?1 AND ss.deleted=0 ORDER BY ss.start_time,ss.id").map_err(|e|e.to_string())?;
+    let rows=st.query_map([day],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,String>(7)?,r.get::<_,i64>(8)?))).map_err(|e|e.to_string())?;
+    let mut out=Vec::new();
+    for row in rows {
+        let (id,task_id,title,day,start_time,end_time,duration_minutes,source,locked)=row.map_err(|e|e.to_string())?;
+        let mut links=conn.prepare("SELECT sst.task_id,t.title,sst.minutes FROM schedule_session_tasks sst JOIN tasks t ON t.id=sst.task_id WHERE sst.session_id=?1 ORDER BY t.title").map_err(|e|e.to_string())?;
+        let tasks=links.query_map([&id],|r|Ok(TaskAllocation{task_id:r.get(0)?,title:r.get(1)?,minutes:r.get(2)?})).map_err(|e|e.to_string())?.flatten().collect();
+        out.push(StoredSession{id,task_id,title,day,start_time,end_time,duration_minutes,source,locked:locked!=0,tasks});
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

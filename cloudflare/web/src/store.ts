@@ -463,6 +463,9 @@ function taskOf(r: Rec): Task {
     recur: typeof p.recur === "string" && p.recur !== "" ? p.recur : null,
     series_id: (p.series_id as string | null) ?? null,
     remind_time: String(p.remind_time ?? ""),
+    scheduling_type: (["deep_work", "flexible", "micro"].includes(String(p.scheduling_type)) ? p.scheduling_type : "flexible") as Task["scheduling_type"],
+    priority: (["high", "medium", "low"].includes(String(p.priority)) ? p.priority : "medium") as Task["priority"],
+    min_session_minutes: Math.max(5, Math.min(180, Number(p.min_session_minutes ?? 25))),
   };
 }
 

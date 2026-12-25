@@ -25,7 +25,7 @@ Bản thắng ghi đè toàn bộ dòng. Bản ghi `deleted = 1` thắng/thua th
 
 ## Dòng nào gồm những trường nào (`payload`)
 
-- `task`: title, category_id, est_minutes, planned_date, start_date, due_date, status, section, done, done_at, sort_order, notes, created_at
+- `task`: title, category_id, est_minutes, planned_date, start_date, due_date, status, section, done, done_at, sort_order, notes, created_at, recur, series_id, remind_time, scheduling_type, priority, min_session_minutes
 - `task_item`: task_id, title, done, sort_order, created_at
 - `category` (work_categories): name, color, kind, sort_order, created_at
 - `goal`: category_id, period, scope, target_minutes, created_at

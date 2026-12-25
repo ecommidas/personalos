@@ -605,3 +605,13 @@ button.link.left { text-align: left; padding: 0; }
 
 .daily-import-preview{display:grid;gap:5px;font-size:12px}.daily-import-preview>div{display:grid;grid-template-columns:100px minmax(120px,1fr) minmax(140px,2fr);gap:8px;padding:6px 8px;background:var(--panel);border-radius:6px}.daily-import-preview span{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.daily-import-preview strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .daily-event-links .danger{color:#b33}
+
+/* Mobile Today reuses the Daily calendar from Planner. */
+.planner-compact{margin:0;padding:0;border:0;background:transparent;box-shadow:none}
+.planner-compact .ptools{padding:8px 0;border-bottom:0}
+.planner-compact .ptools-r{margin-left:0}
+@media(max-width:700px){
+  .planner-compact .daily-timeline{min-width:0}
+  .planner-compact .daily-hour-labels{width:48px}
+  .planner-compact .daily-event,.planner-compact .daily-routine{left:52px!important;width:calc(100% - 58px)!important}
+}

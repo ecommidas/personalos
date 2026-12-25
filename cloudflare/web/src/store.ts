@@ -4,8 +4,8 @@
  */
 import { diffDays, nextOnOrAfter, parseRule, shiftDate } from "./recur";
 
-export type Kind = "task" | "task_item" | "category" | "goal" | "setting";
-const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting"];
+export type Kind = "task" | "task_item" | "category" | "goal" | "setting" | "routine_template" | "routine_occurrence" | "daily_event";
+const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting", "routine_template", "routine_occurrence", "daily_event"];
 
 export interface KV {
   get(k: string): string | null;
@@ -50,6 +50,20 @@ export interface Item { id: string; task_id: string; title: string; done: boolea
 export interface Category { id: string; name: string; color: string | null; kind: string; sort_order: number }
 
 export interface Goal { id: string; category_id: string; period: string; scope: string; target_minutes: number }
+export type ActivityColor = "blue" | "red" | "green" | "white" | "yellow" | "";
+export interface Routine {
+  id: string; title: string; start_time: string; duration_minutes: number; weekdays: number[];
+  category_id: string | null; project_task_id: string | null; active_from: string; active_until: string;
+  enabled: boolean; color_key: ActivityColor; sort_order: number;
+}
+export interface RoutineOccurrence {
+  id: string; routine_id: string; day: string; content_title: string; content_url: string;
+  notes: string; done: boolean; color_override: ActivityColor;
+}
+export interface DailyEvent {
+  id: string; day: string; start_time: string; end_time: string; title: string; details: string;
+  project_task_id: string | null; color_key: ActivityColor; done: boolean;
+}
 
 export const BUILTIN = ["todo", "doing", "done"];
 export const STATUS_LABEL: Record<string, string> = { todo: "Chưa làm", doing: "Đang làm", done: "Đã xong" };
@@ -291,6 +305,53 @@ export class Store {
     }
     for (const t of this.tasks()) if (!BUILTIN.includes(t.status) && !custom.includes(t.status)) custom.push(t.status);
     return ["todo", "doing", ...custom, "done"];
+  }
+
+  routinesForDay(day: string): Routine[] {
+    const weekday = ((new Date(day + "T00:00:00").getDay() + 6) % 7) + 1;
+    const templates = this.live("routine_template", (r): Routine => ({
+      id:r.id, title:String(r.payload.title??""), start_time:String(r.payload.start_time??"07:00"),
+      duration_minutes:Number(r.payload.duration_minutes??30),
+      weekdays:(()=>{try{return JSON.parse(String(r.payload.weekdays??"[]")) as number[]}catch{return []}})(),
+      category_id:(r.payload.category_id as string|null)??null, project_task_id:(r.payload.project_task_id as string|null)??null,
+      active_from:String(r.payload.active_from??""), active_until:String(r.payload.active_until??""),
+      enabled:r.payload.enabled===1||r.payload.enabled===true, color_key:(r.payload.color_key as ActivityColor)??"blue",
+      sort_order:Number(r.payload.sort_order??0),
+    })).filter(r=>r.enabled && (!r.active_from||r.active_from<=day) && (!r.active_until||r.active_until>=day) && r.weekdays.includes(weekday));
+    const occurrences = new Map(this.live("routine_occurrence",(r):RoutineOccurrence=>({
+      id:r.id,routine_id:String(r.payload.routine_id??""),day:String(r.payload.day??""),
+      content_title:String(r.payload.content_title??""),content_url:String(r.payload.content_url??""),
+      notes:String(r.payload.notes??""),done:r.payload.done===1||r.payload.done===true,
+      color_override:(r.payload.color_override as ActivityColor)??"",
+    })).filter(o=>o.day===day).map(o=>[o.routine_id,o]));
+    return templates.map(r=>({...r, ...({} as Partial<Routine>)})).sort((a,b)=>a.start_time.localeCompare(b.start_time)||a.sort_order-b.sort_order)
+      .map(r=>Object.assign(r,{occurrence:occurrences.get(r.id)} as object) as Routine & {occurrence?:RoutineOccurrence});
+  }
+  dailyEventsForDay(day: string): DailyEvent[] {
+    return this.live("daily_event",(r):DailyEvent=>({
+      id:r.id,day:String(r.payload.day??""),start_time:String(r.payload.start_time??""),
+      end_time:String(r.payload.end_time??""),title:String(r.payload.title??""),details:String(r.payload.details??""),
+      project_task_id:(r.payload.project_task_id as string|null)??null,color_key:(r.payload.color_key as ActivityColor)??"",
+      done:r.payload.done===1||r.payload.done===true,
+    })).filter(e=>e.day===day).sort((a,b)=>a.start_time.localeCompare(b.start_time));
+  }
+  saveDailyEvent(input: Omit<DailyEvent,"id"|"done"> & {id?:string;done?:boolean}): string {
+    const id=input.id??uuid();
+    this.save("daily_event",id,{origin_device:this.deviceId,day:input.day,start_time:input.start_time,end_time:input.end_time,
+      title:input.title,details:input.details,project_task_id:input.project_task_id,color_key:input.color_key,done:input.done?1:0,created_at:this.now()});
+    return id;
+  }
+  setDailyEventDone(id:string,done:boolean):void {
+    const r=this.recs.get(key("daily_event",id)); if(r&&!r.deleted)this.save("daily_event",id,{...r.payload,done:done?1:0,done_at:done?this.now():null});
+  }
+  saveRoutineOccurrence(input: Omit<RoutineOccurrence,"id"> & {id?:string}):void {
+    const id=input.id??`${input.routine_id}:${input.day}`;
+    this.save("routine_occurrence",id,{origin_device:this.deviceId,routine_id:input.routine_id,day:input.day,
+      content_title:input.content_title,content_url:input.content_url,notes:input.notes,done:input.done?1:0,
+      done_at:input.done?this.now():null,created_at:this.now(),color_override:input.color_override});
+  }
+  deleteDailyEvent(id:string):void {
+    const r=this.recs.get(key("daily_event",id)); if(r&&!r.deleted)this.save("daily_event",id,r.payload,1);
   }
 
   // ------------------------------------------------------------ Sửa dữ liệu

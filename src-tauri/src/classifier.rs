@@ -249,7 +249,7 @@ mod project_topic_tests {
           INSERT INTO synced_settings VALUES('project_topics.v1','{\"PersonalOS\":\"topic\"}');").unwrap();
         let clf=Classifier::load(&conn);
         assert_eq!(clf.classify("editor","PersonalOS - editor",None).as_deref(),Some("topic"));
-        assert_eq!(clf.project_for_activity("browser","Project dashboard",Some("https://example.com/home")).map(|x|x.0),Some("PersonalOS"));
+        assert_eq!(clf.project_for_activity("browser","Project dashboard",Some("example.com/home")).map(|x|x.0),Some("PersonalOS"));
         assert_eq!(clf.project_for_title("personalos: source").map(|x|x.0),Some("PersonalOS"));
         assert!(clf.project_for_title("otherpersonalos").is_none());
         assert!(clf.classify("browser","Other page",Some("https://personalos.example")).is_none());

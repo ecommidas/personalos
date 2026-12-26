@@ -1065,6 +1065,7 @@ pub fn backup_database(sh: &Shared) -> Result<String, String> {
 pub struct GoalRow {
     pub id: String,
     pub category_id: String,
+    pub project_name: String,
     pub name: String,
     pub color: String,
     pub kind: String,
@@ -1089,8 +1090,8 @@ pub fn has_weekly(conn: &Connection, scope: &str) -> bool {
 
 pub fn goal_rows(
     conn: &Connection,
-    day_actual: &HashMap<Option<String>, i64>,
-    week_actual: &HashMap<Option<String>, i64>,
+    day_actual: &HashMap<String, i64>,
+    week_actual: &HashMap<String, i64>,
     scope: &str,
 ) -> Vec<GoalRow> {
     let mut out = Vec::new();
@@ -1105,14 +1106,18 @@ pub fn goal_rows(
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, i64>(6)?))
     });
     let mut weeks = Vec::new();
+    let project_topics = project_topics(conn).unwrap_or_default();
     if let Ok(rows) = rows {
-        for (id, cid, name, color, kind, _period, target) in rows.flatten() {
+        for (id, cid, _category_name, color, kind, _period, target) in rows.flatten() {
             let limit = kind == "distracting";
-            let daily = day_actual.get(&Some(cid.clone())).copied().unwrap_or(0);
-            let weekly = week_actual.get(&Some(cid.clone())).copied().unwrap_or(0);
-            // Mục tiêu tuần = mục tiêu ngày (thiết lập gần nhất) x 7.
-            weeks.push(GoalRow { id: format!("{id}-week"), category_id: cid.clone(), name: name.clone(), color: color.clone(), limit, kind: kind.clone(), period: "week".into(), target_ms: target * 60_000 * 7, actual_ms: weekly, scope: scope.to_string() });
-            out.push(GoalRow { id, category_id: cid, name, color, limit, kind, period: "day".into(), target_ms: target * 60_000, actual_ms: daily, scope: scope.to_string() });
+            for (project, _) in project_topics.iter().filter(|entry| entry.1.as_str() == cid.as_str()) {
+                let daily = day_actual.get(project).copied().unwrap_or(0);
+                let weekly = week_actual.get(project).copied().unwrap_or(0);
+                let project_id = format!("{id}-{project}");
+                // Mục tiêu tuần = mục tiêu ngày (thiết lập gần nhất) x 7.
+                weeks.push(GoalRow { id: format!("{project_id}-week"), category_id: cid.clone(), project_name: project.clone(), name: project.clone(), color: color.clone(), limit, kind: kind.clone(), period: "week".into(), target_ms: target * 60_000 * 7, actual_ms: weekly, scope: scope.to_string() });
+                out.push(GoalRow { id: project_id, category_id: cid.clone(), project_name: project.clone(), name: project.clone(), color: color.clone(), limit, kind: kind.clone(), period: "day".into(), target_ms: target * 60_000, actual_ms: daily, scope: scope.to_string() });
+            }
         }
     }
     out.extend(weeks);
@@ -1134,6 +1139,35 @@ pub fn goal_percent(rows: &[GoalRow]) -> Option<f64> {
     }
     let done: i64 = day.iter().map(|g| g.actual_ms.min(g.target_ms)).sum();
     Some(done as f64 * 100.0 / target as f64)
+}
+
+#[cfg(test)]
+mod goal_project_tests {
+    use super::*;
+
+    #[test]
+    fn dashboard_goal_rows_use_project_names_and_project_activity() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);
+             CREATE TABLE work_categories(id TEXT PRIMARY KEY,name TEXT,color TEXT,kind TEXT,sort_order INTEGER,deleted INTEGER);
+             CREATE TABLE goals(id TEXT PRIMARY KEY,category_id TEXT,scope TEXT,deleted INTEGER,period TEXT,target_minutes INTEGER);
+             INSERT INTO work_categories VALUES('topic_reading','Reading','#456789','valuable',0,0);
+             INSERT INTO goals VALUES('goal_reading','topic_reading','windows',0,'day',30);",
+        )
+        .unwrap();
+        save_project_topics(&conn, &HashMap::from([("Book Project".to_string(), "topic_reading".to_string())]), 1).unwrap();
+
+        let day = HashMap::from([("Book Project".to_string(), 20 * 60_000)]);
+        let rows = goal_rows(&conn, &day, &HashMap::new(), "windows");
+
+        assert_eq!(rows.len(), 2);
+        let daily = rows.iter().find(|row| row.period == "day").unwrap();
+        assert_eq!(daily.name, "Book Project");
+        assert_eq!(daily.project_name, "Book Project");
+        assert_eq!(daily.actual_ms, 20 * 60_000);
+        assert_eq!(daily.target_ms, 30 * 60_000);
+    }
 }
 
 #[derive(Deserialize)]

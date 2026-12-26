@@ -144,7 +144,7 @@ export type SchedulerPreview = {
   summary: { available_minutes: number; allocated_minutes: number; remaining_minutes: number; fixed_minutes: number; scheduled_tasks: number; unscheduled_tasks: number };
 };
 export type PlanRow = { category_id: string | null; name: string; color: string; planned_ms: number; actual_ms: number };
-export type GoalRow = { scope: string; id: string; category_id: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
+export type GoalRow = { scope: string; id: string; category_id: string; project_name: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
 export type ReportDay = {
   date: string;
   day_start_ms: number;

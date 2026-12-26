@@ -154,13 +154,25 @@ fn plan_rows(tasks: &[planner::TaskDto], actual: &HashMap<Option<String>, i64>, 
     rows
 }
 
-/// Tổng thời gian theo nhóm trong tuần (thứ Hai đến Chủ nhật) chứa ngày (hôm nay + offset).
-fn week_totals(conn: &Connection, clf: &Classifier, ignore: &[String], offset: i32) -> HashMap<Option<String>, i64> {
+/// Thời lượng hoạt động theo Project, chỉ tính khi quy tắc nhận diện Project và nhóm khớp nhau.
+fn project_totals(segs: &[Seg], clf: &Classifier) -> HashMap<String, i64> {
+    let mut totals = HashMap::new();
+    for seg in segs {
+        if let Some((project, topic)) = clf.project_for_activity(&seg.app, &seg.title, seg.url.as_deref()) {
+            if seg.cat.as_deref() == Some(topic) {
+                *totals.entry(project.to_string()).or_insert(0) += seg.end - seg.start;
+            }
+        }
+    }
+    totals
+}
+
+fn week_project_totals(conn: &Connection, clf: &Classifier, ignore: &[String], offset: i32) -> HashMap<String, i64> {
     let date = Local::now().date_naive() + Duration::days(offset as i64);
     let monday = offset - date.weekday().num_days_from_monday() as i32;
     let (from, _) = day_bounds(monday);
-    let (to, _) = day_bounds(monday + 7);
-    totals_map(&load_segments(conn, from, to, ignore, clf))
+    let (_, to) = day_bounds(monday + 6);
+    project_totals(&load_segments(conn, from, to, ignore, clf), clf)
 }
 
 pub struct Seg {
@@ -431,9 +443,10 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
     let date = planner::date_string(offset);
     let tasks = planner::list_tasks(&conn, &date);
     let planned_ms = tasks.iter().map(|t| t.est_minutes * 60_000).sum();
-    let day_actual: HashMap<Option<String>, i64> = by_category.iter().map(|c| (c.category_id.clone(), c.ms)).collect();
-    let week_actual = if planner::has_weekly(&conn, "windows") { week_totals(&conn, &clf, ignore, offset) } else { HashMap::new() };
-    let plan_vs_actual = plan_rows(&tasks, &day_actual, &cats);
+    let day_actual = project_totals(&segs, &clf);
+    let week_actual = if planner::has_weekly(&conn, "windows") { week_project_totals(&conn, &clf, ignore, offset) } else { HashMap::new() };
+    let day_category_actual: HashMap<Option<String>, i64> = by_category.iter().map(|c| (c.category_id.clone(), c.ms)).collect();
+    let plan_vs_actual = plan_rows(&tasks, &day_category_actual, &cats);
     let goals = planner::goal_rows(&conn, &day_actual, &week_actual, "windows");
     let goal_percent = planner::goal_percent(&goals);
 
@@ -470,7 +483,8 @@ pub fn build_report(sh: &Shared, days: i32) -> Vec<ReportDay> {
     for offset in (-(days - 1)..=0) {
         let (from, to) = day_bounds(offset);
         let segs = load_segments(&conn, from, to, ignore, &clf);
-        let actual = totals_map(&segs);
+        let category_actual = totals_map(&segs);
+        let actual = project_totals(&segs, &clf);
         let blocks = build_blocks(&segs, gap, &cats);
         let m = metrics::compute(&blocks, from, &params);
         let date = planner::date_string(offset);
@@ -489,7 +503,7 @@ pub fn build_report(sh: &Shared, days: i32) -> Vec<ReportDay> {
             planned_ms: tasks.iter().map(|t| t.est_minutes * 60_000).sum(),
             tasks_done: tasks.iter().filter(|t| t.done).count() as i64,
             tasks_total: tasks.len() as i64,
-            by_category: cat_totals(&actual, &cats),
+            by_category: cat_totals(&category_actual, &cats),
         });
     }
     out

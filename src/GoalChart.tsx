@@ -14,18 +14,18 @@ const loadHidden = (): string[] => {
 
 const H = 170;
 
-/** Mục tiêu so với thực tế: mỗi cột là mục tiêu của một nhóm, phần tô bên trong là thời gian thực tế. */
+/** Mục tiêu so với thực tế theo Project: phần tô là thời gian hoạt động được nhận diện cho Project. */
 export default function GoalChart({ goals, goGoals }: { goals: GoalRow[]; goGoals: () => void }) {
   const [period, setPeriod] = useState<"day" | "week">("day");
   const [hidden, setHidden] = useState<string[]>(loadHidden);
   const [open, setOpen] = useState(false);
 
   const all = goals.filter((g) => g.period === period && g.target_ms > 0);
-  const cols = all.filter((g) => !hidden.includes(g.category_id));
+  const cols = all.filter((g) => !hidden.includes(g.id));
   const scale = Math.max(...cols.map((g) => Math.max(g.target_ms, g.actual_ms)), 1);
 
-  const toggle = (cid: string) => {
-    const next = hidden.includes(cid) ? hidden.filter((x) => x !== cid) : [...hidden, cid];
+  const toggle = (id: string) => {
+    const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id];
     setHidden(next);
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* bỏ qua */ }
   };
@@ -44,7 +44,7 @@ export default function GoalChart({ goals, goGoals }: { goals: GoalRow[]; goGoal
               <div className="pickmenu" role="group" aria-label="Chọn các cột hiển thị">
                 {all.map((g) => (
                   <label key={g.id}>
-                    <input type="checkbox" checked={!hidden.includes(g.category_id)} onChange={() => toggle(g.category_id)} />
+                    <input type="checkbox" checked={!hidden.includes(g.id)} onChange={() => toggle(g.id)} />
                     <span className="catchip"><i style={{ background: g.color }} />{g.name}</span>
                   </label>
                 ))}
@@ -62,7 +62,7 @@ export default function GoalChart({ goals, goGoals }: { goals: GoalRow[]; goGoal
         <p className="empty">Đã ẩn hết các cột. Bấm “Chọn cột” để hiển thị lại.</p>
       ) : (
         <>
-          <div className="gva" role="img" aria-label="Mục tiêu so với thực tế theo nhóm">
+          <div className="gva" role="img" aria-label="Mục tiêu so với thực tế theo Project">
             {cols.map((g) => {
               const th = (g.target_ms / scale) * H;
               const fill = (Math.min(g.actual_ms, g.target_ms) / scale) * H;

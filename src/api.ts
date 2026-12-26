@@ -226,6 +226,7 @@ export type Rule = {
   category_name: string;
   category_color: string;
   category_kind: string;
+  project_name: string | null;
   source: string;
   enabled: boolean;
 };
@@ -241,6 +242,7 @@ export type RuleInput = {
   mtype2?: string | null;
   pattern2?: string | null;
   category_id: string;
+  project_name?: string | null;
   enabled?: boolean;
 };
 
@@ -256,7 +258,7 @@ export type Scope = "row" | "url" | "domain" | "app_title" | "app";
 export type Feedback = { ids: string[]; app: string; title: string; url: string | null; category_id: string; scope: Scope; old_category_id: string | null };
 export type FeedbackItem = { ids: string[]; app: string; url: string | null; old_category_id: string | null };
 export type MultiFeedback = { items: FeedbackItem[]; category_id: string; scope: "row" | "url" | "domain" | "app" };
-export type BulkInput = { ids: string[]; category_id?: string | null; priority?: number | null; enabled?: boolean | null; delete?: boolean | null };
+export type BulkInput = { ids: string[]; category_id?: string | null; project_name?: string | null; priority?: number | null; enabled?: boolean | null; delete?: boolean | null };
 export type Settings = {
   idle_timeout_secs: number;
   heartbeat_secs: number;
@@ -365,7 +367,7 @@ export const api = {
   aiClassify: (days: number) => invoke<AiRun>("ai_classify", { days }),
   diagnoseUrls: () => invoke<string>("diagnose_urls"),
   aiTest: () => invoke<string>("ai_test"),
-  aiAccept: (items: { key: string; category_id: string }[]) => invoke<string>("ai_accept", { items }),
+  aiAccept: (items: { key: string; category_id: string; project_name?: string | null }[]) => invoke<string>("ai_accept", { items }),
   aiReject: (keys: string[]) => invoke<string>("ai_reject", { keys }),
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),

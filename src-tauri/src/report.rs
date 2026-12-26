@@ -382,7 +382,7 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
     by_category.sort_by(|a, b| b.ms.cmp(&a.ms));
     let mut activity_sums:HashMap<(Option<String>,Option<String>),i64>=HashMap::new();
     for s in &segs{
-        let project=clf.project_for_title(&s.title).filter(|(_,topic)|s.cat.as_deref()==Some(*topic)).map(|(name,_)|name.to_string());
+        let project=clf.project_for_activity(&s.app,&s.title,s.url.as_deref()).filter(|(_,topic)|s.cat.as_deref()==Some(*topic)).map(|(name,_)|name.to_string());
         *activity_sums.entry((project,s.cat.clone())).or_insert(0)+=s.end-s.start;
     }
     let mut activity_breakdown:Vec<ActivityTotal>=activity_sums.into_iter().map(|((project,category_id),ms)|{
@@ -501,5 +501,5 @@ pub fn current_category_name(sh: &Shared, app: &str, title: &str, url: Option<&s
     let clf = Classifier::load(&conn);
     let id = clf.classify(app, title, url)?;
     let name=load_categories(&conn).into_iter().find(|c| c.id == id)?.name;
-    Some(match clf.project_for_title(title){Some((project,topic)) if topic==id=>format!("{project} · {name}"),_=>name})
+    Some(match clf.project_for_activity(app,title,url){Some((project,topic)) if topic==id=>format!("{project} · {name}"),_=>name})
 }

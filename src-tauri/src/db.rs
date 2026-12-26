@@ -421,6 +421,20 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.execute_batch("PRAGMA user_version=22;")?;
         tx.commit()?;
     }
+    if version < 23 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE classification_rules ADD COLUMN project_name TEXT; PRAGMA user_version=23;")?;
+        let raw: Option<String> = tx.query_row("SELECT value FROM synced_settings WHERE key='project_topics.v1'", [], |r| r.get(0)).ok();
+        let links: std::collections::HashMap<String,String> = raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let mut by_topic: std::collections::HashMap<String,Vec<String>> = std::collections::HashMap::new();
+        for (project,topic) in links { by_topic.entry(topic).or_default().push(project); }
+        for (topic,projects) in by_topic {
+            if projects.len()==1 {
+                tx.execute("UPDATE classification_rules SET project_name=?1 WHERE category_id=?2 AND project_name IS NULL",params![projects[0],topic])?;
+            }
+        }
+        tx.commit()?;
+    }
     Ok(())
 }
 

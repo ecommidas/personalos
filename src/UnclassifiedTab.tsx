@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errText, type AiPreview, type Category, type Unclassified } from "./api";
+import { api, errText, type AiPreview, type Unclassified } from "./api";
 import { Modal } from "./widgets";
 import { fmtDuration } from "./format";
 
 const keyOf = (it: Unclassified) => `${it.kind}:${it.key}`;
 
-export default function UnclassifiedTab({ cats, onChanged, notify }: { cats: Category[]; onChanged: () => void; notify: (m: string) => void }) {
+export default function UnclassifiedTab({ projects, topics, onChanged, notify }: { projects: string[]; topics: Record<string,string>; onChanged: () => void; notify: (m: string) => void }) {
   const [items, setItems] = useState<Unclassified[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [bulkCat, setBulkCat] = useState("");
+  const [bulkProject, setBulkProject] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
   const [prev, setPrev] = useState<AiPreview | null>(null);
   const [asking, setAsking] = useState(false);
@@ -19,19 +19,20 @@ export default function UnclassifiedTab({ cats, onChanged, notify }: { cats: Cat
   const allOn = items.length > 0 && items.every((i) => sel.has(keyOf(i)));
 
   // Gán nhiều mục một lần: tạo 1 quy tắc cho các website, 1 quy tắc cho các ứng dụng.
-  const assign = async (list: Unclassified[], cat: string) => {
-    if (!cat) return notify("Chọn nhóm trước");
+  const assign = async (list: Unclassified[], project: string) => {
+    const cat=topics[project];
+    if (!project || !cat) return notify("Chọn Project trước");
     if (list.length === 0) return notify("Chưa chọn mục nào");
     try {
       for (const kind of ["domain", "app"] as const) {
         const keys = list.filter((i) => i.kind === kind).map((i) => i.key);
         if (keys.length === 0) continue;
         await api.saveRule({
-          priority: 50, field: kind, mtype: "equals", pattern: keys.join("\n"), category_id: cat,
+          priority: 50, field: kind, mtype: "equals", pattern: keys.join("\n"), category_id: cat, project_name: project,
           name: keys.length === 1 ? undefined : `${kind === "domain" ? "website" : "ứng dụng"}: ${keys.length} giá trị`,
         });
       }
-      notify(`Đã gán ${list.length} mục vào một nhóm`);
+      notify(`Đã gán ${list.length} mục vào Project “${project}”`);
       setSel(new Set());
       await load();
       onChanged();
@@ -57,7 +58,8 @@ export default function UnclassifiedTab({ cats, onChanged, notify }: { cats: Cat
     }
   };
   const acceptAi = async (list: Unclassified[]) => {
-    const picks = list.filter((i) => i.suggestion).map((i) => ({ key: keyOf(i), category_id: i.suggestion!.category_id }));
+    const picks = list.filter((i) => i.suggestion).map((i) => ({ key: keyOf(i), category_id: i.suggestion!.category_id,
+      project_name: projects.find((project) => topics[project] === i.suggestion!.category_id) ?? null }));
     if (picks.length === 0) return notify("Không có gợi ý AI nào trong các mục đã chọn");
     try {
       notify(await api.aiAccept(picks));
@@ -133,16 +135,16 @@ export default function UnclassifiedTab({ cats, onChanged, notify }: { cats: Cat
       <div className="bulkbar" role="group" aria-label="Gán hàng loạt">
         <label className="toggle"><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(items.map(keyOf)))} /> Chọn tất cả</label>
         <span>{chosen.length > 0 ? `Đã chọn ${chosen.length} mục` : "Chưa chọn mục nào"}</span>
-        <select value={bulkCat} onChange={(e) => setBulkCat(e.target.value)} aria-label="Nhóm cho các mục đã chọn">
-          <option value="">Chọn nhóm…</option>
-          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        <select value={bulkProject} onChange={(e) => setBulkProject(e.target.value)} aria-label="Project cho các mục đã chọn">
+          <option value="">Chọn Project…</option>
+          {projects.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
-        <button className="primary" disabled={chosen.length === 0} onClick={() => assign(chosen, bulkCat)}>Gán {chosen.length || ""} mục đã chọn</button>
+        <button className="primary" disabled={chosen.length === 0 || !bulkProject} onClick={() => assign(chosen, bulkProject)}>Gán {chosen.length || ""} mục đã chọn</button>
         <button disabled={!chosen.some((i) => i.suggestion)} onClick={() => acceptAi(chosen)}>Chấp nhận gợi ý AI</button>
         <button className="link" disabled={!chosen.some((i) => i.suggestion)} onClick={() => rejectAi(chosen)}>Bỏ qua gợi ý</button>
       </div>
       <table className="rules">
-        <thead><tr><th className="chk" /><th>Mục</th><th>Ví dụ</th><th className="n">Thời gian</th><th className="n">Lần</th><th>Gợi ý AI</th><th>Nhóm riêng</th><th /></tr></thead>
+        <thead><tr><th className="chk" /><th>Mục</th><th>Ví dụ</th><th className="n">Thời gian</th><th className="n">Lần</th><th>Gợi ý AI</th><th>Project</th><th /></tr></thead>
         <tbody>
           {items.map((it) => {
             const k = keyOf(it);
@@ -156,7 +158,7 @@ export default function UnclassifiedTab({ cats, onChanged, notify }: { cats: Cat
                 <td className="sugg">
                   {it.suggestion ? (
                     <>
-                      <span className="catchip"><i style={{ background: it.suggestion.color }} />{it.suggestion.category_name}</span>
+                      <span className="catchip"><i style={{ background: it.suggestion.color }} />{projects.find((project) => topics[project] === it.suggestion!.category_id) ?? it.suggestion.category_name}</span>
                       <small>{Math.round(it.suggestion.confidence * 100)}%</small>
                       <button className="link" onClick={() => acceptAi([it])}>Nhận</button>
                       <button className="link danger" onClick={() => rejectAi([it])}>Bỏ</button>
@@ -165,8 +167,8 @@ export default function UnclassifiedTab({ cats, onChanged, notify }: { cats: Cat
                 </td>
                 <td>
                   <select value={pick[k] ?? ""} onChange={(e) => setPick({ ...pick, [k]: e.target.value })}>
-                    <option value="">Chọn nhóm…</option>
-                    {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    <option value="">Chọn Project…</option>
+                    {projects.map((p) => <option key={p} value={p}>{p}</option>)}
                   </select>
                 </td>
                 <td className="act"><button className="link" onClick={() => assign([it], pick[k] ?? "")}>Gán</button></td>

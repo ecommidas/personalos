@@ -848,6 +848,7 @@ fn project_sections(conn:&rusqlite::Connection)->Result<Vec<String>,String>{
     }
     names.sort();names.dedup();Ok(names)
 }
+pub fn list_sections_conn(conn:&rusqlite::Connection)->Result<Vec<String>,String>{ project_sections(conn) }
 // Sections are the projects shown in the project timeline. Keep empty projects in synced settings.
 fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<String>,new_name:Option<String>,topic:Option<String>)->Result<(),String>{
     let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;

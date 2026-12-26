@@ -20,6 +20,7 @@ export default function Editor({ store, id, defaults, onClose }: {
     title: t?.title ?? "", status: t?.status ?? defaults.status, cat: t?.category_id ?? "", section: t?.section ?? "",
     planned: t?.planned_date ?? defaults.planned_date, start: t?.start_date ?? "", due: t?.due_date ?? "",
     est: String(t?.est_minutes ?? 30), notes: t?.notes ?? "",
+    scheduling: t?.scheduling_type ?? "flexible", priority: t?.priority ?? "medium", workCategory:t?.work_category??"reactive", minSession: String(t?.min_session_minutes ?? 25), maxSession:String(t?.max_session_minutes??180), maxPerDay:String(t?.max_sessions_per_day??0),
   };
   const [f, setF] = useState(init);
   const set = <K extends keyof typeof init>(k: K, v: (typeof init)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -50,6 +51,9 @@ export default function Editor({ store, id, defaults, onClose }: {
       recur, remind_time: f.remind,
       title: f.title, status: f.status, category_id: f.cat || null, section: f.section.trim().slice(0, 60), planned_date: f.planned,
       start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
+      scheduling_type: f.scheduling as "deep_work" | "flexible" | "micro", priority: f.priority as "high" | "medium" | "low", work_category:f.workCategory as "proactive"|"reactive"|"active"|"preactive",
+      min_session_minutes: Math.min(180, Math.max(5, Math.round(Number(f.minSession) || 25))),
+      max_session_minutes:Math.min(180,Math.max(5,Math.round(Number(f.maxSession)||180))), max_sessions_per_day:Math.min(12,Math.max(0,Math.round(Number(f.maxPerDay)||0))),
     };
     if (id) store.updateTask(id, patch); else store.createTask(patch);
     onClose();
@@ -164,6 +168,26 @@ export default function Editor({ store, id, defaults, onClose }: {
           </div>
 
           <div className="fgroup">
+            <div className="flabel">Phân loại công việc</div>
+            <div className="chips wrap">
+              {([["proactive","Proactive · chủ động · cao/cao"],["reactive","Reactive · phản hồi · cao/thấp"],["active","Active · thực thi · thấp/thấp"],["preactive","Preactive · chuẩn bị · thấp/cao"]] as const).map(([v,l]) =>
+                <button type="button" key={v} className={f.workCategory===v?"chip on":"chip"} onClick={()=>setF(x=>({...x,workCategory:v,scheduling:v==="proactive"||v==="preactive"?"deep_work":v==="active"?"micro":"flexible",minSession:v==="proactive"?"50":v==="active"?"5":"25"}))}>{l}</button>)}
+            </div>
+            <small className="hint">Proactive: giải quyết vấn đề, quyết định quan trọng. Reactive: họp, hỗ trợ. Active: thủ tục, email. Preactive: lập kế hoạch, nhìn lại.</small>
+            <div className="flabel" hidden>Mức ưu tiên</div>
+            <div className="chips wrap" hidden>
+              {([["high","Cao"],["medium","Trung bình"],["low","Thấp"]] as const).map(([v,l]) =>
+                <button type="button" key={v} className={f.priority===v?"chip on":"chip"} onClick={()=>set("priority",v)}>{l}</button>)}
+            </div>
+            <label className="custom">Phiên tối thiểu (phút)
+              <input type="number" inputMode="numeric" min={5} max={180} value={f.minSession} aria-label="Phiên tối thiểu" onChange={e=>set("minSession",e.target.value)} />
+            </label>
+            <label className="custom">Phiên tối đa (phút)<input type="number" inputMode="numeric" min={5} max={180} value={f.maxSession} aria-label="Phiên tối đa" onChange={e=>set("maxSession",e.target.value)} /></label>
+            <label className="custom">Số phiên tối đa/ngày (0 = không giới hạn)<input type="number" inputMode="numeric" min={0} max={12} value={f.maxPerDay} aria-label="Số phiên tối đa mỗi ngày" onChange={e=>set("maxPerDay",e.target.value)} /></label>
+            <small className="hint">Scheduler dùng các thông tin này để phân bổ Task; không tự tạo Task con.</small>
+          </div>
+
+          <div className="fgroup">
             <div className="flabel">Section</div>
             <input value={f.section} maxLength={60} placeholder="Không có" aria-label="Section" onChange={(e) => set("section", e.target.value)} />
             {store.sections().length > 0 && (
@@ -171,6 +195,11 @@ export default function Editor({ store, id, defaults, onClose }: {
                 {store.sections().map((s) => <button type="button" key={s} className={`chip sm${f.section === s ? " on" : ""}`} onClick={() => set("section", f.section === s ? "" : s)}>{s}</button>)}
               </div>
             )}
+            {f.section && <label className="custom">Rank Project (1 là cao nhất)
+              <select aria-label={`Rank Project ${f.section}`} value={store.projectRanks()[f.section]??5} onChange={e=>store.setProjectRank(f.section,Number(e.target.value))}>
+                {Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}
+              </select>
+            </label>}
           </div>
 
           <div className="fgroup">

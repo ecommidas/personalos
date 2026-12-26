@@ -53,6 +53,7 @@ pub struct Day {
     pub total_ms: i64,
     pub prev_total_ms: i64,
     pub by_category: Vec<CatTotal>,
+    pub activity_breakdown: Vec<ActivityTotal>,
     pub top_sites: Vec<SiteTotal>,
     pub blocks: Vec<Block>,
     /// Ngày đang xem, YYYY-MM-DD theo giờ máy.
@@ -64,6 +65,10 @@ pub struct Day {
     pub plan_vs_actual: Vec<PlanRow>,
     pub goals: Vec<planner::GoalRow>,
     pub goal_percent: Option<f64>,
+}
+#[derive(Serialize)]
+pub struct ActivityTotal {
+    pub project:Option<String>, pub category_id:Option<String>, pub category_name:String, pub color:String, pub ms:i64,
 }
 
 #[derive(Serialize)]
@@ -94,7 +99,7 @@ pub struct ReportDay {
 
 pub fn metric_params(s: &Settings) -> metrics::Params {
     metrics::Params {
-        focus_min_ms: (s.focus_window_min_minutes * 60_000) as i64,
+        focus_min_ms: (s.focus_window_min_minutes.max(30) * 60_000) as i64,
         deep_min_ms: (s.deep_work_min_minutes * 60_000) as i64,
         tolerance_ms: (s.deep_work_tolerance_secs * 1000) as i64,
         gap_ms: (s.deep_work_gap_secs * 1000) as i64,
@@ -149,13 +154,25 @@ fn plan_rows(tasks: &[planner::TaskDto], actual: &HashMap<Option<String>, i64>, 
     rows
 }
 
-/// Tổng thời gian theo nhóm trong tuần (thứ Hai đến Chủ nhật) chứa ngày (hôm nay + offset).
-fn week_totals(conn: &Connection, clf: &Classifier, ignore: &[String], offset: i32) -> HashMap<Option<String>, i64> {
+/// Thời lượng hoạt động theo Project, chỉ tính khi quy tắc nhận diện Project và nhóm khớp nhau.
+fn project_totals(segs: &[Seg], clf: &Classifier) -> HashMap<String, i64> {
+    let mut totals = HashMap::new();
+    for seg in segs {
+        if let Some((project, topic)) = clf.project_for_activity(&seg.app, &seg.title, seg.url.as_deref()) {
+            if seg.cat.as_deref() == Some(topic) {
+                *totals.entry(project.to_string()).or_insert(0) += seg.end - seg.start;
+            }
+        }
+    }
+    totals
+}
+
+fn week_project_totals(conn: &Connection, clf: &Classifier, ignore: &[String], offset: i32) -> HashMap<String, i64> {
     let date = Local::now().date_naive() + Duration::days(offset as i64);
     let monday = offset - date.weekday().num_days_from_monday() as i32;
     let (from, _) = day_bounds(monday);
-    let (to, _) = day_bounds(monday + 7);
-    totals_map(&load_segments(conn, from, to, ignore, clf))
+    let (_, to) = day_bounds(monday + 6);
+    project_totals(&load_segments(conn, from, to, ignore, clf), clf)
 }
 
 pub struct Seg {
@@ -375,6 +392,16 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
         })
         .collect();
     by_category.sort_by(|a, b| b.ms.cmp(&a.ms));
+    let mut activity_sums:HashMap<(Option<String>,Option<String>),i64>=HashMap::new();
+    for s in &segs{
+        let project=clf.project_for_activity(&s.app,&s.title,s.url.as_deref()).filter(|(_,topic)|s.cat.as_deref()==Some(*topic)).map(|(name,_)|name.to_string());
+        *activity_sums.entry((project,s.cat.clone())).or_insert(0)+=s.end-s.start;
+    }
+    let mut activity_breakdown:Vec<ActivityTotal>=activity_sums.into_iter().map(|((project,category_id),ms)|{
+        let (category_name,color,_)=cat_info(&category_id,&cats);
+        ActivityTotal{project,category_id,category_name,color,ms}
+    }).collect();
+    activity_breakdown.sort_by(|a,b|b.ms.cmp(&a.ms).then_with(||a.category_name.cmp(&b.category_name)));
 
     // Website dùng nhiều nhất (theo tên miền), màu theo nhóm chiếm nhiều thời gian nhất của site đó.
     let mut sites: HashMap<String, (i64, HashMap<Option<String>, i64>)> = HashMap::new();
@@ -416,10 +443,11 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
     let date = planner::date_string(offset);
     let tasks = planner::list_tasks(&conn, &date);
     let planned_ms = tasks.iter().map(|t| t.est_minutes * 60_000).sum();
-    let day_actual: HashMap<Option<String>, i64> = by_category.iter().map(|c| (c.category_id.clone(), c.ms)).collect();
-    let week_actual = if planner::has_weekly(&conn, "windows") { week_totals(&conn, &clf, ignore, offset) } else { HashMap::new() };
-    let plan_vs_actual = plan_rows(&tasks, &day_actual, &cats);
-    let goals = planner::goal_rows(&conn, &day_actual, &week_actual, "windows");
+    let day_actual = project_totals(&segs, &clf);
+    let week_actual = if planner::has_weekly(&conn, "windows") { week_project_totals(&conn, &clf, ignore, offset) } else { HashMap::new() };
+    let day_category_actual: HashMap<Option<String>, i64> = by_category.iter().map(|c| (c.category_id.clone(), c.ms)).collect();
+    let plan_vs_actual = plan_rows(&tasks, &day_category_actual, &cats);
+    let goals = planner::project_goal_rows(&conn, &day_actual, &week_actual, "windows");
     let goal_percent = planner::goal_percent(&goals);
 
     Day {
@@ -428,6 +456,7 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
         total_ms: total,
         prev_total_ms,
         by_category,
+        activity_breakdown,
         top_sites,
         blocks,
         date,
@@ -454,12 +483,13 @@ pub fn build_report(sh: &Shared, days: i32) -> Vec<ReportDay> {
     for offset in (-(days - 1)..=0) {
         let (from, to) = day_bounds(offset);
         let segs = load_segments(&conn, from, to, ignore, &clf);
-        let actual = totals_map(&segs);
+        let category_actual = totals_map(&segs);
+        let actual = project_totals(&segs, &clf);
         let blocks = build_blocks(&segs, gap, &cats);
         let m = metrics::compute(&blocks, from, &params);
         let date = planner::date_string(offset);
         let tasks = planner::list_tasks(&conn, &date);
-        let rows = planner::goal_rows(&conn, &actual, &HashMap::new(), "windows");
+        let rows = planner::project_goal_rows(&conn, &actual, &HashMap::new(), "windows");
         out.push(ReportDay {
             date,
             day_start_ms: from,
@@ -473,7 +503,7 @@ pub fn build_report(sh: &Shared, days: i32) -> Vec<ReportDay> {
             planned_ms: tasks.iter().map(|t| t.est_minutes * 60_000).sum(),
             tasks_done: tasks.iter().filter(|t| t.done).count() as i64,
             tasks_total: tasks.len() as i64,
-            by_category: cat_totals(&actual, &cats),
+            by_category: cat_totals(&category_actual, &cats),
         });
     }
     out
@@ -484,5 +514,6 @@ pub fn current_category_name(sh: &Shared, app: &str, title: &str, url: Option<&s
     let conn = lock_db(sh);
     let clf = Classifier::load(&conn);
     let id = clf.classify(app, title, url)?;
-    load_categories(&conn).into_iter().find(|c| c.id == id).map(|c| c.name)
+    let name=load_categories(&conn).into_iter().find(|c| c.id == id)?.name;
+    Some(match clf.project_for_activity(app,title,url){Some((project,topic)) if topic==id=>format!("{project} · {name}"),_=>name})
 }

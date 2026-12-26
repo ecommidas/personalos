@@ -454,6 +454,30 @@ button.link.left { text-align: left; padding: 0; }
 .tl-h.r { right: 0; border-radius: 0 6px 6px 0; }
 .tl-h:hover { background: rgba(255, 255, 255, .45); }
 .tl-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--danger); opacity: .7; z-index: 2; pointer-events: none; }
+.tl-milestone-row { height: 30px; }
+.tl-milestone-row .tl-label { gap: 8px; font-size: 12px; }
+.tl-milestone-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-milestone-row.done .tl-milestone-title { text-decoration: line-through; color: var(--ink2); }
+.tl-milestone-marker { position: absolute; top: 8px; width: 12px; height: 12px; padding: 0; border: 2px solid var(--panel); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); cursor: pointer; }
+.tl-milestone-row.done .tl-milestone-marker { background: var(--ink2); box-shadow: 0 0 0 1px var(--ink2); }
+.tl-milestone-marker:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.project-milestones { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.project-period-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.project-deadline-controls { display: inline-flex; align-items: center; gap: 4px; border-left: 1px solid var(--line); padding-left: 8px; }
+.project-period-milestone { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
+.project-period-milestone time { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.project-period-milestone span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-milestones > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.project-milestone { display: flex; align-items: center; gap: 8px; min-height: 25px; font-size: 12px; }
+.project-milestone label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.project-milestone label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-milestone.done label span { color: var(--ink2); text-decoration: line-through; }
+.project-milestone time { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.milestone-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.45); }
+.milestone-dialog { width: min(440px,100%); display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 16px 48px rgba(0,0,0,.2); }
+.milestone-dialog label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.milestone-dialog input { width: 100%; box-sizing: border-box; }
+.milestone-dialog > div { display: flex; gap: 8px; justify-content: flex-end; }
 
 /* ---- Điều chỉnh giao diện Kế hoạch ---- */
 .content.wide { max-width: none; }
@@ -620,3 +644,12 @@ button.link.left { text-align: left; padding: 0; }
   .planner-compact .daily-event-main b{font-size:12px}
   .planner-compact .daily-event-main small{font-size:10px}
 }
+
+.daily-routine-availability{overflow:hidden}
+.daily-routine-availability .daily-event-main{cursor:default}
+
+.daily-event-kind{font-size:11px;font-weight:500;white-space:nowrap}
+.daily-event-main select{max-width:100%;font:inherit;font-size:11px;color:#34445b;background:#ffffffb8;border:1px solid #34445b30;border-radius:5px;padding:2px 4px;cursor:pointer}
+
+.tl-project-head{display:flex;align-items:center;gap:8px}.tl-project-head span{cursor:text}.tl-project-head input:not([type=checkbox]),.tl-project-add input{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:4px 8px;font:inherit}.tl-project-add{display:flex;align-items:center;gap:6px}
+.project-overview{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:14px;display:flex;flex-direction:column;gap:12px}.project-overview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.project-overview-head>div:first-child{display:flex;flex-direction:column;gap:3px}.project-overview-head small,.project-summary-card small{color:var(--ink2)}.project-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}.project-summary-card{min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px}.project-summary-title{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}.project-summary-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.project-summary-stats span{display:flex;flex-direction:column;gap:2px}.project-summary-card progress{width:100%;height:8px;accent-color:var(--accent)}.project-deadlines{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--line);padding-top:8px}.project-deadlines>button{display:flex;align-items:baseline;gap:8px;text-align:left;border:0;background:transparent;color:var(--ink);padding:3px 0;cursor:pointer}.project-deadlines time{color:var(--ink2);font-variant-numeric:tabular-nums}.project-deadlines span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

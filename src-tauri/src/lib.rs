@@ -9,6 +9,7 @@ mod db;
 mod logger;
 mod metrics;
 mod planner;
+mod scheduler;
 mod paths;
 mod platform;
 mod report;
@@ -181,6 +182,22 @@ fn get_report(sh: State<'_, Arc<Shared>>, days: i32) -> Vec<report::ReportDay> {
     report::build_report(&sh, days)
 }
 #[tauri::command]
+fn get_project_period_summary(sh:State<'_,Arc<Shared>>,from:String,to:String)->Result<Vec<planner::ProjectPeriodSummary>,String>{
+    planner::project_period_summary(&sh,&from,&to)
+}
+#[tauri::command]
+fn get_project_milestones(sh:State<'_,Arc<Shared>>)->Result<Vec<planner::ProjectMilestone>,String>{
+    planner::list_project_milestones(&sh)
+}
+#[tauri::command]
+fn save_project_milestone(sh:State<'_,Arc<Shared>>,input:planner::ProjectMilestoneInput)->Result<String,String>{
+    planner::save_project_milestone(&sh,input)
+}
+#[tauri::command]
+fn delete_project_milestone(sh:State<'_,Arc<Shared>>,id:String)->Result<(),String>{
+    planner::delete_project_milestone(&sh,&id)
+}
+#[tauri::command]
 fn save_task(sh: State<'_, Arc<Shared>>, task: planner::TaskInput) -> Result<String, String> {
     planner::save_task(&sh, task)
 }
@@ -257,12 +274,28 @@ fn get_task_sections(sh: State<'_, Arc<Shared>>) -> Vec<String> {
     planner::list_sections(&sh)
 }
 #[tauri::command]
+fn manage_projects(sh: State<'_, Arc<Shared>>, action:String, names:Vec<String>, new_name:Option<String>, topic:Option<String>) -> Result<(),String> {
+    planner::manage_projects(&sh,&action,names,new_name,topic)
+}
+#[tauri::command]
+fn get_project_topics(sh: State<'_, Arc<Shared>>) -> Result<std::collections::HashMap<String,String>,String> {
+    planner::project_topics(&agent::lock_db(&sh))
+}
+#[tauri::command]
+fn get_project_ranks(sh: State<'_, Arc<Shared>>) -> Result<std::collections::HashMap<String,i64>,String> { planner::get_project_ranks(&sh) }
+#[tauri::command]
+fn set_project_rank(sh: State<'_, Arc<Shared>>, project:String, rank:i64) -> Result<(),String> { planner::set_project_rank(&sh,&project,rank) }
+#[tauri::command]
 fn get_daily_events(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<daily_events::DailyEventDto>, String> {
     daily_events::list_day(&sh, &day)
 }
 #[tauri::command]
 fn import_daily_events(sh: State<'_, Arc<Shared>>, events: Vec<daily_events::DailyEventInput>) -> Result<usize, String> {
     daily_events::save_many(&sh, events)
+}
+#[tauri::command]
+fn sync_availability_daily(sh: State<'_, Arc<Shared>>, day: String, events: Vec<daily_events::DailyEventInput>) -> Result<usize, String> {
+    daily_events::sync_availability(&sh, &day, events)
 }
 #[tauri::command]
 fn set_daily_event_done(sh: State<'_, Arc<Shared>>, id: String, done: bool) -> Result<(), String> {
@@ -274,6 +307,9 @@ fn delete_daily_event(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), Stri
 }
 #[tauri::command]
 fn get_routines_for_day(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<routines::RoutineDto>, String> {
+    // Generate missing Daily Occurrences from the canonical Routine Templates.
+    // INSERT OR IGNORE keeps this idempotent and preserves every existing user edit.
+    routines::ensure_day_occurrences(&sh, &day)?;
     routines::list_day(&sh, &day)
 }
 #[tauri::command]
@@ -288,6 +324,68 @@ fn save_routine_occurrence(sh: State<'_, Arc<Shared>>, occurrence: routines::Occ
 fn delete_routine(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
     routines::delete_template(&sh, &id)
 }
+#[tauri::command]
+fn preview_auto_schedule(sh: State<'_, Arc<Shared>>, input: scheduler::PreviewInput) -> Result<scheduler::PreviewResult, String> {
+    scheduler::preview(&sh, input)
+}
+#[tauri::command]
+fn apply_auto_schedule(sh: State<'_, Arc<Shared>>, input: scheduler::ApplyInput) -> Result<scheduler::AppliedResult, String> {
+    scheduler::apply(&sh, input)
+}
+#[tauri::command]
+fn preview_schedule_horizon(sh: State<'_, Arc<Shared>>, input: scheduler::HorizonInput) -> Result<scheduler::HorizonResult, String> {
+    scheduler::preview_horizon(&sh, input)
+}
+#[tauri::command]
+fn apply_schedule_horizon(sh: State<'_, Arc<Shared>>, input: scheduler::HorizonInput) -> Result<scheduler::AppliedResult, String> {
+    scheduler::apply_horizon(&sh, input)
+}
+#[tauri::command]
+fn set_schedule_session_locked(sh: State<'_, Arc<Shared>>, id: String, locked: bool) -> Result<(), String> {
+    scheduler::set_session_locked(&sh, &id, locked)
+}
+#[tauri::command]
+fn set_schedule_session_done(sh: State<'_, Arc<Shared>>, id:String, done:bool) -> Result<(),String> {
+    scheduler::set_session_done(&sh,&id,done)
+}
+#[tauri::command]
+fn get_schedule_sessions(sh: State<'_, Arc<Shared>>, day: String) -> Result<Vec<scheduler::StoredSession>, String> {
+    scheduler::list_sessions(&sh, &day)
+}
+#[tauri::command]
+fn update_schedule_session_time(sh: State<'_, Arc<Shared>>, id: String, start_time: String, end_time: String) -> Result<(), String> {
+    scheduler::update_session_time(&sh, &id, &start_time, &end_time)
+}
+#[tauri::command]
+fn delete_schedule_session(sh: State<'_, Arc<Shared>>, id: String) -> Result<(), String> {
+    scheduler::delete_session(&sh, &id)
+}
+#[tauri::command]
+fn get_availability_config(sh: State<'_, Arc<Shared>>) -> String {
+    let conn = agent::lock_db(sh.inner());
+    conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'", [], |r| r.get::<_, String>(0))
+        .unwrap_or_else(|_| r#"{"templates":[],"exceptions":[]}"#.to_string())
+}
+
+#[tauri::command]
+fn save_availability_config(sh: State<'_, Arc<Shared>>, config_json: String) -> Result<(), String> {
+    let value: serde_json::Value = serde_json::from_str(&config_json).map_err(|e| format!("JSON lịch sinh hoạt không hợp lệ: {e}"))?;
+    if !value.is_object() || !value.get("templates").map_or(false, |v| v.is_array())
+        || !value.get("exceptions").map_or(false, |v| v.is_array()) {
+        return Err("Cấu hình phải có templates và exceptions dạng danh sách".into());
+    }
+    if config_json.len() > 256_000 {
+        return Err("Cấu hình lịch sinh hoạt vượt quá giới hạn 256 KB".into());
+    }
+    let conn = agent::lock_db(&sh);
+    conn.execute(
+        "INSERT INTO synced_settings(key,value,updated_at) VALUES('availability.v1',?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        rusqlite::params![config_json, db::now_ms()],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 fn get_sync_status(sh: State<'_, Arc<Shared>>) -> cloudsync::SyncStatus {
     cloudsync::status(&sh)
@@ -431,13 +529,13 @@ pub fn run() {
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
             get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime, diagnose_urls,
-            get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
+            get_report, get_project_period_summary, get_project_milestones, save_project_milestone, delete_project_milestone, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
             get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item,
-            query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections,
+            query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections, manage_projects, get_project_topics, get_project_ranks, set_project_rank,
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
-            get_daily_events, import_daily_events, set_daily_event_done, delete_daily_event,
-            get_sync_status, save_sync_config, sync_now
+            get_daily_events, import_daily_events, sync_availability_daily, set_daily_event_done, delete_daily_event,
+            preview_auto_schedule, apply_auto_schedule, preview_schedule_horizon, apply_schedule_horizon, get_schedule_sessions, set_schedule_session_locked, set_schedule_session_done, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

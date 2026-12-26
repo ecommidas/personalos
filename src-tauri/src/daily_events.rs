@@ -16,13 +16,16 @@ pub struct DailyEventInput {
     pub title: String, pub details: Option<String>, pub project_task_id: Option<String>,
     pub color_key: Option<String>, pub done: Option<bool>,
 }
+pub fn is_availability_event(e:&DailyEventDto)->bool {
+    e.id.starts_with(&format!("av:{}:",e.day)) && e.details.starts_with("personalos:availability:v1:")
+}
 fn valid_time(s:&str)->bool {
     let p:Vec<&str>=s.split(':').collect();
     p.len()==2 && p[0].parse::<u8>().map_or(false,|h|h<24) && p[1].parse::<u8>().map_or(false,|m|m<60)
 }
 fn validate(x:&DailyEventInput)->Result<(),String>{
     if NaiveDate::parse_from_str(&x.day,"%Y-%m-%d").is_err(){return Err("Ngày không hợp lệ".into());}
-    if !valid_time(&x.start_time)||!valid_time(&x.end_time)||x.start_time>=x.end_time{return Err("Khung giờ không hợp lệ (giờ kết thúc phải sau giờ bắt đầu)".into());}
+    if !valid_time(&x.start_time)||!(valid_time(&x.end_time)||x.end_time=="24:00")||x.start_time>=x.end_time{return Err("Khung giờ không hợp lệ (giờ kết thúc phải sau giờ bắt đầu)".into());}
     if x.title.trim().is_empty()||x.title.chars().count()>160{return Err("Tên công việc phải từ 1 đến 160 ký tự".into());}
     if x.details.as_deref().unwrap_or("").chars().count()>10000{return Err("Chi tiết quá dài".into());}
     if !["","blue","red","green","white","yellow"].contains(&x.color_key.as_deref().unwrap_or("")){return Err("Nhóm màu không hợp lệ".into());}
@@ -36,12 +39,50 @@ pub fn list_day(sh:&Shared,day:&str)->Result<Vec<DailyEventDto>,String>{
     rows.map(|r|r.map_err(|e|e.to_string())).collect()
 }
 pub fn save_many(sh:&Shared,items:Vec<DailyEventInput>)->Result<usize,String>{
-    if items.is_empty(){return Ok(0);}
+    save_items(sh,items,None)
+}
+pub fn sync_availability(sh:&Shared,day:&str,items:Vec<DailyEventInput>)->Result<usize,String>{
+    if NaiveDate::parse_from_str(day,"%Y-%m-%d").is_err(){return Err("Ngày không hợp lệ".into());}
+    let prefix=format!("av:{day}:");
+    let mut ids=std::collections::HashSet::new();
+    for x in &items {
+        let id=x.id.as_deref().unwrap_or("");
+        if x.day!=day||!id.starts_with(&prefix)||id.len()<=prefix.len()||!ids.insert(id.to_string()) {
+            return Err("Mã lịch sinh hoạt không hợp lệ".into());
+        }
+    }
+    save_items(sh,items,Some((day,prefix)))
+}
+fn save_items(sh:&Shared,mut items:Vec<DailyEventInput>,source:Option<(&str,String)>)->Result<usize,String>{
+    if items.is_empty()&&source.is_none(){return Ok(0);}
     if items.len()>500{return Err("Mỗi lần import tối đa 500 dòng".into());}
     for x in &items{validate(x)?;}
     let conn=lock_db(sh);
     let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
     let now=db::now_ms();
+    if let Some((day,prefix))=&source {
+        let mut statement=tx.prepare("SELECT id,done FROM daily_events WHERE day=?1 AND substr(id,1,length(?2))=?2 AND deleted=0").map_err(|e|e.to_string())?;
+        let existing:Vec<(String,bool)>=statement.query_map(params![day,prefix],|r|Ok((r.get(0)?,r.get::<_,i64>(1)?!=0)))
+            .map_err(|e|e.to_string())?.collect::<Result<_,_>>().map_err(|e|e.to_string())?;
+        drop(statement);
+        for (id,done) in existing {
+            if let Some(item)=items.iter_mut().find(|x|x.id.as_deref()==Some(id.as_str())) {item.done=Some(done);}
+            else {tx.execute("UPDATE daily_events SET deleted=1,updated_at=?1 WHERE id=?2",params![now,id]).map_err(|e|e.to_string())?;}
+        }
+        // Adopt older manually imported copies only when both title and time match.
+        for item in &mut items {
+            let mut legacy=tx.prepare("SELECT id,done FROM daily_events WHERE day=?1 AND start_time=?2 AND end_time=?3 AND title=?4 AND deleted=0 AND substr(id,1,length(?5))<>?5")
+                .map_err(|e|e.to_string())?;
+            let copies:Vec<(String,bool)>=legacy.query_map(params![day,item.start_time,item.end_time,item.title.trim(),prefix],
+                |r|Ok((r.get(0)?,r.get::<_,i64>(1)?!=0))).map_err(|e|e.to_string())?
+                .collect::<Result<_,_>>().map_err(|e|e.to_string())?;
+            drop(legacy);
+            for (id,done) in copies {
+                if item.done.is_none(){item.done=Some(done);}
+                tx.execute("UPDATE daily_events SET deleted=1,updated_at=?1 WHERE id=?2",params![now,id]).map_err(|e|e.to_string())?;
+            }
+        }
+    }
     for x in &items{
         if let Some(task)=&x.project_task_id{
             let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND deleted=0)",[task],|r|r.get(0)).map_err(|e|e.to_string())?;

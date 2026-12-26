@@ -1,7 +1,7 @@
 //! Chỉ số hiệu quả tính từ các lần ghi nhận (khối) đã phân loại.
 //!
-//! - Focus Time: tổng thời gian ở các nhóm loại "Có giá trị".
-//! - Deep Work: phần Focus Time nằm trong các phiên liên tục từ `deep_min` trở lên. Một phiên gồm các lần ghi nhận
+//! - Focus Time: tổng thời gian trong các phiên "Có giá trị" liên tục đạt tối thiểu 30 phút.
+//! - Deep Work: phần Focus Time nằm trong các phiên liên tục từ ngưỡng Deep Work trở lên. Một phiên gồm các lần ghi nhận
 //!   "Có giá trị" nối tiếp nhau; chen ngang không có giá trị ngắn hơn `tolerance` được bỏ qua; khoảng trống
 //!   (idle, rời máy) dài hơn `gap` thì kết thúc phiên.
 //! - Distraction: tổng thời gian ở các nhóm loại "Xao nhãng".
@@ -26,7 +26,7 @@ pub struct Window {
     pub ms: i64,
 }
 
-/// Một khung giờ tập trung: đoạn liên tục ở chủ đề "Có giá trị"; `deep` = đủ dài để là Deep Work.
+/// Một khung giờ tập trung: đoạn liên tục ở nhóm loại "Có giá trị" đủ dài; `deep` = đủ dài để là Deep Work.
 #[derive(Serialize, Clone, Default, Debug)]
 pub struct FocusRun {
     pub start_ms: i64,
@@ -61,7 +61,6 @@ pub fn compute(blocks: &[Block], day_start: i64, p: &Params) -> Metrics {
         m.total_ms += b.active_ms;
         match b.kind.as_str() {
             "valuable" => {
-                m.focus_ms += b.active_ms;
                 // Phân bổ thời gian theo từng giờ để tìm khung giờ tập trung tốt nhất.
                 let span = (b.end_ms - b.start_ms).max(1);
                 let ratio = (b.active_ms as f64 / span as f64).min(1.0);
@@ -88,11 +87,13 @@ pub fn compute(blocks: &[Block], day_start: i64, p: &Params) -> Metrics {
     let mut run: Option<Run> = None;
     let close = |r: Option<Run>, m: &mut Metrics| {
         if let Some(r) = r {
-            let deep = r.valuable >= p.deep_min_ms;
-            if r.valuable >= p.focus_min_ms.min(p.deep_min_ms) {
+            let focus_min = p.focus_min_ms.max(30 * 60_000);
+            let deep = r.valuable >= p.deep_min_ms.max(focus_min);
+            if r.valuable >= focus_min {
+                m.focus_ms += r.valuable;
                 m.focus_runs.push(FocusRun { start_ms: r.start, end_ms: r.last_end, ms: r.valuable, deep });
             }
-            if deep {
+            if r.valuable >= focus_min && deep {
                 m.deep_ms += r.valuable;
                 m.deep_sessions.push(Window { start_ms: r.start, end_ms: r.last_end, ms: r.valuable });
             }
@@ -160,4 +161,48 @@ pub fn compute(blocks: &[Block], day_start: i64, p: &Params) -> Metrics {
         }
     }
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valuable_block(minutes: i64) -> Block {
+        Block {
+            start_ms: 0,
+            end_ms: minutes * 60_000,
+            active_ms: minutes * 60_000,
+            app_name: "test".into(),
+            title: "test".into(),
+            url: None,
+            domain: None,
+            ids: vec![],
+            category_id: Some("valuable".into()),
+            category_name: "Có giá trị".into(),
+            color: "#000000".into(),
+            kind: "valuable".into(),
+        }
+    }
+
+    #[test]
+    fn focus_time_counts_only_valuable_runs_of_at_least_30_minutes() {
+        let params = Params {
+            focus_min_ms: 10 * 60_000,
+            deep_min_ms: 25 * 60_000,
+            tolerance_ms: 60_000,
+            gap_ms: 120_000,
+            switch_gap_ms: 600_000,
+            noise_ms: 5_000,
+        };
+
+        let below = compute(&[valuable_block(29)], 0, &params);
+        assert_eq!(below.focus_ms, 0);
+        assert!(below.focus_runs.is_empty());
+        assert_eq!(below.deep_ms, 0);
+
+        let at_minimum = compute(&[valuable_block(30)], 0, &params);
+        assert_eq!(at_minimum.focus_ms, 30 * 60_000);
+        assert_eq!(at_minimum.focus_runs.len(), 1);
+        assert_eq!(at_minimum.deep_ms, 30 * 60_000);
+    }
 }

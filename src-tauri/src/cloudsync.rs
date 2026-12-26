@@ -20,7 +20,7 @@ const MAX_PULL_PAGES: usize = 500;
 const MAX_SKEW_MS: i64 = 5 * 60_000;
 const INTERVAL_SECS: u64 = 60;
 /// Thứ tự áp dụng khi kéo về: chủ đề trước việc, việc trước việc con.
-const KIND_ORDER: [&str; 8] = ["category", "task", "task_item", "routine_template", "routine_occurrence", "daily_event", "goal", "setting"];
+const KIND_ORDER: [&str; 9] = ["category", "task", "task_item", "routine_template", "routine_occurrence", "daily_event", "schedule_session", "goal", "setting"];
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -80,7 +80,7 @@ pub struct SyncSummary {
     pub rejected: usize,
 }
 
-const PENDING_FROM: [(&str, &str); 7] = [
+const PENDING_FROM: [(&str, &str); 8] = [
     ("task", "tasks"),
     ("task_item", "task_items"),
     ("category", "work_categories"),
@@ -88,6 +88,7 @@ const PENDING_FROM: [(&str, &str); 7] = [
     ("routine_template", "routine_templates"),
     ("routine_occurrence", "routine_occurrences"),
     ("daily_event", "daily_events"),
+    ("schedule_session", "schedule_sessions"),
 ];
 
 fn pending_count(conn: &Connection) -> i64 {
@@ -238,7 +239,7 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
         .prepare(
             "SELECT x.id, x.updated_at, x.deleted, x.device_id, x.title, x.category_id, x.est_minutes, x.planned_date,
                     x.start_date, x.due_date, x.status, x.section, x.done, x.done_at, x.sort_order, x.notes, x.created_at,
-                    x.recur, x.series_id, x.remind_time
+                    x.recur, x.series_id, x.remind_time, x.scheduling_type, x.priority, x.min_session_minutes, x.execution_mode, x.max_session_minutes, x.max_sessions_per_day, x.work_category
              FROM tasks x LEFT JOIN sync_meta m ON m.kind='task' AND m.id=x.id
              WHERE m.id IS NULL OR x.updated_at > m.updated_at ORDER BY x.updated_at LIMIT ?1",
         )
@@ -259,7 +260,9 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
                     "done_at": r.get::<_, Option<i64>>(13)?, "sort_order": r.get::<_, i64>(14)?,
                     "notes": r.get::<_, Option<String>>(15)?, "created_at": r.get::<_, i64>(16)?,
                     "recur": r.get::<_, Option<String>>(17)?, "series_id": r.get::<_, Option<String>>(18)?,
-                    "remind_time": r.get::<_, String>(19)?,
+                    "remind_time": r.get::<_, String>(19)?, "scheduling_type": r.get::<_, String>(20)?,
+                    "priority": r.get::<_, String>(21)?, "min_session_minutes": r.get::<_, i64>(22)?,
+                    "execution_mode": r.get::<_, String>(23)?, "max_session_minutes": r.get::<_, i64>(24)?, "max_sessions_per_day": r.get::<_, i64>(25)?, "work_category": r.get::<_, String>(26)?,
                 }),
             })
         })
@@ -393,6 +396,29 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
     })).map_err(es)?;
     for r in rows { out.push(r.map_err(es)?); }
 
+    // Schedule Sessions carry their task allocations in the same versioned record.
+    // This keeps grouped Micro Task blocks atomic across devices.
+    let mut st = conn.prepare(
+        "SELECT x.id,x.updated_at,x.deleted,x.task_id,x.day,x.start_time,x.end_time,x.duration_minutes,x.source,x.locked,x.created_at,x.done
+         FROM schedule_sessions x LEFT JOIN sync_meta m ON m.kind='schedule_session' AND m.id=x.id
+         WHERE m.id IS NULL OR x.updated_at>m.updated_at ORDER BY x.updated_at LIMIT ?1"
+    ).map_err(es)?;
+    let rows = st.query_map([PENDING_LIMIT], |r| Ok((
+        r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,Option<String>>(3)?,
+        r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,i64>(7)?,
+        r.get::<_,String>(8)?,r.get::<_,i64>(9)?,r.get::<_,i64>(10)?,r.get::<_,i64>(11)?
+    ))).map_err(es)?;
+    for row in rows {
+        let (id,updated_at,deleted,task_id,day,start_time,end_time,duration,source,locked,created_at,done)=row.map_err(es)?;
+        let mut links=conn.prepare("SELECT task_id,minutes FROM schedule_session_tasks WHERE session_id=?1 ORDER BY task_id").map_err(es)?;
+        let allocations=links.query_map([&id],|r|Ok(json!({"task_id":r.get::<_,String>(0)?,"minutes":r.get::<_,i64>(1)?}))).map_err(es)?
+            .collect::<Result<Vec<_>,_>>().map_err(es)?;
+        out.push(Rec{kind:"schedule_session",id,updated_at,deleted,payload:json!({
+            "task_id":task_id,"day":day,"start_time":start_time,"end_time":end_time,
+            "duration_minutes":duration,"source":source,"locked":locked,"created_at":created_at,"done":done,"allocations":allocations
+        })});
+    }
+
     let mut st = conn
         .prepare(
             "SELECT x.key, x.updated_at, x.value FROM synced_settings x
@@ -423,6 +449,14 @@ fn exists(conn: &Connection, table: &str, id: &str) -> bool {
     conn.query_row(&format!("SELECT 1 FROM {table} WHERE id=?1"), [id], |_| Ok(())).optional().ok().flatten().is_some()
 }
 
+fn parse_session_clock(value: &str) -> Option<i64> {
+    let (h,m)=value.split_once(':')?;
+    if h.len()!=2||m.len()!=2{return None;}
+    let h=h.parse::<i64>().ok()?;let m=m.parse::<i64>().ok()?;
+    if !(0..24).contains(&h)||!(0..60).contains(&m){return None;}
+    Some(h*60+m)
+}
+
 /// Áp dụng một bản ghi từ máy chủ nếu nó thắng bản cục bộ. Trả về true nếu đã ghi vào DB.
 fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
     let (table, idcol) = match r.kind.as_str() {
@@ -433,10 +467,11 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
         "routine_template" => ("routine_templates", "id"),
         "routine_occurrence" => ("routine_occurrences", "id"),
         "daily_event" => ("daily_events", "id"),
+        "schedule_session" => ("schedule_sessions", "id"),
         "setting" => ("synced_settings", "key"),
         _ => return Ok(false),
     };
-    if r.kind == "setting" && r.id != "board_columns" {
+    if r.kind == "setting" && !["board_columns", "availability.v1", "project_sections.v1", "project_topics.v1", "project_milestones.v1", "project_ranks.v1"].contains(&r.id.as_str()) {
         return Ok(false);
     }
     let local: Option<i64> = tx
@@ -476,20 +511,30 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
             let cat = gs(p, "category_id").filter(|c| exists(tx, "work_categories", c));
             tx.execute(
                 "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,status,section,
-                                   done,done_at,sort_order,notes,deleted,created_at,updated_at,recur,series_id,remind_time)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)
+                                   done,done_at,sort_order,notes,deleted,created_at,updated_at,recur,series_id,remind_time,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day,work_category)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)
                  ON CONFLICT(id) DO UPDATE SET title=excluded.title, category_id=excluded.category_id,
                    est_minutes=excluded.est_minutes, planned_date=excluded.planned_date, start_date=excluded.start_date,
                    due_date=excluded.due_date, status=excluded.status, section=excluded.section, done=excluded.done,
                    done_at=excluded.done_at, sort_order=excluded.sort_order, notes=excluded.notes,
                    deleted=excluded.deleted, updated_at=excluded.updated_at,
-                   recur=excluded.recur, series_id=excluded.series_id, remind_time=excluded.remind_time",
+                   recur=excluded.recur, series_id=excluded.series_id, remind_time=excluded.remind_time,
+                   scheduling_type=excluded.scheduling_type, priority=excluded.priority, min_session_minutes=excluded.min_session_minutes,
+                   execution_mode=excluded.execution_mode, max_session_minutes=excluded.max_session_minutes, max_sessions_per_day=excluded.max_sessions_per_day,
+                   work_category=excluded.work_category",
                 params![r.id, origin, title, cat, gi(p, "est_minutes").unwrap_or(30), gs(p, "planned_date").unwrap_or_default(),
                         gs(p, "start_date").unwrap_or_default(), gs(p, "due_date").unwrap_or_default(),
                         gs(p, "status").unwrap_or_else(|| "todo".into()), gs(p, "section").unwrap_or_default(),
                         gi(p, "done").unwrap_or(0), gi(p, "done_at"), gi(p, "sort_order").unwrap_or(0), gs(p, "notes"),
                         r.deleted, created, r.updated_at,
-                        gs(p, "recur").filter(|s| !s.is_empty()), gs(p, "series_id").filter(|s| !s.is_empty()), gs(p, "remind_time").unwrap_or_default()],
+                        gs(p, "recur").filter(|s| !s.is_empty()), gs(p, "series_id").filter(|s| !s.is_empty()), gs(p, "remind_time").unwrap_or_default(),
+                        gs(p, "scheduling_type").filter(|v| ["deep_work","flexible","micro"].contains(&v.as_str())).unwrap_or_else(|| "flexible".into()),
+                        gs(p, "priority").filter(|v| ["high","medium","low"].contains(&v.as_str())).unwrap_or_else(|| "medium".into()),
+                        gi(p, "min_session_minutes").filter(|v| (5..=180).contains(v)).unwrap_or(25),
+                        gs(p, "execution_mode").filter(|v| ["scheduled","background"].contains(&v.as_str())).unwrap_or_else(|| "scheduled".into()),
+                        gi(p,"max_session_minutes").filter(|v|(5..=180).contains(v)).unwrap_or(180),
+                        gi(p,"max_sessions_per_day").filter(|v|(0..=12).contains(v)).unwrap_or(0),
+                        gs(p,"work_category").filter(|v|["proactive","reactive","active","preactive"].contains(&v.as_str())).unwrap_or_else(||"reactive".into())],
             )
             .map_err(es)?;
         }
@@ -550,6 +595,36 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
                     gs(p,"project_task_id").filter(|id|exists(tx,"tasks",id)),gs(p,"color_key").unwrap_or_default(),
                     gi(p,"done").unwrap_or(0),gi(p,"done_at"),r.deleted,created,r.updated_at]
             ).map_err(es)?;
+        }
+        "schedule_session" => {
+            let (Some(day),Some(start),Some(end))=(gs(p,"day"),gs(p,"start_time"),gs(p,"end_time")) else { return Ok(false) };
+            let duration=gi(p,"duration_minutes").unwrap_or(0);
+            let start_min=match parse_session_clock(&start){Some(v)=>v,None=>return Ok(false)};
+            let end_min=match parse_session_clock(&end){Some(v)=>v,None=>return Ok(false)};
+            if duration<=0 || duration>720 || end_min<=start_min || end_min-start_min!=duration { return Ok(false); }
+            let allocations=p.get("allocations").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut clean=Vec::new();
+            for allocation in allocations {
+                let Some(task_id)=gs(&allocation,"task_id") else { return Ok(false) };
+                let minutes=gi(&allocation,"minutes").unwrap_or(0);
+                if minutes<=0 || !exists(tx,"tasks",&task_id) || clean.iter().any(|(id,_)|id==&task_id) { return Ok(false); }
+                clean.push((task_id,minutes));
+            }
+            if clean.is_empty() || clean.iter().map(|x|x.1).sum::<i64>()!=duration { return Ok(false); }
+            let primary=clean.first().map(|x|x.0.clone());
+            tx.execute(
+                "INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,run_id,done)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12)
+                 ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,day=excluded.day,start_time=excluded.start_time,
+                   end_time=excluded.end_time,duration_minutes=excluded.duration_minutes,source=excluded.source,
+                   locked=excluded.locked,deleted=excluded.deleted,updated_at=excluded.updated_at,done=excluded.done",
+                params![r.id,primary,day,start,end,duration,gs(p,"source").filter(|v|["scheduler","manual"].contains(&v.as_str())).unwrap_or_else(||"manual".into()),
+                    gi(p,"locked").unwrap_or(0).clamp(0,1),r.deleted,created,r.updated_at,gi(p,"done").unwrap_or(0).clamp(0,1)]
+            ).map_err(es)?;
+            tx.execute("DELETE FROM schedule_session_tasks WHERE session_id=?1",[&r.id]).map_err(es)?;
+            for (task_id,minutes) in clean {
+                tx.execute("INSERT INTO schedule_session_tasks(session_id,task_id,minutes) VALUES(?1,?2,?3)",params![r.id,task_id,minutes]).map_err(es)?;
+            }
         }
         "goal" => {
             let (Some(cat), Some(period)) = (gs(p, "category_id"), gs(p, "period")) else { return Ok(false) };
@@ -766,4 +841,75 @@ pub fn spawn(sh: Arc<Shared>) {
             }
         })
         .ok();
+}
+
+
+#[cfg(test)]
+mod schedule_session_sync_tests {
+    use super::*;
+
+    #[test]
+    fn remote_parser_accepts_schedule_session_records() {
+        let raw = json!({
+            "kind":"schedule_session","id":"session-1","updated_at":1,"deleted":0,
+            "device_id":"pc-a","payload":"{\"day\":\"2026-12-26\",\"allocations\":[{\"task_id\":\"task-1\",\"minutes\":30}]}"
+        });
+        let parsed = Remote::from_json(&raw).expect("schedule_session should be a supported sync kind");
+        assert_eq!(parsed.kind, "schedule_session");
+        assert_eq!(parsed.payload["allocations"][0]["task_id"], "task-1");
+    }
+    
+    #[test]
+    fn schedule_session_apply_keeps_grouped_task_allocations_atomic() {
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks(id TEXT PRIMARY KEY);
+             CREATE TABLE schedule_sessions(
+               id TEXT PRIMARY KEY,task_id TEXT,day TEXT,start_time TEXT,end_time TEXT,duration_minutes INTEGER,
+               source TEXT,locked INTEGER,deleted INTEGER,created_at INTEGER,updated_at INTEGER,run_id TEXT,done INTEGER DEFAULT 0
+             );
+             CREATE TABLE schedule_session_tasks(session_id TEXT,task_id TEXT,minutes INTEGER,PRIMARY KEY(session_id,task_id));
+             CREATE TABLE sync_meta(kind TEXT,id TEXT,updated_at INTEGER,device_id TEXT,PRIMARY KEY(kind,id));
+             INSERT INTO tasks(id) VALUES('task-a'),('task-b');"
+        ).unwrap();
+        let remote=Remote{
+            kind:"schedule_session".into(),id:"session-a".into(),updated_at:100,deleted:0,
+            device_id:"phone-a".into(),payload:json!({
+                "origin_device":"pc-a","day":"2026-12-26","start_time":"09:00","end_time":"09:30",
+                "duration_minutes":30,"source":"scheduler","locked":0,"created_at":50,
+                "allocations":[{"task_id":"task-a","minutes":15},{"task_id":"task-b","minutes":15}]
+            })
+        };
+        assert!(apply_one(&conn,&remote,"local").unwrap());
+        let count:i64=conn.query_row("SELECT COUNT(*) FROM schedule_session_tasks WHERE session_id='session-a'",[],|r|r.get(0)).unwrap();
+        let minutes:i64=conn.query_row("SELECT SUM(minutes) FROM schedule_session_tasks WHERE session_id='session-a'",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,2);
+        assert_eq!(minutes,30);
+        let source:String=conn.query_row("SELECT source FROM schedule_sessions WHERE id='session-a'",[],|r|r.get(0)).unwrap();
+        assert_eq!(source,"scheduler");
+    }
+
+    #[test]
+    fn invalid_or_orphaned_schedule_sessions_are_not_applied() {
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks(id TEXT PRIMARY KEY);
+             CREATE TABLE schedule_sessions(
+               id TEXT PRIMARY KEY,task_id TEXT,day TEXT,start_time TEXT,end_time TEXT,duration_minutes INTEGER,
+               source TEXT,locked INTEGER,deleted INTEGER,created_at INTEGER,updated_at INTEGER,run_id TEXT,done INTEGER DEFAULT 0
+             );
+             CREATE TABLE schedule_session_tasks(session_id TEXT,task_id TEXT,minutes INTEGER,PRIMARY KEY(session_id,task_id));
+             CREATE TABLE sync_meta(kind TEXT,id TEXT,updated_at INTEGER,device_id TEXT,PRIMARY KEY(kind,id));"
+        ).unwrap();
+        let remote=Remote{
+            kind:"schedule_session".into(),id:"orphan".into(),updated_at:100,deleted:0,
+            device_id:"phone-a".into(),payload:json!({
+                "day":"2026-12-26","start_time":"09:00","end_time":"09:30","duration_minutes":30,
+                "allocations":[{"task_id":"missing-task","minutes":30}]
+            })
+        };
+        assert!(!apply_one(&conn,&remote,"local").unwrap());
+        let count:i64=conn.query_row("SELECT COUNT(*) FROM schedule_sessions",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,0);
+    }
 }

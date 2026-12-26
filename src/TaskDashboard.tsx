@@ -4,7 +4,7 @@ import { addDays, fromYmd, startOfWeek, toYmd } from "./dates";
 import { deadlineOf, STATUS_LABEL } from "./flow";
 import { fmtDuration } from "./format";
 
-/** Bảng công việc trong trang Hôm nay: việc trong ngày, quá hạn, tiến độ tuần, kế hoạch so với thực tế. */
+/** Bảng công việc trên Dashboard: việc trong ngày, quá hạn, tiến độ tuần, kế hoạch so với thực tế. */
 export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p: "planner") => void }) {
   const [tasks, setTasks] = useState<TaskCard[] | null>(null);
 
@@ -41,38 +41,9 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
 
   return (
     <>
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Công việc</h2>
-          <button className="link" onClick={() => goto("planner")}>Mở kế hoạch →</button>
-        </div>
-        <div className="tiles">
-          <div className="tile" title="Việc có ngày lên lịch hoặc hạn hoàn thành rơi vào ngày đang xem">
-            <span className="label">Việc trong ngày</span>
-            <b>{stats ? `${stats.onDayDone}/${stats.onDay.length}` : "…"}</b>
-            <span className="sub">{stats ? (stats.onDay.length === 0 ? "Chưa có việc" : "đã xong") : ""}</span>
-          </div>
-          <div className="tile" title="Việc chưa xong có hạn (hoặc ngày lên lịch) trước ngày đang xem">
-            <span className="label">Quá hạn</span>
-            <b className={stats && stats.overdue.length > 0 ? "down" : ""}>{stats ? stats.overdue.length : "…"}</b>
-            <span className="sub">{stats && stats.overdue.length > 0 ? stats.overdue.slice(0, 2).map((t) => t.title).join(", ") : stats ? "Không có việc quá hạn" : ""}</span>
-          </div>
-          <div className="tile">
-            <span className="label">Đang làm</span>
-            <b>{stats ? stats.doing : "…"}</b>
-            <span className="sub">việc đang ở trạng thái “Đang làm”</span>
-          </div>
-          <div className="tile" title="Việc chưa xong, chưa có ngày lên lịch và chưa có hạn">
-            <span className="label">Chưa lên lịch</span>
-            <b>{stats ? stats.unscheduled : "…"}</b>
-            <span className="sub">việc chưa có ngày</span>
-          </div>
-        </div>
-      </section>
-
       <section className="row2 even">
         <div className="panel">
-          <h2>Tiến độ tuần này</h2>
+          <h2>Tiến độ tuần</h2>
           {!w || w.total === 0 ? (
             <p className="empty">Chưa có việc nào trong tuần này.</p>
           ) : (
@@ -106,6 +77,25 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
               ))}
             </ul>
           )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Công việc</h2>
+          <button className="link" onClick={() => goto("planner")}>Mở kế hoạch →</button>
+        </div>
+        <div className="tiles">
+          <div className="tile" title="Việc có ngày lên lịch hoặc hạn hoàn thành rơi vào ngày đang xem">
+            <span className="label">Việc trong ngày</span><b>{stats ? `${stats.onDayDone}/${stats.onDay.length}` : "…"}</b>
+            <span className="sub">{stats ? (stats.onDay.length === 0 ? "Chưa có việc" : "đã xong") : ""}</span>
+          </div>
+          <div className="tile" title="Việc chưa xong có hạn (hoặc ngày lên lịch) trước ngày đang xem">
+            <span className="label">Quá hạn</span><b className={stats && stats.overdue.length > 0 ? "down" : ""}>{stats ? stats.overdue.length : "…"}</b>
+            <span className="sub">{stats && stats.overdue.length > 0 ? stats.overdue.slice(0, 2).map((t) => t.title).join(", ") : stats ? "Không có việc quá hạn" : ""}</span>
+          </div>
+          <div className="tile"><span className="label">Đang làm</span><b>{stats ? stats.doing : "…"}</b><span className="sub">việc đang ở trạng thái “Đang làm”</span></div>
+          <div className="tile" title="Việc chưa xong, chưa có ngày lên lịch và chưa có hạn"><span className="label">Chưa lên lịch</span><b>{stats ? stats.unscheduled : "…"}</b><span className="sub">việc chưa có ngày</span></div>
         </div>
       </section>
     </>

@@ -4,7 +4,7 @@ import { api, errText } from "./api";
 import { dailyInsights } from "./insights";
 import GoalChart from "./GoalChart";
 import TaskDashboard from "./TaskDashboard";
-import { ActivityBar, Donut, FocusWindows, TopSites } from "./widgets";
+import { ActivityBar, Donut, TopSites } from "./widgets";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
 
@@ -31,7 +31,7 @@ export default function Today({
   day: Day | null;
   isToday: boolean;
   onChanged: () => void;
-  goto: (p: "planner" | "rules") => void;
+  goto: (p: "planner" | "log") => void;
   notify: (m: string) => void;
 }) {
   const state = status?.state ?? "running";
@@ -46,6 +46,8 @@ export default function Today({
 
   return (
     <>
+      <TaskDashboard day={day} goto={goto} />
+
       <section className="cards">
         <div className="card">
           <span className="label">Thời gian hoạt động</span>
@@ -65,48 +67,11 @@ export default function Today({
         <div className="card">
           <span className="label">Tiến độ mục tiêu</span>
           <span className="big">{day?.goal_percent != null ? `${Math.round(day.goal_percent)}%` : "—"}</span>
-          {day?.goal_percent != null ? (
-            <span className="progress" aria-hidden><i style={{ width: `${Math.min(100, day.goal_percent)}%` }} /></span>
-          ) : (
-            <button className="link left" onClick={() => goto("rules")}>Đặt thời gian cho từng chủ đề</button>
-          )}
+          {day?.goal_percent != null ? <span className="progress" aria-hidden><i style={{ width: `${Math.min(100, day.goal_percent)}%` }} /></span> : <button className="link left" onClick={() => goto("log")}>Mở phân loại hoạt động</button>}
         </div>
       </section>
 
-      <TaskDashboard day={day} goto={goto} />
-
-      <section className="panel">
-        <h2>Chỉ số hiệu quả</h2>
-        <div className="tiles">
-          <div className="tile" title="Phần thời gian tập trung nằm trong các phiên liên tục từ 25 phút trở lên (chen ngang dưới 1 phút được bỏ qua)">
-            <span className="label">Deep Work</span>
-            <b>{m ? fmtDuration(m.deep_ms) : "…"}</b>
-            <span className="sub">{m ? `${m.deep_sessions.length} phiên` : ""}</span>
-          </div>
-          <div className="tile" title="Tổng thời gian ở các nhóm loại “Xao nhãng”">
-            <span className="label">Xao nhãng</span>
-            <b>{m ? fmtDuration(m.distraction_ms) : "…"}</b>
-            <span className="sub">{m && m.total_ms > 0 ? `${Math.round((m.distraction_ms / m.total_ms) * 100)}% thời gian hoạt động` : ""}</span>
-          </div>
-          <div className="tile" title="Số lần chuyển sang nhóm việc khác giữa hai lần ghi nhận liên tiếp">
-            <span className="label">Đổi nhóm việc</span>
-            <b>{m ? `${m.switches} lần` : "…"}</b>
-            <span className="sub">{m?.switches_per_hour != null ? `${m.switches_per_hour.toFixed(1)} lần/giờ` : "Chưa đủ dữ liệu"}</span>
-          </div>
-          <div className="tile" title="Số đoạn liên tục ở nhóm loại “Có giá trị”; phiên đủ dài được tính là Deep Work">
-            <span className="label">Khung giờ tập trung</span>
-            <b>{m ? `${m.focus_runs.length} khung` : "…"}</b>
-            <span className="sub">{m ? `${m.focus_runs.filter((r) => r.deep).length} Deep Work` : ""}</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="panel">
-        <h2>Khung giờ tập trung trong ngày</h2>
-        {day ? <FocusWindows runs={day.metrics.focus_runs} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
-      </section>
-
-      <section className="row2">
+      <section className="row3">
         <div className="panel">
           <h2>Hoạt động trong ngày</h2>
           {day ? <ActivityBar blocks={day.blocks} cats={day.by_category} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
@@ -115,12 +80,16 @@ export default function Today({
           <h2>Phân bổ thời gian</h2>
           {day && day.total_ms > 0 ? <Donut items={day.by_category} total={day.total_ms} /> : <p className="empty">Chưa có dữ liệu.</p>}
         </div>
+        <div className="panel">
+          <h2>Thời gian theo Project</h2>
+          {day?.activity_breakdown?.length ? <ul className="tasklist">{day.activity_breakdown.map((a,i)=><li key={i}><span className="ttl">{a.project??a.category_name}</span><small>{fmtDuration(a.ms)}</small></li>)}</ul> : <p className="empty">Chưa có dữ liệu.</p>}
+        </div>
       </section>
 
       <section className="row3">
         <div className="panel">
           <h2>Progress</h2>
-          {day ? <GoalChart goals={day.goals} goGoals={() => goto("rules")} /> : <p className="empty">…</p>}
+          {day ? <GoalChart goals={day.goals} goGoals={() => goto("log")} /> : <p className="empty">…</p>}
         </div>
         <div className="panel insight">
           <h2>Nhận xét trong ngày</h2>
@@ -137,7 +106,7 @@ export default function Today({
         </div>
         <div className="panel">
           <div className="panel-head">
-            <h2>Ưu tiên trong ngày</h2>
+          <h2>Checklist</h2>
             <button className="link" onClick={() => goto("planner")}>Xem tất cả →</button>
           </div>
           {day && day.tasks.length === 0 && <p className="empty">Chưa có việc nào. Thêm ở mục Kế hoạch.</p>}

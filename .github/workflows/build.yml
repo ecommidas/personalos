@@ -7,6 +7,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
@@ -27,7 +31,9 @@ jobs:
       - run: npm run test:tz --prefix cloudflare
       - run: npm run test:recur --prefix cloudflare
       - run: npm run test:reminders --prefix cloudflare
+      - run: npm run test:availability --prefix cloudflare
       - run: npm run web:build --prefix cloudflare
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri build -- --no-bundle
       - uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,17 @@
+# Thời gian | Tên | Loại | Giới hạn phút | Ngữ cảnh | Ngày (all hoặc 1–7)
+06:00-06:30 | Dậy và vệ sinh cá nhân, rảnh 10–15 phút | low_focus | 10 | any | all
+06:30-07:15 | Chăm bé và chuẩn bị ăn sáng | locked | - | any | all
+07:20-08:00 | Rảnh tập trung | deep_work | - | any | all
+08:00-09:00 | Chăm bé và chuẩn bị ăn sáng | locked | - | any | all
+09:00-10:30 | Chơi ở nhà, tối đa 60 phút gián đoạn | low_focus | 60 | home | all
+09:00-10:30 | Ra ngoài, có thể nghe tiếng Anh | passive | - | outside | all
+10:30-11:00 | Chuẩn bị bữa trưa | locked | - | any | all
+11:00-11:30 | Rảnh tay | flexible | - | any | all
+11:30-13:30 | Chăm bé, tối đa 3 block 5–10 phút | low_focus | 30 | any | all
+13:30-14:00 | Ru bé ngủ, ăn và nghỉ trưa | locked | - | any | all
+14:00-16:00 | Rảnh tập trung | deep_work | - | any | all
+16:00-17:30 | Chăm và tắm bé, 1–2 block ngắn | low_focus | 20 | any | all
+17:30-19:30 | Tắm và nấu cơm, 1–2 block ngắn | low_focus | 20 | any | all
+19:30-21:00 | Cho bé ăn, 3 block ngắn | low_focus | 30 | any | all
+21:00-24:00 | Theo dõi mint NFT tự động, ít tập trung | low_focus | 30 | any | all
+00:00-00:30 | Theo dõi mint NFT tiếp | low_focus | 10 | any | all

@@ -74,7 +74,18 @@ export type TaskCard = {
   recur: string | null;
   /** "HH:MM" hoặc rỗng: giờ nhắc trên iPhone vào ngày của việc. */
   remind_time: string;
+  scheduling_type: "deep_work" | "flexible" | "micro";
+  priority: "high" | "medium" | "low";
+  min_session_minutes: number;
+  max_session_minutes: number;
+  max_sessions_per_day: number;
+  completed_minutes: number;
+  execution_mode: "scheduled" | "background";
+  work_category: "proactive" | "reactive" | "active" | "preactive";
 };
+export type ProjectPeriodSummary = {project:string;completed_minutes:number;tasks_completed:number};
+export type ProjectMilestone = {id:string;project:string;title:string;due_date:string;done:boolean};
+export type WorkCategory = "proactive" | "reactive" | "active" | "preactive";
 /** "todo" | "doing" | "done", hoặc tên cột tự đặt trên Bảng. */
 export type SyncStatus = {
   enabled: boolean;
@@ -121,8 +132,21 @@ export type RoutineInput = {
 };
 export type TaskItem = { id: string; title: string; done: boolean };
 export type TaskDetail = { card: TaskCard; items: TaskItem[] };
+export type AppliedSchedule = { run_id:string; day:string; sessions_created:number; task_links_created:number; preserved_sessions:number };
+export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; done:boolean; tasks:{task_id:string;title:string;minutes:number;section:string}[] };
+export type HorizonPreview = { day:string; days:number; context:"home"|"outside"|null; previews:SchedulerPreview[]; remaining:SchedulerPreview["unscheduled"] };
+export type SchedulerPreview = {
+  day: string; context: "home" | "outside" | null;
+  choices: {start_time:string;end_time:string;context:"home"|"outside"}[];
+  windows: {start_time:string;end_time:string;kind:string;available_minutes:number;capacity_minutes:number;allowed_task_types:string[]}[];
+  capacity_by_type: {deep_work:number;flexible:number;micro:number};
+  sessions: { start_time: string; end_time: string; duration_minutes: number; availability_type: string; scheduling_type: string; title: string; tasks: { task_id: string; title: string; minutes: number; section:string }[] }[];
+  unscheduled: { task_id: string; title: string; requested_minutes: number; scheduled_minutes: number; remaining_minutes: number; reason: string }[];
+  warnings: string[];
+  summary: { available_minutes: number; allocated_minutes: number; remaining_minutes: number; fixed_minutes: number; scheduled_tasks: number; unscheduled_tasks: number };
+};
 export type PlanRow = { category_id: string | null; name: string; color: string; planned_ms: number; actual_ms: number };
-export type GoalRow = { scope: string; id: string; category_id: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
+export type GoalRow = { scope: string; id: string; category_id: string; project_name: string; name: string; color: string; kind: string; period: "day" | "week"; target_ms: number; actual_ms: number; limit: boolean };
 export type ReportDay = {
   date: string;
   day_start_ms: number;
@@ -177,6 +201,7 @@ export type Day = {
   total_ms: number;
   prev_total_ms: number;
   by_category: CatTotal[];
+  activity_breakdown: {project:string|null;category_id:string|null;category_name:string;color:string;ms:number}[];
   top_sites: SiteTotal[];
   blocks: Block[];
   date: string;
@@ -203,6 +228,7 @@ export type Rule = {
   category_name: string;
   category_color: string;
   category_kind: string;
+  project_name: string | null;
   source: string;
   enabled: boolean;
 };
@@ -218,6 +244,7 @@ export type RuleInput = {
   mtype2?: string | null;
   pattern2?: string | null;
   category_id: string;
+  project_name?: string | null;
   enabled?: boolean;
 };
 
@@ -233,7 +260,7 @@ export type Scope = "row" | "url" | "domain" | "app_title" | "app";
 export type Feedback = { ids: string[]; app: string; title: string; url: string | null; category_id: string; scope: Scope; old_category_id: string | null };
 export type FeedbackItem = { ids: string[]; app: string; url: string | null; old_category_id: string | null };
 export type MultiFeedback = { items: FeedbackItem[]; category_id: string; scope: "row" | "url" | "domain" | "app" };
-export type BulkInput = { ids: string[]; category_id?: string | null; priority?: number | null; enabled?: boolean | null; delete?: boolean | null };
+export type BulkInput = { ids: string[]; category_id?: string | null; project_name?: string | null; priority?: number | null; enabled?: boolean | null; delete?: boolean | null };
 export type Settings = {
   idle_timeout_secs: number;
   heartbeat_secs: number;
@@ -286,9 +313,16 @@ export const api = {
   iosReport: (days: number) => invoke<IosReportDay[]>("get_ios_report", { days }),
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
-  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string }) => invoke<string>("save_task", { task }),
+  projectPeriodSummary: (from:string,to:string) => invoke<ProjectPeriodSummary[]>("get_project_period_summary",{from,to}),
+  projectMilestones: () => invoke<ProjectMilestone[]>("get_project_milestones"),
+  projectRanks: () => invoke<Record<string, number>>("get_project_ranks"),
+  setProjectRank: (project:string, rank:number) => invoke<void>("set_project_rank", {project,rank}),
+  saveProjectMilestone: (input:{id?:string|null;project:string;title:string;due_date:string;done:boolean}) => invoke<string>("save_project_milestone",{input}),
+  deleteProjectMilestone: (id:string) => invoke<void>("delete_project_milestone",{id}),
+  saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string; scheduling_type?: "deep_work" | "flexible" | "micro"; priority?: "high" | "medium" | "low"; min_session_minutes?: number; max_session_minutes?: number; max_sessions_per_day?: number; execution_mode?: "scheduled" | "background"; work_category?:WorkCategory }) => invoke<string>("save_task", { task }),
   dailyEventsForDay: (day: string) => invoke<DailyEvent[]>("get_daily_events", { day }),
   importDailyEvents: (events: DailyEventInput[]) => invoke<number>("import_daily_events", { events }),
+  syncAvailabilityDaily: (day:string, events:DailyEventInput[]) => invoke<number>("sync_availability_daily", {day,events}),
   setDailyEventDone: (id: string, done: boolean) => invoke<void>("set_daily_event_done", { id, done }),
   deleteDailyEvent: (id: string) => invoke<void>("delete_daily_event", { id }),
   routinesForDay: (day: string) => invoke<Routine[]>("get_routines_for_day", { day }),
@@ -304,10 +338,23 @@ export const api = {
   syncStatus: () => invoke<SyncStatus>("get_sync_status"),
   saveSyncConfig: (url: string, password: string | null, enabled: boolean) => invoke<void>("save_sync_config", { url, password, enabled }),
   syncNow: () => invoke<SyncSummary>("sync_now"),
+  previewHorizon: (day:string, days:number, context:"home"|"outside"|null) => invoke<HorizonPreview>("preview_schedule_horizon",{input:{day,days,context}}),
+  applyHorizon: (day:string, days:number, context:"home"|"outside"|null) => invoke<AppliedSchedule>("apply_schedule_horizon",{input:{day,days,context}}),
+  previewAutoSchedule: (day: string, context: "home" | "outside" | null, choices:SchedulerPreview["choices"]=[]) => invoke<SchedulerPreview>("preview_auto_schedule", { input: { day, context, choices } }),
+  applyAutoSchedule: (day:string, context:"home"|"outside"|null, choices:SchedulerPreview["choices"]=[]) => invoke<AppliedSchedule>("apply_auto_schedule",{input:{day,context,choices}}),
+  scheduleSessions: (day:string) => invoke<ScheduleSession[]>("get_schedule_sessions",{day}),
+  setScheduleSessionDone: (id:string,done:boolean) => invoke<void>("set_schedule_session_done",{id,done}),
+  setScheduleSessionLocked: (id:string,locked:boolean) => invoke<void>("set_schedule_session_locked",{id,locked}),
+  updateScheduleSessionTime: (id:string,startTime:string,endTime:string) => invoke<void>("update_schedule_session_time",{id,startTime,endTime}),
+  deleteScheduleSession: (id:string) => invoke<void>("delete_schedule_session",{id}),
+  availabilityConfig: () => invoke<string>("get_availability_config"),
+  saveAvailabilityConfig: (configJson: string) => invoke<void>("save_availability_config", { configJson }),
   boardColumns: () => invoke<string[]>("get_board_columns"),
   setBoardColumns: (cols: string[]) => invoke<void>("set_board_columns", { cols }),
   backupDatabase: () => invoke<string>("backup_database"),
   taskSections: () => invoke<string[]>("get_task_sections"),
+  manageProjects: (action:"create"|"rename"|"delete"|"set_topic",names:string[],newName:string|null=null,topic:string|null=null) => invoke<void>("manage_projects",{action,names,newName,topic}),
+  projectTopics: () => invoke<Record<string,string>>("get_project_topics"),
   overdueTasks: () => invoke<TaskCard[]>("get_overdue_tasks"),
   taskDetail: (id: string) => invoke<TaskDetail>("get_task_detail", { id }),
   moveTask: (id: string, date: string | null) => invoke<void>("move_task", { id, date }),
@@ -324,7 +371,7 @@ export const api = {
   aiClassify: (days: number) => invoke<AiRun>("ai_classify", { days }),
   diagnoseUrls: () => invoke<string>("diagnose_urls"),
   aiTest: () => invoke<string>("ai_test"),
-  aiAccept: (items: { key: string; category_id: string }[]) => invoke<string>("ai_accept", { items }),
+  aiAccept: (items: { key: string; category_id: string; project_name?: string | null }[]) => invoke<string>("ai_accept", { items }),
   aiReject: (keys: string[]) => invoke<string>("ai_reject", { keys }),
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),

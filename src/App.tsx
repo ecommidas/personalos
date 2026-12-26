@@ -10,37 +10,36 @@ import ReportsPage from "./ReportsPage";
 import IosImportPage from "./IosImportPage";
 import IosReportsPage from "./IosReportsPage";
 
-type Page = "today" | "timeline" | "planner" | "reports" | "rules" | "settings" | "ios-import";
+type Page = "today" | "log" | "planner" | "reports" | "settings" | "ios-import";
+type LogTab = "log" | "classification" | "unclassified";
 
 const NAV: Record<Device, { id: Page; label: string }[]> = {
   windows: [
-    { id: "today", label: "Hôm nay" },
+    { id: "today", label: "Dashboard" },
     { id: "planner", label: "Kế hoạch" },
     { id: "reports", label: "Báo cáo" },
-    { id: "rules", label: "Chủ đề & Phân loại" },
-    { id: "timeline", label: "LOG" },
+    { id: "log", label: "LOG" },
     { id: "settings", label: "Cài đặt" },
   ],
   ios: [
-    { id: "today", label: "Hôm nay" },
+    { id: "today", label: "Dashboard" },
     { id: "ios-import", label: "Nhập dữ liệu" },
     { id: "planner", label: "Kế hoạch" },
     { id: "reports", label: "Báo cáo" },
-    { id: "rules", label: "Chủ đề & Phân loại" },
+    { id: "log", label: "LOG" },
     { id: "settings", label: "Cài đặt" },
   ],
 };
 
 const TITLES: Partial<Record<Page, string>> = {
-  rules: "Chủ đề & Phân loại",
+  log: "LOG",
   settings: "Cài đặt",
-  timeline: "LOG",
   planner: "Kế hoạch",
   reports: "Báo cáo",
   "ios-import": "Nhập dữ liệu iPhone",
 };
 const SUBTITLES: Partial<Record<Page, string>> = {
-  rules: "Chủ đề, thời gian mục tiêu và quy tắc phân loại (dùng chung Windows và iPhone)",
+  log: "Lịch sử hoạt động, phân loại và mục chưa phân loại",
   settings: "Cấu hình theo dõi, URL và AI",
   reports: "So sánh hiệu quả giữa các ngày",
   planner: "Daily: lịch theo giờ · Project: tiến trình dự án · All: toàn bộ công việc",
@@ -70,6 +69,7 @@ function loadDevice(): Device {
 export default function App() {
   const [device, setDeviceState] = useState<Device>(loadDevice);
   const [page, setPage] = useState<Page>("today");
+  const [logTab, setLogTab] = useState<LogTab>("log");
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState<Status | null>(null);
   const [day, setDay] = useState<Day | null>(null);
@@ -142,7 +142,7 @@ export default function App() {
   const isToday = offset === 0;
   const dateMs = day?.day_start_ms ?? Date.now() + offset * 86400000;
   const ios = device === "ios";
-  const showDayNav = page === "today" || (page === "timeline" && !ios);
+  const showDayNav = page === "today" || (page === "log" && logTab === "log" && !ios);
 
   const title =
     page === "reports" ? (ios ? "Báo cáo iPhone" : "Báo cáo")
@@ -206,7 +206,7 @@ export default function App() {
 
           {error && <div className="error">Không đọc được dữ liệu từ agent: {error}</div>}
 
-          {page === "today" && <Today status={status} day={day} isToday={isToday} onChanged={changed} goto={(p) => setPage(p)} notify={notify} />}
+          {page === "today" && <Today status={status} day={day} isToday={isToday} onChanged={changed} goto={(p) => { if (p === "log") setLogTab("classification"); setPage(p); }} notify={notify} />}
           {page === "ios-import" && (
             <IosImportPage
               key={importDay}
@@ -217,8 +217,15 @@ export default function App() {
           )}
           {page === "planner" && <PlannerPage onChanged={refreshDay} notify={notify} />}
           {page === "reports" && (ios ? <IosReportsPage notify={notify} /> : <ReportsPage notify={notify} />)}
-          {page === "timeline" && !ios && <Timeline day={day} onChanged={refreshDay} notify={notify} />}
-          {page === "rules" && <RulesPage key={device} scope={device} onChanged={changed} notify={notify} />}
+          {page === "log" && <>
+            <div className="tabs" role="tablist" aria-label="LOG">
+              <button role="tab" aria-selected={logTab === "log"} className={logTab === "log" ? "tab on" : "tab"} onClick={() => setLogTab("log")}>Log</button>
+              <button role="tab" aria-selected={logTab === "classification"} className={logTab === "classification" ? "tab on" : "tab"} onClick={() => setLogTab("classification")}>Phân loại</button>
+              <button role="tab" aria-selected={logTab === "unclassified"} className={logTab === "unclassified" ? "tab on" : "tab"} onClick={() => setLogTab("unclassified")}>Chưa phân loại</button>
+            </div>
+            {logTab === "log" && (ios ? <p className="hint">Nhật ký hoạt động chi tiết được ghi nhận trên máy tính.</p> : <Timeline day={day} onChanged={refreshDay} notify={notify} />)}
+            {logTab !== "log" && <RulesPage key={`${device}-${logTab}`} scope={device} tab={logTab} onChanged={changed} notify={notify} />}
+          </>}
           {page === "settings" && <SettingsPage notify={notify} />}
 
           {status && (

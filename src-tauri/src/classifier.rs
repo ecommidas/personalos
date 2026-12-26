@@ -149,14 +149,15 @@ pub fn compile_rule(
 }
 
 pub struct Classifier {
-    rules: Vec<(CompiledRule, String)>,
+    rules: Vec<(CompiledRule, String, Option<String>)>,
+    projects:Vec<(usize,Regex,String,String)>,
 }
 
 impl Classifier {
     pub fn load(conn: &Connection) -> Self {
         let mut rules = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
-            "SELECT match_field, match_type, pattern, match_field2, match_type2, pattern2, category_id
+            "SELECT match_field, match_type, pattern, match_field2, match_type2, pattern2, category_id, project_name
              FROM classification_rules
              WHERE enabled=1 AND deleted=0 AND category_id IS NOT NULL
              ORDER BY priority ASC, updated_at DESC, id ASC",
@@ -170,23 +171,52 @@ impl Classifier {
                     r.get::<_, Option<String>>(4)?,
                     r.get::<_, Option<String>>(5)?,
                     r.get::<_, String>(6)?,
+                    r.get::<_, Option<String>>(7)?,
                 ))
             });
             if let Ok(rows) = rows {
-                for (f1, t1, p1, f2, t2, p2, cat) in rows.flatten() {
+                for (f1, t1, p1, f2, t2, p2, cat, project) in rows.flatten() {
                     if let Ok(rule) = compile_rule(&f1, &t1, &p1, f2.as_deref(), t2.as_deref(), p2.as_deref()) {
-                        rules.push((rule, cat));
+                        rules.push((rule, cat, project));
                     }
                 }
             }
         }
-        Classifier { rules }
+        let mut projects=Vec::new();
+        if let Ok(links)=crate::planner::project_topics(conn){
+            let categories:std::collections::HashSet<String>=load_categories(conn).into_iter().map(|c|c.id).collect();
+            for (name,category) in links {
+                if name.trim().is_empty()||!categories.contains(&category){continue;}
+                // Short names only match the whole title to avoid accidental matches.
+                let escaped=regex::escape(&name);
+                let pattern=if name.chars().count()<3{format!("^{escaped}$")}else{format!(r"(?:^|[^\p{{L}}\p{{N}}_]){escaped}(?:$|[^\p{{L}}\p{{N}}_])")};
+                if let Ok(re)=RegexBuilder::new(&pattern).case_insensitive(true).build(){
+                    projects.push((name.chars().count(),re,name,category));
+                }
+            }
+        }
+        projects.sort_by(|a,b|b.0.cmp(&a.0));
+        Classifier { rules,projects }
     }
 
     /// Trả về id nhóm công việc, hoặc None nếu chưa có quy tắc nào khớp.
+    pub fn project_for_title(&self,title:&str)->Option<(&str,&str)>{
+        let mut matches=self.projects.iter().filter(|(_,re,_,_)|re.is_match(title.trim()));
+        let (length,_,name,category)=matches.next()?;
+        if matches.any(|(n,_,other,_)|n==length&&other!=name){return None;}
+        Some((name.as_str(),category.as_str()))
+    }
     pub fn classify(&self, app: &str, title: &str, url: Option<&str>) -> Option<String> {
         let ctx = Ctx::new(app, title, url);
-        self.rules.iter().find(|(r, _)| r.matches(&ctx)).map(|(_, c)| c.clone())
+        if let Some((_, category, _))=self.rules.iter().find(|(r, _, _)|r.matches(&ctx)){return Some(category.clone());}
+        self.project_for_title(title).map(|(_,category)|category.to_string())
+    }
+    pub fn project_for_activity(&self, app:&str, title:&str, url:Option<&str>)->Option<(&str,&str)> {
+        let ctx=Ctx::new(app,title,url);
+        if let Some((_,category,Some(project)))=self.rules.iter().find(|(rule,_,project)|project.is_some()&&rule.matches(&ctx)){
+            return Some((project.as_str(),category.as_str()));
+        }
+        self.project_for_title(title)
     }
 }
 
@@ -203,4 +233,25 @@ pub fn load_categories(conn: &Connection) -> Vec<Category> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod project_topic_tests {
+    use super::*;
+    #[test]
+    fn linked_project_names_match_titles_without_domain_guessing(){
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT);
+          CREATE TABLE classification_rules(id TEXT,match_field TEXT,match_type TEXT,pattern TEXT,match_field2 TEXT,match_type2 TEXT,pattern2 TEXT,category_id TEXT,project_name TEXT,enabled INTEGER,deleted INTEGER,priority INTEGER,updated_at INTEGER);
+          CREATE TABLE work_categories(id TEXT,name TEXT,color TEXT,kind TEXT,sort_order INTEGER,deleted INTEGER);
+          INSERT INTO work_categories VALUES('topic','Development','#123456','valuable',0,0);
+          INSERT INTO classification_rules VALUES('r1','domain','equals','example.com',NULL,NULL,NULL,'topic','PersonalOS',1,0,10,1);
+          INSERT INTO synced_settings VALUES('project_topics.v1','{\"PersonalOS\":\"topic\"}');").unwrap();
+        let clf=Classifier::load(&conn);
+        assert_eq!(clf.classify("editor","PersonalOS - editor",None).as_deref(),Some("topic"));
+        assert_eq!(clf.project_for_activity("browser","Project dashboard",Some("example.com/home")).map(|x|x.0),Some("PersonalOS"));
+        assert_eq!(clf.project_for_title("personalos: source").map(|x|x.0),Some("PersonalOS"));
+        assert!(clf.project_for_title("otherpersonalos").is_none());
+        assert!(clf.classify("browser","Other page",Some("https://personalos.example")).is_none());
+    }
 }

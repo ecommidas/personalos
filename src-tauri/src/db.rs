@@ -318,6 +318,132 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 17 {
+        // Auto Scheduler metadata; additive migration keeps all existing task data intact.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN scheduling_type TEXT NOT NULL DEFAULT 'flexible';
+             ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'medium';
+             ALTER TABLE tasks ADD COLUMN min_session_minutes INTEGER NOT NULL DEFAULT 25;
+             CREATE INDEX idx_tasks_scheduler ON tasks(deleted, done, due_date, priority, scheduling_type);
+             CREATE TABLE availability_templates (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+               start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+               weekdays TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,7]',
+               availability_type TEXT NOT NULL, capacity_minutes INTEGER,
+               allowed_task_types TEXT NOT NULL DEFAULT '[]', condition TEXT NOT NULL DEFAULT 'any',
+               enabled INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
+               active_from TEXT NOT NULL DEFAULT '', active_until TEXT NOT NULL DEFAULT '',
+               sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_availability_templates_updated ON availability_templates(updated_at);
+             CREATE TABLE availability_exceptions (
+               id TEXT PRIMARY KEY, device_id TEXT NOT NULL, day TEXT NOT NULL, action TEXT NOT NULL,
+               start_time TEXT NOT NULL DEFAULT '', end_time TEXT NOT NULL DEFAULT '',
+               availability_type TEXT NOT NULL DEFAULT 'locked', capacity_minutes INTEGER,
+               allowed_task_types TEXT NOT NULL DEFAULT '[]', condition TEXT NOT NULL DEFAULT 'any',
+               note TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_availability_exceptions_day ON availability_exceptions(day);
+             CREATE INDEX idx_availability_exceptions_updated ON availability_exceptions(updated_at);
+             PRAGMA user_version = 17;"
+        )?;
+        tx.commit()?;
+    }
+    if version < 18 {
+        // Execution Mode: separate automated/background work from user-scheduled tasks.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'scheduled';
+             CREATE INDEX idx_tasks_execution_mode ON tasks(execution_mode, deleted, status);
+             PRAGMA user_version = 18;"
+        )?;
+        tx.commit()?;
+    }
+    if version < 19 {
+        // Generated/manual schedule sessions are separate from Project Tasks and Daily Events.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE schedule_sessions (
+                id TEXT PRIMARY KEY, task_id TEXT REFERENCES tasks(id),
+                day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+                duration_minutes INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'scheduler',
+                locked INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+             );
+             CREATE INDEX idx_schedule_sessions_day ON schedule_sessions(day, deleted, start_time);
+             CREATE INDEX idx_schedule_sessions_task ON schedule_sessions(task_id, deleted);
+             CREATE TABLE schedule_session_tasks (
+                session_id TEXT NOT NULL REFERENCES schedule_sessions(id),
+                task_id TEXT NOT NULL REFERENCES tasks(id), minutes INTEGER NOT NULL,
+                PRIMARY KEY(session_id, task_id)
+             );
+             CREATE TABLE schedule_runs (
+                id TEXT PRIMARY KEY, day TEXT NOT NULL, context TEXT,
+                algorithm_version INTEGER NOT NULL DEFAULT 1, applied_at INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0
+             );
+             ALTER TABLE schedule_sessions ADD COLUMN run_id TEXT REFERENCES schedule_runs(id);
+             PRAGMA user_version = 19;"
+        )?;
+        tx.commit()?;
+    }
+    if version < 20 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS schedule_session_tasks (
+                session_id TEXT NOT NULL REFERENCES schedule_sessions(id),
+                task_id TEXT NOT NULL REFERENCES tasks(id), minutes INTEGER NOT NULL,
+                PRIMARY KEY(session_id, task_id)
+             );
+             PRAGMA user_version = 20;"
+        )?;
+        tx.commit()?;
+    }
+    if version < 21 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE tasks ADD COLUMN max_session_minutes INTEGER NOT NULL DEFAULT 180;
+            ALTER TABLE tasks ADD COLUMN max_sessions_per_day INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE schedule_sessions ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
+            PRAGMA user_version = 21;")?;
+        tx.commit()?;
+    }
+    if version < 22 {
+        let tx=conn.unchecked_transaction()?;
+        let raw:Option<String>=tx.query_row("SELECT value FROM synced_settings WHERE key='project_topics.v1'",[],|r|r.get(0)).ok();
+        let links:std::collections::HashMap<String,String>=raw.and_then(|s|serde_json::from_str(&s).ok()).unwrap_or_default();
+        for (project,topic) in links {
+            tx.execute("UPDATE tasks SET category_id=?1,updated_at=?2 WHERE section=?3 AND deleted=0
+                AND EXISTS(SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0)",
+                params![topic,now_ms(),project])?;
+        }
+        tx.execute_batch("PRAGMA user_version=22;")?;
+        tx.commit()?;
+    }
+    if version < 23 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE classification_rules ADD COLUMN project_name TEXT; PRAGMA user_version=23;")?;
+        let raw: Option<String> = tx.query_row("SELECT value FROM synced_settings WHERE key='project_topics.v1'", [], |r| r.get(0)).ok();
+        let links: std::collections::HashMap<String,String> = raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let mut by_topic: std::collections::HashMap<String,Vec<String>> = std::collections::HashMap::new();
+        for (project,topic) in links { by_topic.entry(topic).or_default().push(project); }
+        for (topic,projects) in by_topic {
+            if projects.len()==1 {
+                tx.execute("UPDATE classification_rules SET project_name=?1 WHERE category_id=?2 AND project_name IS NULL",params![projects[0],topic])?;
+            }
+        }
+        tx.commit()?;
+    }
+    if version < 24 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN work_category TEXT NOT NULL DEFAULT 'reactive';
+             UPDATE tasks SET work_category=CASE scheduling_type WHEN 'deep_work' THEN 'proactive' WHEN 'micro' THEN 'active' ELSE 'reactive' END;
+             PRAGMA user_version=24;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

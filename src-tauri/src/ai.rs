@@ -466,6 +466,8 @@ pub fn read_screen_time(sh: &Shared, images: Vec<ImageIn>) -> Result<ScreenRead,
 pub struct AcceptItem {
     pub key: String,
     pub category_id: String,
+    #[serde(default)]
+    pub project_name: Option<String>,
 }
 
 /// Chấp nhận gợi ý: tạo quy tắc thật (một quy tắc nhiều giá trị cho mỗi cặp loại + nhóm) rồi đánh dấu đã nhận.
@@ -475,7 +477,7 @@ pub fn accept(sh: &Shared, items: Vec<AcceptItem>) -> Result<String, String> {
     }
     let conn = lock_db(sh);
     let now = db::now_ms();
-    let mut groups: HashMap<(String, String), Vec<String>> = HashMap::new();
+    let mut groups: HashMap<(String, String, Option<String>), Vec<String>> = HashMap::new();
     for it in &items {
         let (kind, name) = it.key.split_once(':').ok_or("Khóa gợi ý không hợp lệ")?;
         if kind != "domain" && kind != "app" {
@@ -488,15 +490,18 @@ pub fn accept(sh: &Shared, items: Vec<AcceptItem>) -> Result<String, String> {
         if ok.is_none() {
             return Err("Nhóm công việc không tồn tại".into());
         }
-        groups.entry((kind.to_string(), it.category_id.clone())).or_default().push(name.to_string());
+        if let Some(project)=it.project_name.as_deref(){
+            if !crate::planner::list_sections_conn(&conn)?.iter().any(|p|p==project){return Err("Project không tồn tại".into());}
+        }
+        groups.entry((kind.to_string(), it.category_id.clone(), it.project_name.clone())).or_default().push(name.to_string());
     }
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let mut rules = 0;
-    for ((kind, cat), names) in &groups {
+    for ((kind, cat, project), names) in &groups {
         tx.execute(
-            "INSERT INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,category_id,source,enabled,created_at,updated_at)
-             VALUES(?1,?2,?3,50,?4,'equals',?5,?6,'ai',1,?7,?7)",
-            params![uuid::Uuid::new_v4().to_string(), sh.device_id, format!("{kind}: {} giá trị (AI)", names.len()), kind, names.join("\n"), cat, now],
+            "INSERT INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,category_id,project_name,source,enabled,created_at,updated_at)
+             VALUES(?1,?2,?3,50,?4,'equals',?5,?6,?7,'ai',1,?8,?8)",
+            params![uuid::Uuid::new_v4().to_string(), sh.device_id, format!("{kind}: {} giá trị (AI)", names.len()), kind, names.join("\n"), cat, project, now],
         )
         .map_err(|e| e.to_string())?;
         rules += 1;

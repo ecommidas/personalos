@@ -58,6 +58,7 @@ function TaskRow({ t, store, counts, cats, onOpen, onStatus, day, card = false }
         <span className="tmeta">
           {c && <Tag name={c.name} color={c.color} />}
           {date && <span className={`m${over ? " over" : ""}`}><Icon name="calendar" />{date}</span>}
+          {t.execution_mode === "background" && <span className="m"><Icon name="cpu" />Background</span>}
           {t.est_minutes > 0 && <span className="m"><Icon name="clock" />{minutesText(t.est_minutes)}</span>}
           {sub && sub.total > 0 && <span className="m"><Icon name="subtasks" />{sub.done}/{sub.total}</span>}
           {t.recur && parseRule(t.recur) && <span className="m"><Icon name="repeat" />{describeRule(parseRule(t.recur)!)}</span>}

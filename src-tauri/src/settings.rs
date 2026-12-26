@@ -62,7 +62,7 @@ impl Default for Settings {
             ai_model: String::new(),
             ai_daily_limit: 20,
             ai_auto_run: false,
-            focus_window_min_minutes: 10,
+            focus_window_min_minutes: 30,
             deep_work_min_minutes: 25,
             deep_work_tolerance_secs: 60,
             deep_work_gap_secs: 120,

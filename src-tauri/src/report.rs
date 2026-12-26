@@ -99,7 +99,7 @@ pub struct ReportDay {
 
 pub fn metric_params(s: &Settings) -> metrics::Params {
     metrics::Params {
-        focus_min_ms: (s.focus_window_min_minutes * 60_000) as i64,
+        focus_min_ms: (s.focus_window_min_minutes.max(30) * 60_000) as i64,
         deep_min_ms: (s.deep_work_min_minutes * 60_000) as i64,
         tolerance_ms: (s.deep_work_tolerance_secs * 1000) as i64,
         gap_ms: (s.deep_work_gap_secs * 1000) as i64,

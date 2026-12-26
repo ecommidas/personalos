@@ -15,14 +15,14 @@ type LogTab = "log" | "classification" | "unclassified";
 
 const NAV: Record<Device, { id: Page; label: string }[]> = {
   windows: [
-    { id: "today", label: "Hôm nay" },
+    { id: "today", label: "Dashboard" },
     { id: "planner", label: "Kế hoạch" },
     { id: "reports", label: "Báo cáo" },
     { id: "log", label: "LOG" },
     { id: "settings", label: "Cài đặt" },
   ],
   ios: [
-    { id: "today", label: "Hôm nay" },
+    { id: "today", label: "Dashboard" },
     { id: "ios-import", label: "Nhập dữ liệu" },
     { id: "planner", label: "Kế hoạch" },
     { id: "reports", label: "Báo cáo" },

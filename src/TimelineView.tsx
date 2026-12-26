@@ -39,6 +39,7 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
   const [periodAnchor,setPeriodAnchor]=useState(()=>fromYmd(today));
   const [periodSummary,setPeriodSummary]=useState<Record<string,ProjectPeriodSummary>>({});
   const [milestones,setMilestones]=useState<ProjectMilestone[]>([]);
+  const [projectRanks,setProjectRanks]=useState<Record<string,number>>({});
   const [milestoneDraft,setMilestoneDraft]=useState<{id?:string;project:string;title:string;due_date:string;done?:boolean}|null>(null);
   const [milestoneBusy,setMilestoneBusy]=useState(false);
   const [renaming,setRenaming]=useState<{from:string;to:string}|null>(null);
@@ -83,6 +84,8 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
   },[today,periodMode,periodAnchor]);
   const loadMilestones=async()=>{try{setMilestones(await api.projectMilestones());}catch{setMilestones([]);}};
   useEffect(()=>{void loadMilestones();},[]);
+  useEffect(()=>{let live=true;api.projectRanks().then(r=>{if(live)setProjectRanks(r);}).catch(()=>{});return()=>{live=false;};},[sections]);
+  const changeRank=(project:string,rank:number)=>{setProjectRanks(r=>({...r,[project]:rank}));void run(async()=>{await api.setProjectRank(project,rank);});};
   const saveMilestone=async()=>{
     if(!milestoneDraft||!milestoneDraft.title.trim())return;
     setMilestoneBusy(true);
@@ -194,7 +197,7 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
         </div>
         {projectSummary.length===0?<p>Chưa có Project.</p>:<div className="project-overview-grid">
           {projectSummary.map(p=><article className="project-summary-card" key={p.name}>
-            <div className="project-summary-title"><b>{p.name}</b></div>
+            <div className="project-summary-title"><b>{p.name}</b><label>Rank <select aria-label={`Rank Project ${p.name}`} value={projectRanks[p.name]??5} onChange={e=>changeRank(p.name,Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}{i===0?" · cao nhất":""}</option>)}</select></label></div>
             <div className="project-summary-stats">
               <span><b>{p.finished}/{p.tasks}</b><small>Task xong</small></span>
               <span><b>{Math.round(p.completed/60)}′</b><small>Đã ghi nhận tổng</small></span>

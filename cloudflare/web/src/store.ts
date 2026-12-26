@@ -84,7 +84,10 @@ export interface Task {
   scheduling_type: "deep_work" | "flexible" | "micro";
   priority: "high" | "medium" | "low";
   min_session_minutes: number;
+  max_session_minutes: number;
+  max_sessions_per_day: number;
   execution_mode: "scheduled" | "background";
+  work_category: "proactive" | "reactive" | "active" | "preactive";
 }
 export interface Item { id: string; task_id: string; title: string; done: boolean; sort_order: number }
 export interface Category { id: string; name: string; color: string | null; kind: string; sort_order: number }
@@ -342,6 +345,15 @@ export class Store {
   sections(): string[] {
     return [...new Set(this.tasks().map((t) => t.section).filter((s) => s !== ""))].sort((a, b) => a.localeCompare(b, "vi"));
   }
+  projectRanks(): Record<string, number> {
+    const row=this.recs.get(key("setting","project_ranks.v1"));
+    try { const value=JSON.parse(String(row?.payload.value??"{}")); return value&&typeof value==="object"?value as Record<string,number>:{}; } catch { return {}; }
+  }
+  setProjectRank(project:string,rank:number):void {
+    if(!project.trim())return;
+    const ranks={...this.projectRanks(),[project]:Math.max(1,Math.min(10,Math.round(rank)))};
+    this.save("setting","project_ranks.v1",{key:"project_ranks.v1",value:JSON.stringify(ranks),created_at:this.now()});
+  }
   /** Thứ tự cột: Chưa làm, Đang làm, các cột tự thêm (từ cấu hình hoặc đang có việc), Đã xong. */
   statuses(): string[] {
     let custom: string[] = [];
@@ -491,7 +503,7 @@ export class Store {
       status, section: p.section ?? "", done: status === "done" ? 1 : 0, done_at: status === "done" ? this.now() : null,
       sort_order: p.sort_order ?? maxOrder + 10, notes: p.notes ?? null, created_at: this.now(),
       recur: p.recur || null, series_id: p.recur ? id : null, remind_time: p.remind_time ?? "",
-      scheduling_type: p.scheduling_type ?? "flexible", execution_mode: p.execution_mode ?? "scheduled", priority: p.priority ?? "medium", min_session_minutes: p.min_session_minutes ?? 25,
+      scheduling_type: p.scheduling_type ?? "flexible", work_category:p.work_category??"reactive", execution_mode: p.execution_mode ?? "scheduled", priority: p.priority ?? "medium", min_session_minutes: p.min_session_minutes ?? 25, max_session_minutes:p.max_session_minutes??180, max_sessions_per_day:p.max_sessions_per_day??0,
     });
     return id;
   }
@@ -539,7 +551,7 @@ export class Store {
       planned_date: shiftDate(planned, shift), start_date: shiftDate(start, shift), due_date: shiftDate(due, shift),
       status: "todo", section: r.payload.section ?? "", done: 0, done_at: null, sort_order: r.payload.sort_order ?? 0, notes: r.payload.notes ?? null,
       created_at: this.now(), recur: r.payload.recur, series_id: series, remind_time: r.payload.remind_time ?? "",
-      scheduling_type: r.payload.scheduling_type ?? "flexible", priority: r.payload.priority ?? "medium", min_session_minutes: r.payload.min_session_minutes ?? 25,
+      scheduling_type: r.payload.scheduling_type ?? "flexible", work_category:r.payload.work_category??"reactive", priority: r.payload.priority ?? "medium", min_session_minutes: r.payload.min_session_minutes ?? 25, max_session_minutes:r.payload.max_session_minutes??180,max_sessions_per_day:r.payload.max_sessions_per_day??0,
     });
     this.items(id).forEach((it, i) =>
       this.save("task_item", `${newId}:${i}`, { origin_device: this.deviceId, task_id: newId, title: it.title, done: 0, sort_order: it.sort_order, created_at: this.now() }),
@@ -584,9 +596,12 @@ function taskOf(r: Rec): Task {
     series_id: (p.series_id as string | null) ?? null,
     remind_time: String(p.remind_time ?? ""),
     scheduling_type: (["deep_work", "flexible", "micro"].includes(String(p.scheduling_type)) ? p.scheduling_type : "flexible") as Task["scheduling_type"],
+    work_category: (["proactive","reactive","active","preactive"].includes(String(p.work_category)) ? p.work_category : "reactive") as Task["work_category"],
     execution_mode: (["scheduled", "background"].includes(String(p.execution_mode)) ? p.execution_mode : "scheduled") as Task["execution_mode"],
     priority: (["high", "medium", "low"].includes(String(p.priority)) ? p.priority : "medium") as Task["priority"],
     min_session_minutes: Math.max(5, Math.min(180, Number(p.min_session_minutes ?? 25))),
+    max_session_minutes: Math.max(5,Math.min(180,Number(p.max_session_minutes??180))),
+    max_sessions_per_day: Math.max(0,Math.min(12,Number(p.max_sessions_per_day??0))),
   };
 }
 

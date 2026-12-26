@@ -68,6 +68,8 @@ pub struct TaskInput {
     /// "scheduled" | "background"; None = giữ nguyên khi cập nhật.
     #[serde(default)]
     pub execution_mode: Option<String>,
+    #[serde(default)]
+    pub work_category: Option<String>,
 }
 
 pub const STATUSES: [&str; 3] = ["todo", "doing", "done"];
@@ -157,6 +159,9 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
     if t.scheduling_type.as_deref().is_some_and(|v| !["deep_work", "flexible", "micro"].contains(&v)) {
         return Err("Loại công việc không hợp lệ".into());
     }
+    if t.work_category.as_deref().is_some_and(|v| !["proactive", "reactive", "active", "preactive"].contains(&v)) {
+        return Err("Phân loại công việc không hợp lệ".into());
+    }
     if t.priority.as_deref().is_some_and(|v| !["high", "medium", "low"].contains(&v)) {
         return Err("Mức ưu tiên không hợp lệ".into());
     }
@@ -212,10 +217,11 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
                  priority = COALESCE(?14, priority),
                  min_session_minutes = COALESCE(?15, min_session_minutes),
                  execution_mode = COALESCE(?16, execution_mode),
-                 max_session_minutes = COALESCE(?17, max_session_minutes), max_sessions_per_day = COALESCE(?18, max_sessions_per_day)
+                 max_session_minutes = COALESCE(?17, max_session_minutes), max_sessions_per_day = COALESCE(?18, max_sessions_per_day),
+                 work_category = COALESCE(?19, work_category)
                  WHERE id=?6 AND deleted=0",
                 params![title, cat, t.est_minutes, t.planned_date, now, id, t.notes, t.section, start, due, t.recur, t.remind_time,
-                        t.scheduling_type, t.priority, t.min_session_minutes, t.execution_mode, t.max_session_minutes, t.max_sessions_per_day],
+                        t.scheduling_type, t.priority, t.min_session_minutes, t.execution_mode, t.max_session_minutes, t.max_sessions_per_day, t.work_category],
             )
             .map_err(|e| e.to_string())?;
             conn.execute("UPDATE tasks SET series_id = id WHERE id=?1 AND recur IS NOT NULL AND series_id IS NULL", [&id]).map_err(|e| e.to_string())?;
@@ -243,11 +249,12 @@ pub fn save_task(sh: &Shared, t: TaskInput) -> Result<String, String> {
                 return Err("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành".into());
             }
             conn.execute(
-                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,recur,remind_time,series_id,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,NULLIF(?13,''),?14,CASE WHEN ?13 <> '' THEN ?1 END,?15,?16,?17,?18,?19,?20,?8,?8)",
+                "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,sort_order,notes,section,start_date,due_date,recur,remind_time,series_id,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day,work_category,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,NULLIF(?9,''),?10,?11,?12,NULLIF(?13,''),?14,CASE WHEN ?13 <> '' THEN ?1 END,?15,?16,?17,?18,?19,?20,?21,?8,?8)",
                 params![id, sh.device_id, title, cat, t.est_minutes, t.planned_date, order, now, t.notes.clone().unwrap_or_default(), section, start, due, recur_s, t.remind_time.clone().unwrap_or_default(),
                         t.scheduling_type.clone().unwrap_or_else(|| "flexible".into()), t.priority.clone().unwrap_or_else(|| "medium".into()), t.min_session_minutes.unwrap_or(25),
-                        t.execution_mode.clone().unwrap_or_else(|| "scheduled".into()), t.max_session_minutes.unwrap_or(180), t.max_sessions_per_day.unwrap_or(0)],
+                        t.execution_mode.clone().unwrap_or_else(|| "scheduled".into()), t.max_session_minutes.unwrap_or(180), t.max_sessions_per_day.unwrap_or(0),
+                        t.work_category.clone().unwrap_or_else(|| "reactive".into())],
             )
             .map_err(|e| e.to_string())?;
             if let Some(st) = &t.status {
@@ -286,16 +293,16 @@ fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(
 /// và việc đã bị xóa thì không bị tạo lại.
 fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
     #[allow(clippy::type_complexity)]
-    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String, String, String, i64, String, i64, i64)> = conn
+    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String, String, String, i64, String, i64, i64, String)> = conn
         .query_row(
-            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day
+            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, work_category
              FROM tasks WHERE id=?1 AND deleted=0",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?, r.get(19)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day)) = row else { return Ok(()) };
+    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, work_category)) = row else { return Ok(()) };
     let Some(rule) = recur_s.as_deref().and_then(recur::parse) else { return Ok(()) };
     let anchor_s = if !due.is_empty() { &due } else { &planned };
     let Ok(anchor) = NaiveDate::parse_from_str(anchor_s, "%Y-%m-%d") else { return Ok(()) };
@@ -312,9 +319,9 @@ fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
         return Ok(());
     }
     conn.execute(
-        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?21)",
-        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, now],
+        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day,work_category,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?22)",
+        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, work_category, now],
     )
     .map_err(|e| e.to_string())?;
     // Danh sách việc con được chép sang (chưa tick), với mã cũng suy ra được.
@@ -401,6 +408,7 @@ pub struct TaskCard {
     pub max_sessions_per_day: i64,
     pub completed_minutes: i64,
     pub execution_mode: String,
+    pub work_category: String,
 }
 
 #[derive(Serialize)]
@@ -504,7 +512,7 @@ const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0),
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1),
     t.status, t.section, t.start_date, t.due_date, t.sort_order, t.recur, t.remind_time, t.scheduling_type, t.priority, t.min_session_minutes, t.execution_mode, t.max_session_minutes, t.max_sessions_per_day,
-    (SELECT COALESCE(SUM(sst.minutes),0) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0 AND ss.done=1)
+    (SELECT COALESCE(SUM(sst.minutes),0) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0 AND ss.done=1), t.work_category
     FROM tasks t LEFT JOIN work_categories c ON c.id = t.category_id AND c.deleted = 0";
 
 fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
@@ -535,6 +543,7 @@ fn card_of(r: &rusqlite::Row) -> rusqlite::Result<TaskCard> {
         max_session_minutes: r.get(22)?,
         max_sessions_per_day: r.get(23)?,
         completed_minutes: r.get(24)?,
+        work_category: r.get(25)?,
     })
 }
 
@@ -807,6 +816,22 @@ pub fn list_sections(sh: &Shared) -> Vec<String> {
 
 const PROJECT_SECTIONS_KEY:&str="project_sections.v1";
 const PROJECT_TOPICS_KEY:&str="project_topics.v1";
+const PROJECT_RANKS_KEY:&str="project_ranks.v1";
+pub fn project_ranks(conn:&Connection)->Result<HashMap<String,i64>,String>{
+    let raw:Option<String>=conn.query_row("SELECT value FROM synced_settings WHERE key=?1",[PROJECT_RANKS_KEY],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    Ok(raw.and_then(|s|serde_json::from_str::<HashMap<String,i64>>(&s).ok()).unwrap_or_default().into_iter().map(|(k,v)|(k,v.clamp(1,10))).collect())
+}
+fn save_project_ranks(conn:&Connection,ranks:&HashMap<String,i64>,now:i64)->Result<(),String>{
+    let json=serde_json::to_string(ranks).map_err(|e|e.to_string())?;
+    conn.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",params![PROJECT_RANKS_KEY,json,now]).map_err(|e|e.to_string())?;
+    Ok(())
+}
+pub fn get_project_ranks(sh:&Shared)->Result<HashMap<String,i64>,String>{project_ranks(&lock_db(sh))}
+pub fn set_project_rank(sh:&Shared,project:&str,rank:i64)->Result<(),String>{
+    if !(1..=10).contains(&rank){return Err("Rank Project phải từ 1 đến 10".into());}
+    let conn=lock_db(sh);if !project_sections(&conn)?.iter().any(|p|p==project){return Err("Không tìm thấy Project".into());}
+    let mut ranks=project_ranks(&conn)?;ranks.insert(project.to_string(),rank);save_project_ranks(&conn,&ranks,db::now_ms())
+}
 pub fn project_topics(conn:&Connection)->Result<HashMap<String,String>,String>{
     let raw:Option<String>=conn.query_row("SELECT value FROM synced_settings WHERE key=?1",[PROJECT_TOPICS_KEY],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
     Ok(raw.and_then(|s|serde_json::from_str(&s).ok()).unwrap_or_default())
@@ -854,6 +879,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
     let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
     let mut projects=project_sections(&tx)?;
     let mut links=project_topics(&tx)?;
+    let mut ranks=project_ranks(&tx)?;
     let mut milestones=load_project_milestones(&tx)?;
     let clean=|s:&str|->Result<String,String>{
         let s=s.trim();if s.is_empty()||s.chars().count()>60{return Err("Tên Project phải từ 1 đến 60 ký tự".into());} Ok(s.to_string())
@@ -865,6 +891,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
             if projects.contains(&name){return Err("Project đã tồn tại".into());}
             let id=if let Some(id)=topic{check_topic(&tx,&id)?;id}else{ensure_project_topic(&tx,&name,device,now)?};
             links.insert(name.clone(),id);
+            ranks.insert(name.clone(),5);
             projects.push(name);
         }
         "rename"=>{
@@ -875,6 +902,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
             if projects.contains(&to){return Err("Tên Project đã tồn tại".into());}
             tx.execute("UPDATE tasks SET section=?1,updated_at=?2 WHERE section=?3 AND deleted=0",params![to,now,from]).map_err(|e|e.to_string())?;
             if let Some(id)=links.remove(&from){links.insert(to.clone(),id);}
+            if let Some(rank)=ranks.remove(&from){ranks.insert(to.clone(),rank);}
             for milestone in &mut milestones{if milestone.project==from{milestone.project=to.clone();}}
             projects.retain(|n|n!=&from);projects.push(to);
         }
@@ -883,6 +911,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
             let names:Vec<String>=names.iter().map(|n|clean(n)).collect::<Result<_,_>>()?;
             if names.iter().any(|n|!projects.contains(n)){return Err("Không tìm thấy Project".into());}
             for name in &names{tx.execute("UPDATE tasks SET deleted=1,updated_at=?1 WHERE section=?2 AND deleted=0",params![now,name]).map_err(|e|e.to_string())?;links.remove(name);}
+            for name in &names{ranks.remove(name);}
             milestones.retain(|m|!names.contains(&m.project));
             projects.retain(|n|!names.contains(n));
         }
@@ -900,6 +929,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
     tx.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
         params![PROJECT_SECTIONS_KEY,json,now]).map_err(|e|e.to_string())?;
     save_project_topics(&tx,&links,now)?;
+    save_project_ranks(&tx,&ranks,now)?;
     save_project_milestones(&tx,&milestones)?;
     tx.commit().map_err(|e|e.to_string())
 }
@@ -928,6 +958,21 @@ mod project_section_tests {
         let remaining:i64=conn.query_row("SELECT count(*) FROM tasks WHERE deleted=0",[],|r|r.get(0)).unwrap();
         assert_eq!(remaining,1);
         assert_eq!(project_sections(&conn).unwrap(),vec!["Other".to_string()]);
+    }
+    #[test]
+    fn project_rank_is_clamped_and_follows_rename_delete(){
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tasks(id TEXT,section TEXT,category_id TEXT,deleted INTEGER,updated_at INTEGER);
+          CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);
+          CREATE TABLE work_categories(id TEXT PRIMARY KEY,device_id TEXT,name TEXT,color TEXT,kind TEXT,sort_order INTEGER,created_at INTEGER,updated_at INTEGER,deleted INTEGER DEFAULT 0);").unwrap();
+        manage_sections(&conn,"test","create",vec![],Some("Books".into()),None).unwrap();
+        let mut ranks=project_ranks(&conn).unwrap();assert_eq!(ranks.get("Books"),Some(&5));
+        ranks.insert("Books".into(),99);save_project_ranks(&conn,&ranks,2).unwrap();
+        assert_eq!(project_ranks(&conn).unwrap().get("Books"),Some(&10));
+        manage_sections(&conn,"test","rename",vec!["Books".into()],Some("Reading".into()),None).unwrap();
+        assert_eq!(project_ranks(&conn).unwrap().get("Reading"),Some(&10));
+        manage_sections(&conn,"test","delete",vec!["Reading".into()],None,None).unwrap();
+        assert!(!project_ranks(&conn).unwrap().contains_key("Reading"));
     }
     #[test]
     fn changing_project_topic_updates_its_tasks_and_move_uses_destination_topic(){

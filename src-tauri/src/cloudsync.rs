@@ -239,7 +239,7 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
         .prepare(
             "SELECT x.id, x.updated_at, x.deleted, x.device_id, x.title, x.category_id, x.est_minutes, x.planned_date,
                     x.start_date, x.due_date, x.status, x.section, x.done, x.done_at, x.sort_order, x.notes, x.created_at,
-                    x.recur, x.series_id, x.remind_time, x.scheduling_type, x.priority, x.min_session_minutes, x.execution_mode, x.max_session_minutes, x.max_sessions_per_day
+                    x.recur, x.series_id, x.remind_time, x.scheduling_type, x.priority, x.min_session_minutes, x.execution_mode, x.max_session_minutes, x.max_sessions_per_day, x.work_category
              FROM tasks x LEFT JOIN sync_meta m ON m.kind='task' AND m.id=x.id
              WHERE m.id IS NULL OR x.updated_at > m.updated_at ORDER BY x.updated_at LIMIT ?1",
         )
@@ -262,7 +262,7 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
                     "recur": r.get::<_, Option<String>>(17)?, "series_id": r.get::<_, Option<String>>(18)?,
                     "remind_time": r.get::<_, String>(19)?, "scheduling_type": r.get::<_, String>(20)?,
                     "priority": r.get::<_, String>(21)?, "min_session_minutes": r.get::<_, i64>(22)?,
-                    "execution_mode": r.get::<_, String>(23)?, "max_session_minutes": r.get::<_, i64>(24)?, "max_sessions_per_day": r.get::<_, i64>(25)?,
+                    "execution_mode": r.get::<_, String>(23)?, "max_session_minutes": r.get::<_, i64>(24)?, "max_sessions_per_day": r.get::<_, i64>(25)?, "work_category": r.get::<_, String>(26)?,
                 }),
             })
         })
@@ -471,7 +471,7 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
         "setting" => ("synced_settings", "key"),
         _ => return Ok(false),
     };
-    if r.kind == "setting" && !["board_columns", "availability.v1", "project_sections.v1", "project_topics.v1", "project_milestones.v1"].contains(&r.id.as_str()) {
+    if r.kind == "setting" && !["board_columns", "availability.v1", "project_sections.v1", "project_topics.v1", "project_milestones.v1", "project_ranks.v1"].contains(&r.id.as_str()) {
         return Ok(false);
     }
     let local: Option<i64> = tx
@@ -511,8 +511,8 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
             let cat = gs(p, "category_id").filter(|c| exists(tx, "work_categories", c));
             tx.execute(
                 "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,status,section,
-                                   done,done_at,sort_order,notes,deleted,created_at,updated_at,recur,series_id,remind_time,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26)
+                                   done,done_at,sort_order,notes,deleted,created_at,updated_at,recur,series_id,remind_time,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day,work_category)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)
                  ON CONFLICT(id) DO UPDATE SET title=excluded.title, category_id=excluded.category_id,
                    est_minutes=excluded.est_minutes, planned_date=excluded.planned_date, start_date=excluded.start_date,
                    due_date=excluded.due_date, status=excluded.status, section=excluded.section, done=excluded.done,
@@ -520,7 +520,8 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
                    deleted=excluded.deleted, updated_at=excluded.updated_at,
                    recur=excluded.recur, series_id=excluded.series_id, remind_time=excluded.remind_time,
                    scheduling_type=excluded.scheduling_type, priority=excluded.priority, min_session_minutes=excluded.min_session_minutes,
-                   execution_mode=excluded.execution_mode, max_session_minutes=excluded.max_session_minutes, max_sessions_per_day=excluded.max_sessions_per_day",
+                   execution_mode=excluded.execution_mode, max_session_minutes=excluded.max_session_minutes, max_sessions_per_day=excluded.max_sessions_per_day,
+                   work_category=excluded.work_category",
                 params![r.id, origin, title, cat, gi(p, "est_minutes").unwrap_or(30), gs(p, "planned_date").unwrap_or_default(),
                         gs(p, "start_date").unwrap_or_default(), gs(p, "due_date").unwrap_or_default(),
                         gs(p, "status").unwrap_or_else(|| "todo".into()), gs(p, "section").unwrap_or_default(),
@@ -532,7 +533,8 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
                         gi(p, "min_session_minutes").filter(|v| (5..=180).contains(v)).unwrap_or(25),
                         gs(p, "execution_mode").filter(|v| ["scheduled","background"].contains(&v.as_str())).unwrap_or_else(|| "scheduled".into()),
                         gi(p,"max_session_minutes").filter(|v|(5..=180).contains(v)).unwrap_or(180),
-                        gi(p,"max_sessions_per_day").filter(|v|(0..=12).contains(v)).unwrap_or(0)],
+                        gi(p,"max_sessions_per_day").filter(|v|(0..=12).contains(v)).unwrap_or(0),
+                        gs(p,"work_category").filter(|v|["proactive","reactive","active","preactive"].contains(&v.as_str())).unwrap_or_else(||"reactive".into())],
             )
             .map_err(es)?;
         }

@@ -45,7 +45,7 @@ pub struct PreviewResult {
 }
 #[derive(Clone)]
 struct Task {
-    id: String, title: String, estimate: i64, kind: String, priority: String,
+    id: String, title: String, estimate: i64, kind: String, work_category:String, project_rank:i64,
     min_session: i64, max_session: i64, max_per_day: i64, section:String, start_date: String, due_date: String, sort_order: i64, created_at: i64,
 }
 #[derive(Clone)]
@@ -87,7 +87,6 @@ fn selected_windows(w:&Window,ranges:&[(i64,i64)])->Vec<Window>{
     ranges.iter().map(|&(start,end)|{let capacity=left.min(end-start);left-=capacity;
         Window{start,end,kind:w.kind.clone(),allowed:w.allowed.clone(),capacity}}).collect()
 }
-fn priority_rank(p:&str)->i32 { match p {"high"=>0,"medium"=>1,_=>2} }
 fn minimum_session(t:&Task)->i64 { t.min_session.clamp(5,180) }
 fn window_fit_rank(t:&Task,w:&Window)->i32 {
     match t.kind.as_str() {
@@ -220,12 +219,13 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
         }else{
             format!("{active_filter} AND (ss.day<>?1 OR ss.start_time<=?2 OR ss.source<>'scheduler' OR ss.locked=1)")
         };
-        let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.priority,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at,t.max_session_minutes,t.max_sessions_per_day,t.section
+        let ranks=planner::project_ranks(&conn)?;
+        let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.work_category,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at,t.max_session_minutes,t.max_sessions_per_day,t.section
           FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled' AND t.planned_date=''
             AND (t.est_minutes<=0 OR t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0))
-          ORDER BY t.due_date, CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, t.sort_order, t.created_at, t.id")).map_err(|e|e.to_string())?;
-        let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,kind:r.get(3)?,priority:r.get(4)?,
-          min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?,max_session:r.get(10)?,max_per_day:r.get(11)?,section:r.get(12)?})).map_err(|e|e.to_string())?;
+          ORDER BY t.sort_order, t.created_at, t.id")).map_err(|e|e.to_string())?;
+        let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|{let section:String=r.get(12)?;Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,kind:r.get(3)?,work_category:r.get(4)?,
+          min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?,max_session:r.get(10)?,max_per_day:r.get(11)?,project_rank:*ranks.get(&section).unwrap_or(&5),section})}).map_err(|e|e.to_string())?;
         let mut ts=Vec::new();for row in rows{let mut t=row.map_err(|e|e.to_string())?;
             if let Some(r)=reserved{t.estimate=(t.estimate-r.get(&t.id).copied().unwrap_or(0)).max(0);}
             if t.estimate>0{ts.push(t);}
@@ -316,10 +316,7 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
         eligible.push(t);
     }
     eligible.sort_by(|a,b|{
-        let ad=if a.due_date.is_empty(){"9999-99-99"}else{&a.due_date};
-        let bd=if b.due_date.is_empty(){"9999-99-99"}else{&b.due_date};
-        ad.cmp(bd).then(priority_rank(&a.priority).cmp(&priority_rank(&b.priority)))
-          .then(a.sort_order.cmp(&b.sort_order)).then(a.created_at.cmp(&b.created_at)).then(a.id.cmp(&b.id))
+        task_order(a,b)
     });
     let mut daily_counts:HashMap<String,i64>={
         let conn=lock_db(sh);
@@ -407,6 +404,14 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
     Ok(PreviewResult{day:input.day,context:input.context,choices:input.choices,windows:preview_windows,capacity_by_type,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
         unscheduled_tasks:unscheduled_count}})
+}
+fn work_category_rank(category:&str)->i32 { match category {"proactive"=>0,"preactive"=>1,"reactive"=>2,"active"=>3,_=>2} }
+fn task_order(a:&Task,b:&Task)->std::cmp::Ordering {
+    let ad=if a.due_date.is_empty(){"9999-99-99"}else{&a.due_date};
+    let bd=if b.due_date.is_empty(){"9999-99-99"}else{&b.due_date};
+    work_category_rank(&a.work_category).cmp(&work_category_rank(&b.work_category))
+        .then(a.project_rank.cmp(&b.project_rank)).then(ad.cmp(bd))
+        .then(a.sort_order.cmp(&b.sort_order)).then(a.created_at.cmp(&b.created_at)).then(a.id.cmp(&b.id))
 }
 
 
@@ -657,6 +662,12 @@ pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
 #[cfg(test)]
 mod tests{
  use super::*;
+ fn task(category:&str,rank:i64,due:&str,id:&str)->Task{Task{id:id.into(),title:id.into(),estimate:30,kind:"deep_work".into(),work_category:category.into(),project_rank:rank,min_session:25,max_session:60,max_per_day:1,section:String::new(),start_date:String::new(),due_date:due.into(),sort_order:0,created_at:0}}
+ #[test]fn task_order_prefers_impact_then_project_rank_then_deadline(){
+  let mut tasks=vec![task("reactive",1,"2026-12-26","reactive"),task("proactive",8,"2026-12-30","project-low"),task("proactive",2,"2026-12-30","project-high"),task("proactive",2,"2026-12-27","deadline")];
+  tasks.sort_by(task_order);
+  assert_eq!(tasks.iter().map(|t|t.id.as_str()).collect::<Vec<_>>(),vec!["deadline","project-high","project-low","reactive"]);
+ }
  #[test]fn per_slot_context_overrides_default_and_preserves_conservative_locks(){
   let choices=vec![SlotChoice{start_time:"09:00".into(),end_time:"10:30".into(),context:"outside".into()}];
   assert_eq!(context_ranges(540,630,"home",false,&choices,Some("home")),vec![]);

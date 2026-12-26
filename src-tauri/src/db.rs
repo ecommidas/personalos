@@ -435,6 +435,15 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         tx.commit()?;
     }
+    if version < 24 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN work_category TEXT NOT NULL DEFAULT 'reactive';
+             UPDATE tasks SET work_category=CASE scheduling_type WHEN 'deep_work' THEN 'proactive' WHEN 'micro' THEN 'active' ELSE 'reactive' END;
+             PRAGMA user_version=24;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

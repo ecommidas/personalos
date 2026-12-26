@@ -31,7 +31,7 @@ export default function Today({
   day: Day | null;
   isToday: boolean;
   onChanged: () => void;
-  goto: (p: "planner" | "rules") => void;
+  goto: (p: "planner" | "log") => void;
   notify: (m: string) => void;
 }) {
   const state = status?.state ?? "running";
@@ -68,7 +68,7 @@ export default function Today({
           {day?.goal_percent != null ? (
             <span className="progress" aria-hidden><i style={{ width: `${Math.min(100, day.goal_percent)}%` }} /></span>
           ) : (
-            <button className="link left" onClick={() => goto("rules")}>Đặt thời gian cho từng chủ đề</button>
+            <button className="link left" onClick={() => goto("log")}>Mở phân loại hoạt động</button>
           )}
         </div>
       </section>
@@ -118,17 +118,17 @@ export default function Today({
       </section>
 
       <section className="panel">
-        <h2>Thời gian theo Project và Chủ đề</h2>
-        <p className="hint">Mỗi khoảng hoạt động được tính một lần. Project được nhận diện qua tên trong tiêu đề cửa sổ.</p>
+        <h2>Thời gian theo Project</h2>
+        <p className="hint">Hoạt động thuộc Project hiển thị theo Project; hoạt động ngoài Project hiển thị theo nhóm phân loại.</p>
         {day?.activity_breakdown?.length ? <ul className="tasklist">{day.activity_breakdown.map((a,i)=>
-          <li key={i}><span className="ttl">{a.project??a.category_name}{a.project&& <small> · {a.category_name}</small>}</span><small>{fmtDuration(a.ms)}</small></li>
+          <li key={i}><span className="ttl">{a.project??a.category_name}</span><small>{fmtDuration(a.ms)}</small></li>
         )}</ul> : <p className="empty">Chưa có dữ liệu.</p>}
       </section>
 
       <section className="row3">
         <div className="panel">
           <h2>Progress</h2>
-          {day ? <GoalChart goals={day.goals} goGoals={() => goto("rules")} /> : <p className="empty">…</p>}
+          {day ? <GoalChart goals={day.goals} goGoals={() => goto("log")} /> : <p className="empty">…</p>}
         </div>
         <div className="panel insight">
           <h2>Nhận xét trong ngày</h2>

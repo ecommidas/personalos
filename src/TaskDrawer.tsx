@@ -2,16 +2,14 @@ import { useEffect, useState } from "react";
 import { statusLabel } from "./flow";
 
 const WEEKDAYS: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
-import { api, errText, type Category, type TaskItem, type TaskStatus } from "./api";
+import { api, errText, type TaskItem, type TaskStatus } from "./api";
 import { Modal } from "./widgets";
 
 /** Khung chi tiết Task và Project. id = null: tạo mới. */
 export default function TaskDrawer({
   id,
   defaultDate,
-  cats,
   sections = [],
-  projectTopics = {},
   defaultProject = "",
   statuses = ["todo", "doing", "done"],
   onClose,
@@ -20,9 +18,7 @@ export default function TaskDrawer({
 }: {
   id: string | null;
   defaultDate: string;
-  cats: Category[];
   sections?: string[];
-  projectTopics?: Record<string,string>;
   defaultProject?: string;
   statuses?: TaskStatus[];
   onClose: () => void;
@@ -95,7 +91,7 @@ export default function TaskDrawer({
         ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
         ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
       });
-      const tid = await api.saveTask({ id, title, category_id: (section ? projectTopics[section] : null) || null, est_minutes: est, planned_date: autoSchedule ? "" : date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, priority, min_session_minutes: minSession, max_session_minutes:maxSession, max_sessions_per_day:maxPerDay, execution_mode: executionMode });
+      const tid = await api.saveTask({ id, title, category_id: null, est_minutes: est, planned_date: autoSchedule ? "" : date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, priority, min_session_minutes: minSession, max_session_minutes:maxSession, max_sessions_per_day:maxPerDay, execution_mode: executionMode });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -121,7 +117,7 @@ export default function TaskDrawer({
           <option value="">Ngoài Project</option>{[...new Set([...sections,...(section?[section]:[])])].filter(Boolean).map(x=><option key={x} value={x}>{x}</option>)}
         </select>
       </label>
-      {section&&<small className="hint">Project · {section} · Chủ đề {cats.find(c=>c.id===projectTopics[section])?.name??"chưa gán"}</small>}
+      {section&&<small className="hint">Hoạt động này được ghi nhận trong Project {section}.</small>}
       <div className="row-inline">
         <label className="fld">Ngày
           <input type="date" value={date} disabled={autoSchedule} onChange={(e) => setDate(e.target.value)} />

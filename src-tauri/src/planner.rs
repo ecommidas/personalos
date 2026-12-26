@@ -1090,8 +1090,8 @@ pub fn has_weekly(conn: &Connection, scope: &str) -> bool {
 
 pub fn goal_rows(
     conn: &Connection,
-    day_actual: &HashMap<String, i64>,
-    week_actual: &HashMap<String, i64>,
+    day_actual: &HashMap<Option<String>, i64>,
+    week_actual: &HashMap<Option<String>, i64>,
     scope: &str,
 ) -> Vec<GoalRow> {
     let mut out = Vec::new();
@@ -1106,15 +1106,41 @@ pub fn goal_rows(
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, i64>(6)?))
     });
     let mut weeks = Vec::new();
-    let project_topics = project_topics(conn).unwrap_or_default();
     if let Ok(rows) = rows {
         for (id, cid, _category_name, color, kind, _period, target) in rows.flatten() {
+            let limit = kind == "distracting";
+            let daily = day_actual.get(&Some(cid.clone())).copied().unwrap_or(0);
+            let weekly = week_actual.get(&Some(cid.clone())).copied().unwrap_or(0);
+            weeks.push(GoalRow { id: format!("{id}-week"), category_id: cid.clone(), project_name: _category_name.clone(), name: _category_name.clone(), color: color.clone(), limit, kind: kind.clone(), period: "week".into(), target_ms: target * 60_000 * 7, actual_ms: weekly, scope: scope.to_string() });
+            out.push(GoalRow { id, category_id: cid, project_name: _category_name.clone(), name: _category_name, color, limit, kind, period: "day".into(), target_ms: target * 60_000, actual_ms: daily, scope: scope.to_string() });
+        }
+    }
+    out.extend(weeks);
+    out
+}
+
+pub fn project_goal_rows(
+    conn: &Connection,
+    day_actual: &HashMap<String, i64>,
+    week_actual: &HashMap<String, i64>,
+    scope: &str,
+) -> Vec<GoalRow> {
+    let mut out = Vec::new();
+    let Ok(mut st) = conn.prepare(
+        "SELECT g.id, g.category_id, COALESCE(c.color,'#9aa7a3'), c.kind, g.target_minutes
+         FROM goals g JOIN work_categories c ON c.id = g.category_id AND c.deleted = 0
+         WHERE g.deleted = 0 AND g.scope = ?1 AND g.period = 'day' ORDER BY c.sort_order ASC, c.name ASC",
+    ) else { return out; };
+    let rows = st.query_map([scope], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i64>(4)?)));
+    let project_topics = project_topics(conn).unwrap_or_default();
+    let mut weeks = Vec::new();
+    if let Ok(rows) = rows {
+        for (id, cid, color, kind, target) in rows.flatten() {
             let limit = kind == "distracting";
             for (project, _) in project_topics.iter().filter(|entry| entry.1.as_str() == cid.as_str()) {
                 let daily = day_actual.get(project).copied().unwrap_or(0);
                 let weekly = week_actual.get(project).copied().unwrap_or(0);
                 let project_id = format!("{id}-{project}");
-                // Mục tiêu tuần = mục tiêu ngày (thiết lập gần nhất) x 7.
                 weeks.push(GoalRow { id: format!("{project_id}-week"), category_id: cid.clone(), project_name: project.clone(), name: project.clone(), color: color.clone(), limit, kind: kind.clone(), period: "week".into(), target_ms: target * 60_000 * 7, actual_ms: weekly, scope: scope.to_string() });
                 out.push(GoalRow { id: project_id, category_id: cid.clone(), project_name: project.clone(), name: project.clone(), color: color.clone(), limit, kind: kind.clone(), period: "day".into(), target_ms: target * 60_000, actual_ms: daily, scope: scope.to_string() });
             }
@@ -1159,7 +1185,7 @@ mod goal_project_tests {
         save_project_topics(&conn, &HashMap::from([("Book Project".to_string(), "topic_reading".to_string())]), 1).unwrap();
 
         let day = HashMap::from([("Book Project".to_string(), 20 * 60_000)]);
-        let rows = goal_rows(&conn, &day, &HashMap::new(), "windows");
+        let rows = project_goal_rows(&conn, &day, &HashMap::new(), "windows");
 
         assert_eq!(rows.len(), 2);
         let daily = rows.iter().find(|row| row.period == "day").unwrap();

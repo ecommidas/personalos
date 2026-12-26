@@ -447,7 +447,7 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
     let week_actual = if planner::has_weekly(&conn, "windows") { week_project_totals(&conn, &clf, ignore, offset) } else { HashMap::new() };
     let day_category_actual: HashMap<Option<String>, i64> = by_category.iter().map(|c| (c.category_id.clone(), c.ms)).collect();
     let plan_vs_actual = plan_rows(&tasks, &day_category_actual, &cats);
-    let goals = planner::goal_rows(&conn, &day_actual, &week_actual, "windows");
+    let goals = planner::project_goal_rows(&conn, &day_actual, &week_actual, "windows");
     let goal_percent = planner::goal_percent(&goals);
 
     Day {
@@ -489,7 +489,7 @@ pub fn build_report(sh: &Shared, days: i32) -> Vec<ReportDay> {
         let m = metrics::compute(&blocks, from, &params);
         let date = planner::date_string(offset);
         let tasks = planner::list_tasks(&conn, &date);
-        let rows = planner::goal_rows(&conn, &actual, &HashMap::new(), "windows");
+        let rows = planner::project_goal_rows(&conn, &actual, &HashMap::new(), "windows");
         out.push(ReportDay {
             date,
             day_start_ms: from,

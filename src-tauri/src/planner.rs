@@ -416,6 +416,30 @@ pub struct TaskDetail {
     pub items: Vec<TaskItem>,
 }
 
+#[derive(Serialize)]
+pub struct ProjectPeriodSummary {
+    pub project:String,
+    pub completed_minutes:i64,
+    pub tasks_completed:i64,
+}
+
+pub fn project_period_summary(sh:&Shared,from:&str,to:&str)->Result<Vec<ProjectPeriodSummary>,String>{
+    let from_date=NaiveDate::parse_from_str(from,"%Y-%m-%d").map_err(|_|"Ngày bắt đầu không hợp lệ")?;
+    let to_date=NaiveDate::parse_from_str(to,"%Y-%m-%d").map_err(|_|"Ngày kết thúc không hợp lệ")?;
+    if to_date<from_date||to_date-from_date>Duration::days(31){return Err("Khoảng tổng hợp phải từ 1 đến 32 ngày".into());}
+    let conn=lock_db(sh);
+    let mut st=conn.prepare("SELECT t.section,
+        COALESCE(SUM(CASE WHEN ss.done=1 AND ss.day BETWEEN ?1 AND ?2 THEN sst.minutes ELSE 0 END),0),
+        COUNT(DISTINCT CASE WHEN t.done_at IS NOT NULL AND date(t.done_at/1000,'unixepoch','localtime') BETWEEN ?1 AND ?2 THEN t.id END)
+        FROM tasks t
+        LEFT JOIN schedule_session_tasks sst ON sst.task_id=t.id
+        LEFT JOIN schedule_sessions ss ON ss.id=sst.session_id AND ss.deleted=0
+        WHERE t.deleted=0 AND t.section<>''
+        GROUP BY t.section ORDER BY t.section COLLATE NOCASE").map_err(|e|e.to_string())?;
+    let rows=st.query_map(params![from,to],|r|Ok(ProjectPeriodSummary{project:r.get(0)?,completed_minutes:r.get(1)?,tasks_completed:r.get(2)?})).map_err(|e|e.to_string())?;
+    rows.map(|r|r.map_err(|e|e.to_string())).collect()
+}
+
 const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.est_minutes, t.planned_date, t.done, t.notes,
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0),
     (SELECT COUNT(*) FROM task_items i WHERE i.task_id = t.id AND i.deleted = 0 AND i.done = 1),

@@ -182,6 +182,10 @@ fn get_report(sh: State<'_, Arc<Shared>>, days: i32) -> Vec<report::ReportDay> {
     report::build_report(&sh, days)
 }
 #[tauri::command]
+fn get_project_period_summary(sh:State<'_,Arc<Shared>>,from:String,to:String)->Result<Vec<planner::ProjectPeriodSummary>,String>{
+    planner::project_period_summary(&sh,&from,&to)
+}
+#[tauri::command]
 fn save_task(sh: State<'_, Arc<Shared>>, task: planner::TaskInput) -> Result<String, String> {
     planner::save_task(&sh, task)
 }
@@ -509,7 +513,7 @@ pub fn run() {
             get_status, get_day, set_tracking, list_rules, save_rule, delete_rule, set_rule_enabled, bulk_update_rules, merge_rules, test_rule,
             export_rules, import_rules, list_categories, save_category, delete_category, apply_feedback, apply_feedback_multi,
             get_unclassified, get_settings, save_settings, ai_preview, ai_classify, ai_test, ai_accept, ai_reject, ai_read_screentime, diagnose_urls,
-            get_report, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
+            get_report, get_project_period_summary, get_ios_day, get_ios_saved, save_ios_day, delete_ios_day, get_ios_report, save_task, set_task_done, delete_task, carry_over_tasks, set_goal, get_goals,
             get_task_range, get_overdue_tasks, get_task_detail, move_task, move_overdue_tasks, add_task_item, set_task_item_done, delete_task_item,
             query_tasks, set_task_status, set_task_dates, set_task_section, reorder_tasks, get_task_sections, manage_projects, get_project_topics,
             get_board_columns, set_board_columns, backup_database,

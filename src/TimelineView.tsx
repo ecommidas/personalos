@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type TaskCard, type Category } from "./api";
+import { api, type TaskCard, type Category, type ProjectPeriodSummary } from "./api";
 import { addDays, fromYmd, startOfWeek, toYmd } from "./dates";
 import { isOverdue, type FlowProps } from "./flow";
 
@@ -26,7 +26,7 @@ function applyDrag(s: number, e: number, mode: Mode, d: number): [number, number
 }
 
 /** Timeline (Gantt): thanh theo ngày bắt đầu → hạn; kéo thân thanh để dời, kéo hai đầu để đổi ngày bắt đầu/hạn. */
-export default function TimelineView({ cards, today, onOpen, onToggle, run, sections, topics, projectTopics, onAddTask }: FlowProps & {sections:string[];topics:Category[];projectTopics:Record<string,string>;onAddTask:(project:string)=>void}) {
+export default function TimelineView({ cards, allTasks, today, onOpen, onToggle, run, sections, topics, projectTopics, onAddTask }: FlowProps & {allTasks:TaskCard[];sections:string[];topics:Category[];projectTopics:Record<string,string>;onAddTask:(project:string)=>void}) {
   const [zoom, setZoom] = useState<Zoom>("week");
   const [drag, setDrag] = useState<Drag | null>(null);
   const [selected,setSelected]=useState<Set<string>>(new Set());
@@ -37,6 +37,8 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
   const [newTopic,setNewTopic]=useState("");
   const [editingTopic,setEditingTopic]=useState<string|null>(null);
   const [topicChoice,setTopicChoice]=useState("");
+  const [deadlineHorizon,setDeadlineHorizon]=useState<7|30>(7);
+  const [periodSummary,setPeriodSummary]=useState<Record<string,ProjectPeriodSummary>>({});
   const [renaming,setRenaming]=useState<{from:string;to:string}|null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const px = ZOOMS.find((z) => z[0] === zoom)![2];
@@ -62,6 +64,14 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
     const groups = names.map((name) => ({ name, items: by.get(name)!.slice().sort((a, b) => start(a) - start(b) || a.sort_order - b.sort_order) }));
     return { origin, days, groups };
   }, [cards, today, sections]);
+  useEffect(()=>{
+    let current=true;
+    const to=toYmd(addDays(fromYmd(today),deadlineHorizon));
+    api.projectPeriodSummary(today,to).then(rows=>{
+      if(current)setPeriodSummary(Object.fromEntries(rows.map(r=>[r.project,r])));
+    }).catch(()=>{if(current)setPeriodSummary({});});
+    return()=>{current=false;};
+  },[today,deadlineHorizon]);
   useEffect(()=>{setSelected(s=>new Set([...s].filter(n=>sections.includes(n))));},[sections]);
   const createProject=()=>{
     const name=newName.trim();if(!name)return;
@@ -105,6 +115,19 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
   const gridStep = px >= 40 ? px : px * 7;
   const trackW = days * px;
   const dated = cards.filter((c) => rangeOf(c)).length;
+  const projectSummary=useMemo(()=>sections.map(name=>{
+    const tasks=allTasks.filter(t=>t.section===name);
+    const finished=tasks.filter(t=>t.done||t.status==="done").length;
+    const estimated=tasks.reduce((n,t)=>n+Math.max(0,t.est_minutes),0);
+    const completed=tasks.reduce((n,t)=>n+Math.max(0,t.completed_minutes??0),0);
+    const remaining=tasks.filter(t=>!t.done&&t.status!=="done").reduce((n,t)=>n+Math.max(0,t.est_minutes-(t.completed_minutes??0)),0);
+    const limit=toYmd(addDays(fromYmd(today),deadlineHorizon));
+    const deadlines=tasks.filter(t=>!t.done&&t.status!=="done")
+      .map(t=>({task:t,day:t.due_date??t.planned_date}))
+      .filter((x):x is {task:TaskCard;day:string}=>!!x.day&&x.day>=today&&x.day<=limit)
+      .sort((a,b)=>a.day.localeCompare(b.day)||a.task.title.localeCompare(b.task.title,"vi")).slice(0,3);
+    return {name,tasks:tasks.length,finished,estimated,completed:Math.min(estimated,completed),remaining,deadlines};
+  }).sort((a,b)=>a.name.localeCompare(b.name,"vi")),[sections,allTasks,today,deadlineHorizon]);
 
   return (
     <div className="tl-wrap">
@@ -131,6 +154,34 @@ export default function TimelineView({ cards, today, onOpen, onToggle, run, sect
         <button className="chipbtn" onClick={scrollToToday}>Hôm nay</button>
         <small>{dated}/{cards.length} việc có ngày. Việc chưa có ngày: bấm vào dòng thời gian để đặt lịch.</small>
       </div>
+
+      <section className="project-overview" aria-label="Tổng quan tiến độ Project">
+        <div className="project-overview-head">
+          <div><b>Tổng quan Project</b><small>Tiến độ Task và thời lượng ghi nhận</small></div>
+          <div className="seg-btns" role="group" aria-label="Khoảng xem hạn Task">
+            <button className={deadlineHorizon===7?"chipbtn on":"chipbtn"} aria-pressed={deadlineHorizon===7} onClick={()=>setDeadlineHorizon(7)}>Tuần tới</button>
+            <button className={deadlineHorizon===30?"chipbtn on":"chipbtn"} aria-pressed={deadlineHorizon===30} onClick={()=>setDeadlineHorizon(30)}>Tháng tới</button>
+          </div>
+        </div>
+        {projectSummary.length===0?<p>Chưa có Project.</p>:<div className="project-overview-grid">
+          {projectSummary.map(p=><article className="project-summary-card" key={p.name}>
+            <div className="project-summary-title"><b>{p.name}</b><small>{topics.find(t=>t.id===projectTopics[p.name])?.name??"Chưa liên kết chủ đề"}</small></div>
+            <div className="project-summary-stats">
+              <span><b>{p.finished}/{p.tasks}</b><small>Task xong</small></span>
+              <span><b>{Math.round(p.completed/60)}′</b><small>Đã ghi nhận tổng</small></span>
+              <span><b>{Math.round(p.remaining/60)}′</b><small>Ước tính còn lại</small></span>
+              <span><b>{Math.round((periodSummary[p.name]?.completed_minutes??0)/60)}′</b><small>Ghi nhận kỳ này</small></span>
+            </div>
+            <progress max={Math.max(1,p.tasks)} value={p.finished} aria-label={p.name+" · tiến độ Task"}/>
+            <small>{p.estimated}′ ước lượng tổng · {Math.round(p.tasks?p.finished/p.tasks*100:0)}% Task hoàn thành</small>
+            <div className="project-deadlines">
+              <small>{periodSummary[p.name]?.tasks_completed??0} Task hoàn thành kỳ này</small>
+              <b>Hạn trong {deadlineHorizon===7?"7":"30"} ngày</b>
+              {p.deadlines.length===0?<small>Không có Task sắp đến hạn.</small>:p.deadlines.map(x=><button key={x.task.id} onClick={()=>onOpen(x.task.id)}><time>{x.day.slice(5)}</time><span>{x.task.title}</span></button>)}
+            </div>
+          </article>)}
+        </div>}
+      </section>
 
       <div className="tl-scroll" ref={scroller}>
         <div className="tl-inner" style={{ width: LEFT + trackW }}>

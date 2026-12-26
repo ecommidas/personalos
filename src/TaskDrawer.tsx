@@ -206,6 +206,7 @@ export default function TaskDrawer({
         <label className="fld">Số phiên tối đa/ngày<input type="number" min={0} max={12} value={maxPerDay} onChange={e=>setMaxPerDay(Math.max(0,Math.min(12,Number(e.target.value)||0)))}/></label>
         <small className="hint">0 = không giới hạn. Đặt 30 phút và 1 phiên/ngày để trải đều.</small>
       </div>}
+      {autoSchedule&&est>maxSession&&schedulingType!=="micro"&&<p className="hint">Ước lượng {est}′ với tối đa {maxSession}′/phiên cần ít nhất {Math.ceil(est/maxSession)} phiên. Auto Schedule sẽ phân các phiên vào những ngày có Availability phù hợp; ngày thiếu chỗ sẽ được báo trong Preview.</p>}
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>

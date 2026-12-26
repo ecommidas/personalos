@@ -83,6 +83,7 @@ export type TaskCard = {
   execution_mode: "scheduled" | "background";
 };
 export type ProjectPeriodSummary = {project:string;completed_minutes:number;tasks_completed:number};
+export type ProjectMilestone = {id:string;project:string;title:string;due_date:string;done:boolean};
 /** "todo" | "doing" | "done", hoặc tên cột tự đặt trên Bảng. */
 export type SyncStatus = {
   enabled: boolean;
@@ -309,6 +310,9 @@ export const api = {
   readScreenTime: (images: ImageIn[]) => invoke<ScreenRead>("ai_read_screentime", { images }),
   report: (days: number) => invoke<ReportDay[]>("get_report", { days }),
   projectPeriodSummary: (from:string,to:string) => invoke<ProjectPeriodSummary[]>("get_project_period_summary",{from,to}),
+  projectMilestones: () => invoke<ProjectMilestone[]>("get_project_milestones"),
+  saveProjectMilestone: (input:{id?:string|null;project:string;title:string;due_date:string;done:boolean}) => invoke<string>("save_project_milestone",{input}),
+  deleteProjectMilestone: (id:string) => invoke<void>("delete_project_milestone",{id}),
   saveTask: (task: { id?: string | null; title: string; category_id: string | null; est_minutes: number; planned_date: string; notes?: string | null; status?: TaskStatus; section?: string; start_date?: string; due_date?: string; recur?: string; remind_time?: string; scheduling_type?: "deep_work" | "flexible" | "micro"; priority?: "high" | "medium" | "low"; min_session_minutes?: number; max_session_minutes?: number; max_sessions_per_day?: number; execution_mode?: "scheduled" | "background" }) => invoke<string>("save_task", { task }),
   dailyEventsForDay: (day: string) => invoke<DailyEvent[]>("get_daily_events", { day }),
   importDailyEvents: (events: DailyEventInput[]) => invoke<number>("import_daily_events", { events }),

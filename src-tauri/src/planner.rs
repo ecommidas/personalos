@@ -423,21 +423,81 @@ pub struct ProjectPeriodSummary {
     pub tasks_completed:i64,
 }
 
+const PROJECT_MILESTONES_KEY:&str="project_milestones.v1";
+#[derive(Serialize,Deserialize,Clone)]
+pub struct ProjectMilestone {
+    pub id:String,
+    pub project:String,
+    pub title:String,
+    pub due_date:String,
+    pub done:bool,
+}
+#[derive(Deserialize)]
+pub struct ProjectMilestoneInput {
+    pub id:Option<String>,
+    pub project:String,
+    pub title:String,
+    #[serde(default)]
+    pub due_date:String,
+    #[serde(default)]
+    pub done:bool,
+}
+fn load_project_milestones(conn:&Connection)->Result<Vec<ProjectMilestone>,String>{
+    let raw:Option<String>=conn.query_row("SELECT value FROM synced_settings WHERE key=?1",[PROJECT_MILESTONES_KEY],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    Ok(raw.and_then(|s|serde_json::from_str(&s).ok()).unwrap_or_default())
+}
+fn save_project_milestones(conn:&Connection,rows:&[ProjectMilestone])->Result<(),String>{
+    let value=serde_json::to_string(rows).map_err(|e|e.to_string())?;
+    conn.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+        params![PROJECT_MILESTONES_KEY,value,db::now_ms()]).map_err(|e|e.to_string())?;
+    Ok(())
+}
+pub fn list_project_milestones(sh:&Shared)->Result<Vec<ProjectMilestone>,String>{
+    let conn=lock_db(sh);
+    let mut rows=load_project_milestones(&conn)?;
+    let projects=project_sections(&conn)?;
+    rows.retain(|m|projects.contains(&m.project));
+    rows.sort_by(|a,b|a.project.cmp(&b.project).then_with(||a.due_date.cmp(&b.due_date)).then_with(||a.title.cmp(&b.title)));
+    Ok(rows)
+}
+pub fn save_project_milestone(sh:&Shared,input:ProjectMilestoneInput)->Result<String,String>{
+    let project=input.project.trim().to_string();
+    let title=input.title.trim().to_string();
+    if title.is_empty()||title.chars().count()>120{return Err("Tên milestone phải từ 1 đến 120 ký tự".into());}
+    check_opt_date(&input.due_date)?;
+    let conn=lock_db(sh);
+    if !project_sections(&conn)?.contains(&project){return Err("Không tìm thấy Project".into());}
+    let mut rows=load_project_milestones(&conn)?;
+    let id=input.id.filter(|id|!id.is_empty()).unwrap_or_else(||uuid::Uuid::new_v4().to_string());
+    if let Some(existing)=rows.iter_mut().find(|m|m.id==id){
+        existing.project=project;existing.title=title;existing.due_date=input.due_date;existing.done=input.done;
+    }else{
+        rows.push(ProjectMilestone{id:id.clone(),project,title,due_date:input.due_date,done:input.done});
+    }
+    save_project_milestones(&conn,&rows)?;
+    Ok(id)
+}
+pub fn delete_project_milestone(sh:&Shared,id:&str)->Result<(),String>{
+    let conn=lock_db(sh);
+    let mut rows=load_project_milestones(&conn)?;
+    let before=rows.len();rows.retain(|m|m.id!=id);
+    if rows.len()==before{return Err("Không tìm thấy milestone".into());}
+    save_project_milestones(&conn,&rows)
+}
+
 pub fn project_period_summary(sh:&Shared,from:&str,to:&str)->Result<Vec<ProjectPeriodSummary>,String>{
     let from_date=NaiveDate::parse_from_str(from,"%Y-%m-%d").map_err(|_|"Ngày bắt đầu không hợp lệ")?;
     let to_date=NaiveDate::parse_from_str(to,"%Y-%m-%d").map_err(|_|"Ngày kết thúc không hợp lệ")?;
-    if to_date<from_date||to_date-from_date>Duration::days(31){return Err("Khoảng tổng hợp phải từ 1 đến 32 ngày".into());}
+    if to_date<from_date||to_date-from_date>Duration::days(366){return Err("Khoảng tổng hợp tối đa là 367 ngày".into());}
     let conn=lock_db(sh);
     let mut st=conn.prepare("SELECT t.section,
-        COALESCE(SUM(CASE WHEN ss.done=1 AND ss.day BETWEEN ?1 AND ?2 THEN sst.minutes ELSE 0 END),0),
-        COUNT(DISTINCT CASE WHEN t.done_at IS NOT NULL AND date(t.done_at/1000,'unixepoch','localtime') BETWEEN ?1 AND ?2 THEN t.id END)
-        FROM tasks t
-        LEFT JOIN schedule_session_tasks sst ON sst.task_id=t.id
-        LEFT JOIN schedule_sessions ss ON ss.id=sst.session_id AND ss.deleted=0
-        WHERE t.deleted=0 AND t.section<>''
-        GROUP BY t.section ORDER BY t.section COLLATE NOCASE").map_err(|e|e.to_string())?;
+        COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0 AND ss.done=1 AND ss.day BETWEEN ?1 AND ?2),0),
+        CASE WHEN t.done_at IS NOT NULL AND date(t.done_at/1000,'unixepoch','localtime') BETWEEN ?1 AND ?2 THEN 1 ELSE 0 END
+        FROM tasks t WHERE t.deleted=0 AND t.section<>'' ORDER BY t.section COLLATE NOCASE").map_err(|e|e.to_string())?;
     let rows=st.query_map(params![from,to],|r|Ok(ProjectPeriodSummary{project:r.get(0)?,completed_minutes:r.get(1)?,tasks_completed:r.get(2)?})).map_err(|e|e.to_string())?;
-    rows.map(|r|r.map_err(|e|e.to_string())).collect()
+    let mut totals:HashMap<String,ProjectPeriodSummary>=HashMap::new();
+    for row in rows{let row=row.map_err(|e|e.to_string())?;let total=totals.entry(row.project.clone()).or_insert(ProjectPeriodSummary{project:row.project,completed_minutes:0,tasks_completed:0});total.completed_minutes+=row.completed_minutes;total.tasks_completed+=row.tasks_completed;}
+    let mut out:Vec<_>=totals.into_values().collect();out.sort_by(|a,b|a.project.cmp(&b.project));Ok(out)
 }
 
 const CARD_SQL: &str = "SELECT t.id, t.title, t.category_id, c.name, c.color, t.est_minutes, t.planned_date, t.done, t.notes,
@@ -793,6 +853,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
     let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
     let mut projects=project_sections(&tx)?;
     let mut links=project_topics(&tx)?;
+    let mut milestones=load_project_milestones(&tx)?;
     let clean=|s:&str|->Result<String,String>{
         let s=s.trim();if s.is_empty()||s.chars().count()>60{return Err("Tên Project phải từ 1 đến 60 ký tự".into());} Ok(s.to_string())
     };
@@ -813,6 +874,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
             if projects.contains(&to){return Err("Tên Project đã tồn tại".into());}
             tx.execute("UPDATE tasks SET section=?1,updated_at=?2 WHERE section=?3 AND deleted=0",params![to,now,from]).map_err(|e|e.to_string())?;
             if let Some(id)=links.remove(&from){links.insert(to.clone(),id);}
+            for milestone in &mut milestones{if milestone.project==from{milestone.project=to.clone();}}
             projects.retain(|n|n!=&from);projects.push(to);
         }
         "delete"=>{
@@ -820,6 +882,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
             let names:Vec<String>=names.iter().map(|n|clean(n)).collect::<Result<_,_>>()?;
             if names.iter().any(|n|!projects.contains(n)){return Err("Không tìm thấy Project".into());}
             for name in &names{tx.execute("UPDATE tasks SET deleted=1,updated_at=?1 WHERE section=?2 AND deleted=0",params![now,name]).map_err(|e|e.to_string())?;links.remove(name);}
+            milestones.retain(|m|!names.contains(&m.project));
             projects.retain(|n|!names.contains(n));
         }
         "set_topic"=>{
@@ -836,6 +899,7 @@ fn manage_sections(conn:&rusqlite::Connection,device:&str,action:&str,names:Vec<
     tx.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
         params![PROJECT_SECTIONS_KEY,json,now]).map_err(|e|e.to_string())?;
     save_project_topics(&tx,&links,now)?;
+    save_project_milestones(&tx,&milestones)?;
     tx.commit().map_err(|e|e.to_string())
 }
 pub fn manage_projects(sh:&Shared,action:&str,names:Vec<String>,new_name:Option<String>,topic:Option<String>)->Result<(),String>{
@@ -845,6 +909,7 @@ pub fn manage_projects(sh:&Shared,action:&str,names:Vec<String>,new_name:Option<
 #[cfg(test)]
 mod project_section_tests {
     use super::*;
+    use std::sync::{atomic::{AtomicBool,AtomicU8,AtomicU64},Arc,Mutex};
     #[test]
     fn create_rename_delete_projects_preserves_other_tasks(){
         let conn=Connection::open_in_memory().unwrap();
@@ -878,6 +943,52 @@ mod project_section_tests {
         manage_sections(&conn,"test","set_topic",vec!["B".into()],None,Some("one".into())).unwrap();
         let topic:String=conn.query_row("SELECT category_id FROM tasks WHERE id='task'",[],|r|r.get(0)).unwrap();
         assert_eq!(topic,"one");
+    }
+    #[test]
+    fn milestones_follow_project_rename_and_are_removed_with_project(){
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tasks(id TEXT,section TEXT,category_id TEXT,deleted INTEGER,updated_at INTEGER);
+          CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);
+          CREATE TABLE work_categories(id TEXT PRIMARY KEY,device_id TEXT,name TEXT,color TEXT,kind TEXT,sort_order INTEGER,created_at INTEGER,updated_at INTEGER,deleted INTEGER DEFAULT 0);
+          INSERT INTO synced_settings VALUES('project_sections.v1','[\"Books\",\"Other\"]',1);").unwrap();
+        let milestone=ProjectMilestone{id:"m1".into(),project:"Books".into(),title:"Finish chapter 1".into(),due_date:"2026-12-30".into(),done:false};
+        save_project_milestones(&conn,&[milestone]).unwrap();
+        manage_sections(&conn,"test","rename",vec!["Books".into()],Some("Reading".into()),None).unwrap();
+        let rows=load_project_milestones(&conn).unwrap();
+        assert_eq!(rows[0].project,"Reading");
+        manage_sections(&conn,"test","delete",vec!["Reading".into()],None,None).unwrap();
+        assert!(load_project_milestones(&conn).unwrap().is_empty());
+    }
+    #[test]
+    fn milestone_store_round_trips_title_deadline_and_completion(){
+        let conn=Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE synced_settings(key TEXT PRIMARY KEY,value TEXT,updated_at INTEGER);").unwrap();
+        let row=ProjectMilestone{id:"m2".into(),project:"Reading".into(),title:"Read book".into(),due_date:"2027-01-05".into(),done:true};
+        save_project_milestones(&conn,&[row.clone()]).unwrap();
+        let rows=load_project_milestones(&conn).unwrap();
+        assert_eq!(rows.len(),1);
+        assert_eq!(rows[0].id,row.id);
+        assert_eq!(rows[0].title,row.title);
+        assert_eq!(rows[0].due_date,row.due_date);
+        assert!(rows[0].done);
+    }
+    #[test]
+    fn period_summary_counts_session_minutes_without_join_duplication(){
+        let conn=crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        conn.execute("INSERT INTO tasks(id,device_id,title,est_minutes,planned_date,section,done,done_at,created_at,updated_at) VALUES('t1','test','Book',70,'','Reading',1,1798718400000,1,1)",[]).unwrap();
+        conn.execute("INSERT INTO tasks(id,device_id,title,est_minutes,planned_date,section,done,done_at,created_at,updated_at) VALUES('t2','test','Notes',20,'','Reading',0,NULL,1,1)",[]).unwrap();
+        for (id,minutes) in [("s1",30_i64),("s2",40_i64)]{
+            conn.execute("INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,done,created_at,updated_at) VALUES(?1,'t1','2026-12-30','09:00','10:00',?2,'scheduler',1,0,1,1,1)",params![id,minutes]).unwrap();
+            conn.execute("INSERT INTO schedule_session_tasks(session_id,task_id,minutes) VALUES(?1,'t1',?2)",params![id,minutes]).unwrap();
+        }
+        conn.execute("INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,done,created_at,updated_at) VALUES('s3','t2','2026-12-30','10:00','10:20',20,'scheduler',1,0,1,1,1)",[]).unwrap();
+        conn.execute("INSERT INTO schedule_session_tasks(session_id,task_id,minutes) VALUES('s3','t2',20)",[]).unwrap();
+        let sh=Shared{state:AtomicU8::new(0),shutdown:AtomicBool::new(false),live:Mutex::new(Default::default()),db:Mutex::new(conn),device_id:"test".into(),settings:Default::default(),url_ok:Arc::new(AtomicU64::new(0)),url_fail:Arc::new(AtomicU64::new(0)),started_at_ms:0,data_dir:String::new(),config_dir:String::new(),handle:Mutex::new(None)};
+        let rows=project_period_summary(&sh,"2026-12-28","2027-01-03").unwrap();
+        assert_eq!(rows.len(),1);
+        assert_eq!(rows[0].project,"Reading");
+        assert_eq!(rows[0].completed_minutes,90);
+        assert_eq!(rows[0].tasks_completed,1);
     }
 }
 

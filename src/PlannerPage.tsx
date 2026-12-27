@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText, type Category, type Day, type TaskCard, type TaskStatus, type SchedulerPreview } from "./api";
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
-import { fmtDuration, fmtTime } from "./format";
+import { fmtDuration } from "./format";
 import { MonthView, WeekView, type Handlers } from "./PlannerViews";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
@@ -28,26 +28,6 @@ const schedulerKindLabel=(kind:string)=>({deep_work:"Deep Work",flexible:"Flexib
 const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
 const SORTS: [Sort, string][] = [["manual", "Thứ tự thủ công"], ["due", "Hạn gần nhất"], ["name", "Tên A–Z"]];
-type ActualEpisode={key:string;project:string;start_ms:number;end_ms:number;active_ms:number;blocks:Day["blocks"];top:number;height:number;lane:number;lanes:number};
-function actualEpisodes(blocks:Day["blocks"]):ActualEpisode[]{
-  const byProject=new Map<string,Day["blocks"]>();
-  for(const block of blocks){const project=block.project?.trim()||"Giải trí";const rows=byProject.get(project)??[];rows.push(block);byProject.set(project,rows);}
-  const episodes:ActualEpisode[]=[];
-  for(const [project,rows] of byProject){
-    const sorted=[...rows].sort((a,b)=>a.start_ms-b.start_ms);
-    let current:ActualEpisode|null=null;
-    for(const block of sorted){
-      if(current&&block.start_ms<=current.end_ms+5*60_000){current.end_ms=Math.max(current.end_ms,block.end_ms);current.active_ms+=block.active_ms;current.blocks.push(block);}
-      else{current={key:project+":"+block.start_ms,project,start_ms:block.start_ms,end_ms:block.end_ms,active_ms:block.active_ms,blocks:[block],top:0,height:0,lane:0,lanes:1};episodes.push(current);}
-    }
-  }
-  for(const episode of episodes){const start=new Date(episode.start_ms),end=new Date(episode.end_ms);const from=start.getHours()*60+start.getMinutes()+start.getSeconds()/60;const to=end.getHours()*60+end.getMinutes()+end.getSeconds()/60;episode.top=from*1.6;episode.height=Math.max(42,Math.max(1,to-from)*1.6);}
-  const sorted=[...episodes].sort((a,b)=>a.top-b.top||a.project.localeCompare(b.project));
-  let cluster:ActualEpisode[]=[];let clusterEnd=-Infinity;
-  const flush=()=>{if(!cluster.length)return;const ends:number[]=[];const assigned:{episode:ActualEpisode;lane:number}[]=[];for(const episode of cluster){let lane=ends.findIndex(end=>end<=episode.top);if(lane<0)lane=ends.length;ends[lane]=episode.top+episode.height;assigned.push({episode,lane});}for(const item of assigned){item.episode.lane=item.lane;item.episode.lanes=ends.length;}cluster=[];clusterEnd=-Infinity;};
-  for(const episode of sorted){if(cluster.length&&episode.top>=clusterEnd)flush();cluster.push(episode);clusterEnd=Math.max(clusterEnd,episode.top+episode.height);}
-  flush();return episodes.sort((a,b)=>a.start_ms-b.start_ms);
-}
 const SORT_KEY = "personalos.planner.sort";
 const HIDE_KEY = "personalos.planner.hidedone";
 const loadSort = (): Sort => {
@@ -79,7 +59,7 @@ async function loadCalendar(r: { from: string; to: string; backlog: boolean }): 
     .sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order);
 }
 
-export default function PlannerPage({ onChanged, notify, compact = false, actualDay, onActualDayOffset }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean; actualDay:Day|null; onActualDayOffset:(offset:number)=>void }) {
+export default function PlannerPage({ onChanged, notify, compact = false, onActualDayOffset }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean; actualDay:Day|null; onActualDayOffset:(offset:number)=>void }) {
   const [modeState, setModeState] = useState<Mode>(loadMode);
   const mode: Mode = compact ? "daily" : modeState;
   const [view, setView] = useState<View>("day");
@@ -104,10 +84,6 @@ export default function PlannerPage({ onChanged, notify, compact = false, actual
   const [schedulerBusy, setSchedulerBusy] = useState(false);
   const [schedulerRefresh, setSchedulerRefresh] = useState(0);
   const [schedulerError, setSchedulerError] = useState("");
-  const [actualTimelineOffset,setActualTimelineOffset]=useState(120);
-  const planPanelRef=useRef<HTMLDivElement|null>(null);
-  const actualPanelRef=useRef<HTMLElement|null>(null);
-  const syncingScroll=useRef(false);
   const today = toYmd(new Date());
   const selectedDay=toYmd(anchor);
   useEffect(()=>{setSchedulerPreview(null);setSchedulerError("");},[selectedDay]);
@@ -284,17 +260,6 @@ export default function PlannerPage({ onChanged, notify, compact = false, actual
   const est = base.reduce((s, c) => s + c.est_minutes, 0);
   const estDone = base.filter((c) => c.done).reduce((s, c) => s + c.est_minutes, 0);
   const dayCards = scheduled.filter((c) => c.planned_date === toYmd(anchor));
-  const actualGroups=useMemo(()=>actualEpisodes(actualDay?.blocks??[]),[actualDay]);
-  const syncPanelScroll=(source:"plan"|"actual")=>(event:UIEvent<HTMLDivElement|HTMLElement>)=>{
-    if(syncingScroll.current)return;const target=source==="plan"?actualPanelRef.current:planPanelRef.current;if(!target)return;
-    syncingScroll.current=true;target.scrollTop=event.currentTarget.scrollTop;requestAnimationFrame(()=>{syncingScroll.current=false;});
-  };
-  const updateTimelineOffset=useCallback((offset:number)=>{
-    const planTop=planPanelRef.current?.querySelector(".daily-agenda")?.getBoundingClientRect().top;
-    const actualTop=actualPanelRef.current?.querySelector(".daily-actual-stage")?.getBoundingClientRect().top;
-    const alignedOffset=planTop===undefined||actualTop===undefined?offset:Math.max(0,offset+planTop-actualTop);
-    setActualTimelineOffset(current=>Math.abs(current-alignedOffset)<1?current:alignedOffset);
-  },[]);
 
   return (
     <section className={compact ? "planner asana planner-compact" : "planner asana"}>
@@ -424,22 +389,8 @@ export default function PlannerPage({ onChanged, notify, compact = false, actual
           <p style={{opacity:.7,marginBottom:0}}>Đây chỉ là Preview. Chưa ghi vào Daily và chưa thay đổi Project Task.</p>
         </div>
       )}
-      {isCal && view === "day" && <div className="daily-plan-actual">
-        <div className="daily-plan-column" ref={planPanelRef} onScroll={syncPanelScroll("plan")}><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
-          onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} onTimelineOffsetChange={updateTimelineOffset} notify={notify} /></div>
-        <section className="daily-actual-column" ref={actualPanelRef} onScroll={syncPanelScroll("actual")}><header><h2>Thực tế ghi nhận</h2><span>{actualGroups.length} khoảng · {actualDay?fmtDuration(actualGroups.reduce((sum,episode)=>sum+episode.active_ms,0)):"Đang tải…"}</span></header>
-          <div className="daily-actual-stage" style={{paddingTop:actualTimelineOffset}}>
-            {!actualDay?<p className="hint">Đang tải hoạt động…</p>:actualGroups.length===0?<p className="hint">Chưa có hoạt động nào được ghi nhận trong ngày.</p>:<div className="daily-actual-track" style={{height:24*60*1.6}}>
-              <div className="daily-actual-grid" aria-hidden="true">{Array.from({length:49},(_,i)=><i key={i} className={i%2===0?"hour":"half"} style={{top:i*30*1.6}}/>)}</div>
-              {actualGroups.map(group=><article className="daily-actual-block" key={group.key} style={{top:group.top,height:group.height,left:`calc(8px + (100% - 16px) * ${group.lane/group.lanes})`,width:`calc((100% - 16px) / ${group.lanes})`}}>
-                <header><b>{group.project==="Giải trí"?"Giải trí":"Project: "+group.project}</b><strong>{fmtDuration(group.active_ms)}</strong></header>
-                <small className="daily-actual-time">{fmtTime(group.start_ms)}–{fmtTime(group.end_ms)}</small>
-                <div className="daily-actual-details">{group.blocks.slice(0,3).map((block,i)=><small key={block.ids.join("|")||i}><i style={{background:block.color}}/>{block.title||block.app_name} · {fmtDuration(block.active_ms)}</small>)}{group.blocks.length>3&&<small>+{group.blocks.length-3} hoạt động khác</small>}</div>
-              </article>)}
-            </div>}
-          </div>
-        </section>
-      </div>}
+      {isCal && view === "day" && <section className="daily-plan-only"><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
+        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} /></section>}
       {mode === "all" && <ListView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} allTasks={projectTasks} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} notify={notify} onAddTask={project=>setDrawer({id:null,project})}/>}
       

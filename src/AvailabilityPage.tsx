@@ -18,7 +18,7 @@ const defaultException=(day:string):Exception=>({id:newId(),day,action:"lock",st
 
 export default function AvailabilityPage({notify}:{notify:(message:string)=>void}) {
  const [config,setConfig]=useState<Config>(blank),[loaded,setLoaded]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState("");
- const [editing,setEditing]=useState(false),[draft,setDraft]=useState<Template>(defaultTemplate);
+ const [editingId,setEditingId]=useState<string|null>(null),[draft,setDraft]=useState<Template>(defaultTemplate);
  const [importOpen,setImportOpen]=useState(false),[importText,setImportText]=useState("");
  const imported=useMemo(()=>parseAvailability(importText),[importText]);
  const importConflicts=useMemo(()=>imported.rows.filter(r=>config.templates.some(t=>templatesConflict(t,r))),[imported,config.templates]);
@@ -51,7 +51,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   const overlap=config.templates.some(t=>t.id!==draft.id&&t.enabled&&draft.enabled&&draft.weekdays.some(d=>t.weekdays.includes(d))&&mins(draft.start_time)<mins(t.end_time)&&mins(draft.end_time)>mins(t.start_time)&&conditionClashes(draft.condition,t.condition));
   if(overlap){setError("Khoảng giờ bị trùng với lịch đang bật có cùng ngữ cảnh.");return;}
   const row={...draft,id:draft.id||newId(),sort_order:draft.sort_order||config.templates.length};
-  if(await persist({...config,templates:draft.id?config.templates.map(t=>t.id===draft.id?row:t):[...config.templates,row]})){setEditing(false);setDraft(defaultTemplate());}
+  if(await persist({...config,templates:draft.id?config.templates.map(t=>t.id===draft.id?row:t):[...config.templates,row]})){setEditingId(null);setDraft(defaultTemplate());}
  };
  const addException=async()=>{
   if(!dateOk(exDay)){setError("Ngày ngoại lệ không hợp lệ.");return;}
@@ -63,11 +63,31 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   const row:Exception={...defaultException(exDay),action:exAction,start_time:fullDay?"":exStart,end_time:fullDay?"":exEnd,availability_type:exAction==="lock"?"locked":exType,allowed_task_types:exAction==="lock"?[]:exAllowed,condition:exCondition,note:exNote.trim()};
   if(await persist({...config,exceptions:[...config.exceptions,row]})){setExNote("");setError("");}
  };
+ const templateEditor=()=> <div className="availability-template-editor">
+   <h3>{draft.id?"Chỉnh sửa khoảng thời gian":"Khoảng thời gian mới"}</h3>
+   <div className="grid-form">
+    <label>Tên / ghi chú<input value={draft.title} onChange={e=>updateDraft("title",e.target.value)} /></label>
+    <label>Nhóm màu trong Daily<select value={availabilityColor(draft)} onChange={e=>updateDraft("color_key",e.target.value as AvailabilityColor)}>{activityColors.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
+    <label>Đặc tính khung giờ<select value={draft.availability_type} onChange={e=>{const v=e.target.value as AvailabilityType;setDraft(d=>({...d,availability_type:v,allowed_task_types:allowedCategoriesForAvailability(v)}));}}>{TYPES.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>
+    <label>Bắt đầu<input type="time" value={draft.start_time} onChange={e=>updateDraft("start_time",e.target.value)} /></label>
+    <label>Kết thúc<input type="time" value={draft.end_time==="24:00"?"00:00":draft.end_time} onChange={e=>updateDraft("end_time",e.target.value==="00:00"?"24:00":e.target.value)} /></label>
+    <label>Ngữ cảnh<select value={draft.condition} onChange={e=>updateDraft("condition",e.target.value as Condition)}><option value="any">Mọi ngữ cảnh</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option></select></label>
+    <label>Giới hạn công việc (phút)<input type="number" min={0} max={1440} value={draft.capacity_minutes??""} onChange={e=>updateDraft("capacity_minutes",e.target.value===""?null:Math.max(0,Math.min(1440,Math.round(Number(e.target.value)||0))))} placeholder="Không giới hạn" /></label>
+    <label>Áp dụng từ ngày<input type="date" value={draft.active_from} onChange={e=>updateDraft("active_from",e.target.value)} /></label>
+    <label>Áp dụng đến ngày<input type="date" value={draft.active_until} onChange={e=>updateDraft("active_until",e.target.value)} /></label>
+   </div>
+   <p className="hint">Ngày trong tuần</p><div className="chips">{DAYS.map((d,i)=>{const selected=draft.weekdays.includes(i+1);return <button type="button" key={d} aria-pressed={selected} className={selected?"chipbtn on":"chipbtn"} onClick={()=>updateDraft("weekdays",selected?draft.weekdays.filter(x=>x!==i+1):[...draft.weekdays,i+1].sort())}>{d}</button>;})}</div>
+   <p className="hint">Loại công việc được phép trong khung này</p><div className="chips">{TASKS.map(t=>{const selected=draft.allowed_task_types.includes(t.value);return <button type="button" key={t.value} aria-pressed={selected} className={selected?"chipbtn on":"chipbtn"} onClick={()=>updateDraft("allowed_task_types",toggle(draft.allowed_task_types,t.value))}>{t.label}</button>;})}</div>
+   {error&&<p className="err" role="alert">{error}</p>}
+   <label className="check"><input type="checkbox" checked={draft.enabled} onChange={e=>updateDraft("enabled",e.target.checked)} /> Bật khoảng thời gian này</label>
+   <div className="actions"><button className="primary" disabled={saving} onClick={saveTemplate}>Lưu khoảng thời gian</button><button disabled={saving} onClick={()=>{setEditingId(null);setError("");}}>Hủy</button></div>
+  </div>;
  if(!loaded)return <section className="panel"><p className="empty">Đang tải lịch sinh hoạt…</p></section>;
  return <section className="panel">
   <h2>Lịch sinh hoạt & thời gian khả dụng</h2>
   <p className="hint">Thiết lập thời gian có thể làm việc theo tuần và ngoại lệ từng ngày. Khoảng Locked không được Scheduler sử dụng. Cấu hình này chưa tự tạo lịch Daily.</p>
-  <div className="actions"><button onClick={()=>{setDraft(defaultTemplate());setEditing(true);}}>Thêm khoảng thời gian</button><button onClick={()=>{setImportOpen(v=>!v);setError("");}}>Import TXT / CSV</button></div>
+  <div className="actions"><button onClick={()=>{setDraft(defaultTemplate());setEditingId("new");setError("");}}>Thêm khoảng thời gian</button><button onClick={()=>{setImportOpen(v=>!v);setError("");}}>Import TXT / CSV</button></div>
+  {editingId==="new"&&<article className="panel sub">{templateEditor()}</article>}
   {importOpen&&<div className="panel sub">
    <h3>Nhập lịch sinh hoạt theo tuần</h3>
    <p className="hint">Mỗi dòng gồm thời gian | tên | loại | giới hạn phút | ngữ cảnh | ngày trong tuần. Có thể dùng dấu phẩy, chấm phẩy hoặc tab với dòng tiêu đề. Ngày là all hoặc 1–7, cách nhau bằng dấu cách. Dùng 24:00 cho cuối ngày.</p>
@@ -83,29 +103,14 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   </div>}
   <h2 className="sec">Lịch tuần</h2>
   {sorted.length===0?<p className="empty">Chưa có lịch tuần. Hãy thêm các khoảng sinh hoạt.</p>:sorted.map(t=><article className="panel sub" key={t.id}>
-   <div className="row-between"><b>{t.start_time}–{t.end_time} · {TYPES.find(x=>x.value===t.availability_type)?.label??t.availability_type}</b><span className="muted">{t.enabled?"Đang bật":"Đã tắt"}</span></div>
-   <p className="hint">{(t.title||"Không có ghi chú")+" · "+t.weekdays.map(d=>DAYS[d-1]).join(", ")+" · "+(t.condition==="any"?"Mọi ngữ cảnh":t.condition==="home"?"Ở nhà":"Ở ngoài")+(t.capacity_minutes!==null?" · tối đa "+t.capacity_minutes+" phút":"")}</p>
-   <p className="hint"><span className="daily-color-legend"><span><i style={{background:activityColors.find(c=>c.key===availabilityColor(t))?.hex}}/>{activityColors.find(c=>c.key===availabilityColor(t))?.label}</span></span></p>
-   <p className="hint">Cho phép loại việc: {normalizeAllowedTaskTypes(t.allowed_task_types).map(x=>TASKS.find(y=>y.value===x)?.label??x).join(", ")||"Không có"}</p>
-   <div className="actions"><button onClick={()=>{setDraft({...t});setEditing(true);}}>Chỉnh sửa</button><button onClick={()=>persist({...config,templates:config.templates.map(x=>x.id===t.id?{...x,enabled:!x.enabled}:x)})}>{t.enabled?"Tắt":"Bật"}</button><button onClick={()=>persist({...config,templates:config.templates.filter(x=>x.id!==t.id)})}>Xóa</button></div>
+   {editingId===t.id?templateEditor():<>
+    <div className="row-between"><b>{t.start_time}–{t.end_time} · {TYPES.find(x=>x.value===t.availability_type)?.label??t.availability_type}</b><span className="muted">{t.enabled?"Đang bật":"Đã tắt"}</span></div>
+    <p className="hint">{(t.title||"Không có ghi chú")+" · "+t.weekdays.map(d=>DAYS[d-1]).join(", ")+" · "+(t.condition==="any"?"Mọi ngữ cảnh":t.condition==="home"?"Ở nhà":"Ở ngoài")+(t.capacity_minutes!==null?" · tối đa "+t.capacity_minutes+" phút":"")}</p>
+    <p className="hint"><span className="daily-color-legend"><span><i style={{background:activityColors.find(c=>c.key===availabilityColor(t))?.hex}}/>{activityColors.find(c=>c.key===availabilityColor(t))?.label}</span></span></p>
+    <p className="hint">Cho phép loại việc: {normalizeAllowedTaskTypes(t.allowed_task_types).map(x=>TASKS.find(y=>y.value===x)?.label??x).join(", ")||"Không có"}</p>
+    <div className="actions"><button onClick={()=>{setDraft({...t});setEditingId(t.id);setError("");}}>Chỉnh sửa</button><button onClick={()=>persist({...config,templates:config.templates.map(x=>x.id===t.id?{...x,enabled:!x.enabled}:x)})}>{t.enabled?"Tắt":"Bật"}</button><button onClick={()=>persist({...config,templates:config.templates.filter(x=>x.id!==t.id)})}>Xóa</button></div>
+   </>}
   </article>)}
-  {editing&&<div className="panel sub"><h3>{draft.id?"Chỉnh sửa khoảng thời gian":"Khoảng thời gian mới"}</h3>
-   <div className="grid-form">
-    <label>Tên / ghi chú<input value={draft.title} onChange={e=>updateDraft("title",e.target.value)} /></label>
-    <label>Nhóm màu trong Daily<select value={availabilityColor(draft)} onChange={e=>updateDraft("color_key",e.target.value as AvailabilityColor)}>{activityColors.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
-    <label>Đặc tính khung giờ<select value={draft.availability_type} onChange={e=>{const v=e.target.value as AvailabilityType;setDraft(d=>({...d,availability_type:v,allowed_task_types:allowedCategoriesForAvailability(v)}));}}>{TYPES.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>
-    <label>Bắt đầu<input type="time" value={draft.start_time} onChange={e=>updateDraft("start_time",e.target.value)} /></label>
-    <label>Kết thúc<input type="time" value={draft.end_time==="24:00"?"00:00":draft.end_time} onChange={e=>updateDraft("end_time",e.target.value==="00:00"?"24:00":e.target.value)} /></label>
-    <label>Ngữ cảnh<select value={draft.condition} onChange={e=>updateDraft("condition",e.target.value as Condition)}><option value="any">Mọi ngữ cảnh</option><option value="home">Ở nhà</option><option value="outside">Ở ngoài</option></select></label>
-    <label>Giới hạn công việc (phút)<input type="number" min={0} max={1440} value={draft.capacity_minutes??""} onChange={e=>updateDraft("capacity_minutes",e.target.value===""?null:Math.max(0,Math.min(1440,Math.round(Number(e.target.value)||0))))} placeholder="Không giới hạn" /></label>
-    <label>Áp dụng từ ngày<input type="date" value={draft.active_from} onChange={e=>updateDraft("active_from",e.target.value)} /></label>
-    <label>Áp dụng đến ngày<input type="date" value={draft.active_until} onChange={e=>updateDraft("active_until",e.target.value)} /></label>
-   </div>
-   <p className="hint">Ngày trong tuần</p><div className="chips">{DAYS.map((d,i)=><button type="button" key={d} className={draft.weekdays.includes(i+1)?"chip on":"chip"} onClick={()=>updateDraft("weekdays",draft.weekdays.includes(i+1)?draft.weekdays.filter(x=>x!==i+1):[...draft.weekdays,i+1].sort())}>{d}</button>)}</div>
-   <p className="hint">Loại công việc được phép trong khung này</p><div className="chips">{TASKS.map(t=><button type="button" key={t.value} className={draft.allowed_task_types.includes(t.value)?"chip on":"chip"} onClick={()=>updateDraft("allowed_task_types",toggle(draft.allowed_task_types,t.value))}>{t.label}</button>)}</div>
-   <label className="check"><input type="checkbox" checked={draft.enabled} onChange={e=>updateDraft("enabled",e.target.checked)} /> Bật khoảng thời gian này</label>
-   <div className="actions"><button className="primary" disabled={saving} onClick={saveTemplate}>Lưu khoảng thời gian</button><button disabled={saving} onClick={()=>setEditing(false)}>Hủy</button></div>
-  </div>}
   <h2 className="sec">Ngoại lệ theo ngày</h2>
   <p className="hint">Khóa cả ngày hoặc thay đổi một khoảng giờ cụ thể bằng cách khóa, thay thế hay bổ sung thời gian khả dụng.</p>
   {config.exceptions.map(x=><article className="panel sub" key={x.id}><div className="row-between"><b>{x.day} · {x.start_time&&x.end_time?x.start_time+"–"+x.end_time:"Cả ngày"}</b><span className="muted">{x.action==="lock"?"Khóa":x.action==="replace"?"Thay thế":"Bổ sung"}</span></div><p className="hint">{x.note||"Không có ghi chú"}{x.action!=="lock"?" · "+(TYPES.find(t=>t.value===x.availability_type)?.label??x.availability_type):""}</p><div className="actions"><button onClick={()=>persist({...config,exceptions:config.exceptions.filter(y=>y.id!==x.id)})}>Xóa ngoại lệ</button></div></article>)}
@@ -117,8 +122,8 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
    <label>Ghi chú<input value={exNote} onChange={e=>setExNote(e.target.value)} /></label>
   </div>
   <label className="check"><input type="checkbox" checked={exAction==="lock"&&!exStart&&!exEnd} onChange={e=>{if(e.target.checked){setExStart("");setExEnd("");}else{setExStart("09:00");setExEnd("12:00");}}} disabled={exAction!=="lock"} /> Khóa cả ngày</label>
-  {exAction!=="lock"&&<><p className="hint">Loại công việc được phép trong khung này</p><div className="chips">{TASKS.map(t=><button type="button" key={t.value} className={exAllowed.includes(t.value)?"chip on":"chip"} onClick={()=>setExAllowed(old=>toggle(old,t.value))}>{t.label}</button>)}</div></>}
+  {exAction!=="lock"&&<><p className="hint">Loại công việc được phép trong khung này</p><div className="chips">{TASKS.map(t=>{const selected=exAllowed.includes(t.value);return <button type="button" key={t.value} aria-pressed={selected} className={selected?"chipbtn on":"chipbtn"} onClick={()=>setExAllowed(old=>toggle(old,t.value))}>{t.label}</button>;})}</div></>}
   <div className="actions"><button className="primary" disabled={saving} onClick={addException}>Thêm ngoại lệ</button></div></div>
-  {error&&<p className="err" role="alert">{error}</p>}<p className="hint">{saving?"Đang lưu…":"Lịch được lưu trong dữ liệu đồng bộ và hiển thị theo nhóm màu trong Daily."}</p>
+  {error&&editingId===null&&<p className="err" role="alert">{error}</p>}<p className="hint">{saving?"Đang lưu…":"Lịch được lưu trong dữ liệu đồng bộ và hiển thị theo nhóm màu trong Daily."}</p>
  </section>;
 }

@@ -4,7 +4,7 @@ import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { parseAvailability, dailyAvailabilitySample, templatesConflict } from "../src/availabilityImport";
+import { parseAvailability, dailyAvailabilitySample, templatesConflict, normalizeAllowedTaskTypes } from "../src/availabilityImport";
 
 if (!globalThis.crypto) Object.defineProperty(globalThis,"crypto",{value:webcrypto});
 test("daily sample imports without conflicts and preserves midnight and contexts",()=>{
@@ -15,6 +15,12 @@ test("daily sample imports without conflicts and preserves midnight and contexts
  const home=rows.find(r=>r.condition==="home")!,outside=rows.find(r=>r.condition==="outside")!;
  assert.equal(templatesConflict(home,outside),false);
  assert.equal(home.capacity_minutes,60);
+ assert.deepEqual(home.allowed_task_types,["active"]);
+ assert.deepEqual(rows.find(r=>r.availability_type==="deep_work")?.allowed_task_types,["proactive","preactive"]);
+});
+test("legacy focus permissions convert to the matching work categories",()=>{
+ assert.deepEqual(normalizeAllowedTaskTypes(["deep_work","micro"]),["proactive","preactive","active"]);
+ assert.deepEqual(normalizeAllowedTaskTypes(["flexible"]),["reactive"]);
 });
 test("CSV handles quoted names and validates rows",()=>{
  const r=parseAvailability('time,title,type,capacity,context,days\n07:00-08:00,"Study, English",deep_work,-,any,1 2');

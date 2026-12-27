@@ -5,7 +5,7 @@ import type { DailyEvent } from "../src/api";
 import type { Template } from "../src/availabilityImport";
 
 const template:Template={id:"home",title:"Chơi ở nhà",start_time:"09:00",end_time:"10:30",weekdays:[1],
- availability_type:"low_focus",capacity_minutes:60,allowed_task_types:["micro"],condition:"home",enabled:true,active_from:"",active_until:"",sort_order:0};
+ availability_type:"low_focus",capacity_minutes:60,allowed_task_types:["active"],condition:"home",enabled:true,active_from:"",active_until:"",sort_order:0};
 const day="2026-12-28";
 const config={templates:[template,{...template,id:"outside",title:"Ra ngoài",condition:"outside" as const,availability_type:"passive" as const},
  {...template,id:"night",title:"Theo dõi mint NFT tiếp",start_time:"00:00",end_time:"00:30",condition:"any" as const}],exceptions:[]};

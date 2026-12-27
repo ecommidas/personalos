@@ -1,5 +1,5 @@
-export type TaskType = "deep_work" | "flexible" | "micro";
-export type AvailabilityType = TaskType | "passive" | "low_focus" | "locked";
+export type TaskType = "proactive" | "reactive" | "active" | "preactive";
+export type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
 export type Condition = "any" | "home" | "outside";
 export const activityColors = [
  {key:"blue",label:"Học tập",hex:"#dcecff"},
@@ -10,6 +10,24 @@ export const activityColors = [
 ] as const;
 export type AvailabilityColor = typeof activityColors[number]["key"];
 export type Template = {id:string; title:string; start_time:string; end_time:string; weekdays:number[]; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; enabled:boolean; active_from:string; active_until:string; sort_order:number; color_key?:AvailabilityColor};
+export const taskCategoryLabels:Record<TaskType,string>={proactive:"Proactive",reactive:"Reactive",active:"Active",preactive:"Preactive"};
+export function allowedCategoriesForAvailability(type:AvailabilityType):TaskType[]{
+ if(type==="locked")return [];
+ if(type==="deep_work")return ["proactive","preactive"];
+ if(type==="flexible"||type==="passive")return ["reactive","active"];
+ return ["active"];
+}
+export function normalizeAllowedTaskTypes(values:unknown):TaskType[]{
+ if(!Array.isArray(values))return [];
+ const result=new Set<TaskType>();
+ for(const value of values){
+  if(["proactive","reactive","active","preactive"].includes(String(value)))result.add(value as TaskType);
+  else if(value==="deep_work"){result.add("proactive");result.add("preactive");}
+  else if(value==="flexible")result.add("reactive");
+  else if(value==="micro")result.add("active");
+ }
+ return [...result];
+}
 export function availabilityColor(t:{title:string;availability_type:AvailabilityType;color_key?:AvailabilityColor}):AvailabilityColor {
  if(activityColors.some(c=>c.key===t.color_key))return t.color_key!;
  if(/bé|gia đình|chăm con/i.test(t.title))return "yellow";
@@ -72,7 +90,7 @@ export function parseAvailability(raw:string):{rows:Template[];errors:string[]} 
    if(weekdays.some(d=>!Number.isInteger(d)||d<1||d>7))throw new Error("Ngày trong tuần phải từ 1 đến 7");
    const capacity=cap&&cap!=="-"?Number(cap):null;
    if(capacity!==null&&(!Number.isInteger(capacity)||capacity<0||capacity>minute(end)-minute(start)))throw new Error("Giới hạn phút vượt khoảng giờ");
-   const allowed:TaskType[]=type==="locked"?[]:type==="deep_work"?["deep_work"]:type==="low_focus"?["micro"]:["flexible","micro"];
+   const allowed=allowedCategoriesForAvailability(type);
    const row:Template={id:crypto.randomUUID(),title,start_time:start,end_time:end,weekdays:[...new Set(weekdays)],availability_type:type,capacity_minutes:capacity,allowed_task_types:allowed,condition,enabled:true,active_from:"",active_until:"",sort_order:index};
    if(rows.some(x=>templatesConflict(x,row)))throw new Error("Trùng giờ với dòng trước cùng ngữ cảnh");
    rows.push(row);

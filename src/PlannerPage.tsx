@@ -18,12 +18,12 @@ type StatusFilter = "all" | TaskStatus;
 const schedulerReasonLabel = (reason: string) => ({
   missing_estimate: "Chưa có thời lượng ước tính",
   starts_later: "Chưa đến ngày bắt đầu",
-  no_compatible_window: "Không có khung giờ phù hợp",
+  no_compatible_window: "Không có khung giờ cho phép nhóm công việc này",
   capacity_or_min_session: "Không đủ sức chứa hoặc phiên tối thiểu",
   below_minimum_session: "Thời lượng còn lại thấp hơn thời lượng phiên tối thiểu",
-  capacity_or_no_micro_window: "Không có khung Micro phù hợp",
+  capacity_or_no_micro_window: "Không đủ thời lượng trong khung phù hợp",
 }[reason] ?? reason);
-const schedulerKindLabel=(kind:string)=>({deep_work:"Deep Work",flexible:"Flexible",micro:"Micro",low_focus:"Low Focus",passive:"Passive",locked:"Khóa"}[kind]??kind);
+const schedulerKindLabel=(kind:string)=>({deep_work:"Deep Work",flexible:"Flexible",micro:"Micro",low_focus:"Low Focus",passive:"Passive",locked:"Khóa",proactive:"Proactive",preactive:"Preactive",reactive:"Reactive",active:"Active"}[kind]??kind);
 
 const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
@@ -361,7 +361,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
             <span>Chưa xếp: <b>{schedulerPreview.summary.unscheduled_tasks}</b></span>
           </div>
           {schedulerPreview.warnings.map((w,i)=><p key={i} role="alert">{w}</p>)}
-          <p className="hint">Sức chứa theo loại việc · Deep Work {schedulerPreview.capacity_by_type.deep_work}′ · Flexible {schedulerPreview.capacity_by_type.flexible}′ · Micro {schedulerPreview.capacity_by_type.micro}′. Các loại có thể dùng chung khung giờ.</p>
+          <p className="hint">Sức chứa theo nhóm công việc · Proactive {schedulerPreview.capacity_by_type.proactive}′ · Preactive {schedulerPreview.capacity_by_type.preactive}′ · Reactive {schedulerPreview.capacity_by_type.reactive}′ · Active {schedulerPreview.capacity_by_type.active}′. Một khung có thể được tính cho nhiều nhóm nếu được cho phép.</p>
           {!!schedulerPreview.choices.length&&<p className="hint">Ngữ cảnh theo khung giờ · {schedulerPreview.choices.map(c=>c.start_time+"–"+c.end_time+" "+(c.context==="home"?"Ở nhà":"Ở ngoài")).join(" · ")}</p>}
           <details><summary>Khung giờ khả dụng và giới hạn</summary>
             {schedulerPreview.windows.length===0?<p>Không có khung giờ phù hợp.</p>:schedulerPreview.windows.map((w,i)=><p key={i}>{w.start_time}–{w.end_time} · {schedulerKindLabel(w.kind)} · còn {w.available_minutes}′ / giới hạn {w.capacity_minutes}′ · Cho phép {w.allowed_task_types.map(schedulerKindLabel).join(", ")||"Không có"}</p>)}
@@ -370,7 +370,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           {schedulerPreview.sessions.length===0 ? <p>Chưa có phiên phù hợp với Availability và Routine của ngày này.</p> : schedulerPreview.sessions.map((s,i)=>(
             <div key={i} style={{display:"flex",gap:12,justifyContent:"space-between",padding:"8px 0",borderTop:"1px solid var(--line,#ddd)"}}>
               <b style={{minWidth:105}}>{s.start_time}–{s.end_time}</b>
-              <span style={{flex:1}}>{s.title}<small style={{display:"block",opacity:.7}}>{s.scheduling_type} · {s.availability_type} · {s.tasks.map(t=>(t.section||"Chưa phân Project")+" · "+t.title+" ("+t.minutes+"′)").join(", ")}</small></span>
+              <span style={{flex:1}}>{s.title}<small style={{display:"block",opacity:.7}}>{schedulerKindLabel(s.work_category)} · {schedulerKindLabel(s.availability_type)} · {s.tasks.map(t=>(t.section||"Chưa phân Project")+" · "+t.title+" ("+t.minutes+"′)").join(", ")}</small></span>
               <b>{s.duration_minutes}′</b>
             </div>
           ))}

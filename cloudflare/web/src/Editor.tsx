@@ -20,7 +20,7 @@ export default function Editor({ store, id, defaults, onClose }: {
     title: t?.title ?? "", status: t?.status ?? defaults.status, section: t?.section ?? defaults.section ?? "",
     planned: t?.planned_date ?? defaults.planned_date, start: t?.start_date ?? "", due: t?.due_date ?? "",
     est: String(t?.est_minutes ?? 30), autoSchedule: t ? !t.planned_date : !defaults.planned_date, notes: t?.notes ?? "",
-    scheduling: t?.scheduling_type ?? "flexible", priority: t?.priority ?? "medium", workCategory:t?.work_category??"reactive", minSession: String(t?.min_session_minutes ?? 25), maxSession:String(t?.max_session_minutes??180), maxPerDay:String(t?.max_sessions_per_day??0),
+    priority: t?.priority ?? "medium", workCategory:t?.work_category??"reactive", minSession: String(t?.min_session_minutes ?? 25), maxSession:String(t?.max_session_minutes??180), maxPerDay:String(t?.max_sessions_per_day??0),
   };
   const [f, setF] = useState(init);
   const set = <K extends keyof typeof init>(k: K, v: (typeof init)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -51,7 +51,7 @@ export default function Editor({ store, id, defaults, onClose }: {
       recur, remind_time: f.remind,
       title: f.title, status: f.status, category_id: t?.category_id ?? null, section: f.section.trim().slice(0, 60), planned_date: f.autoSchedule ? "" : f.planned,
       start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
-      scheduling_type: f.scheduling as "deep_work" | "flexible" | "micro", priority: f.priority as "high" | "medium" | "low", work_category:f.workCategory as "proactive"|"reactive"|"active"|"preactive",
+      scheduling_type: ({proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const)[f.workCategory as "proactive"|"preactive"|"reactive"|"active"], priority: f.priority as "high" | "medium" | "low", work_category:f.workCategory as "proactive"|"reactive"|"active"|"preactive",
       min_session_minutes: Math.min(180, Math.max(5, Math.round(Number(f.minSession) || 25))),
       max_session_minutes:Math.min(180,Math.max(5,Math.round(Number(f.maxSession)||180))), max_sessions_per_day:Math.min(12,Math.max(0,Math.round(Number(f.maxPerDay)||0))),
     };
@@ -167,7 +167,7 @@ export default function Editor({ store, id, defaults, onClose }: {
             <div className="flabel">Phân loại công việc</div>
             <div className="chips wrap">
               {([["proactive","Proactive · chủ động · cao/cao"],["reactive","Reactive · phản hồi · cao/thấp"],["active","Active · thực thi · thấp/thấp"],["preactive","Preactive · chuẩn bị · thấp/cao"]] as const).map(([v,l]) =>
-                <button type="button" key={v} className={f.workCategory===v?"chip on":"chip"} onClick={()=>setF(x=>({...x,workCategory:v,scheduling:v==="proactive"||v==="preactive"?"deep_work":v==="active"?"micro":"flexible",minSession:v==="proactive"?"50":v==="active"?"5":"25"}))}>{l}</button>)}
+                <button type="button" key={v} className={f.workCategory===v?"chip on":"chip"} onClick={()=>setF(x=>({...x,workCategory:v,minSession:v==="proactive"?"50":v==="active"?"5":"25"}))}>{l}</button>)}
             </div>
             <small className="hint">Proactive: giải quyết vấn đề, quyết định quan trọng. Reactive: họp, hỗ trợ. Active: thủ tục, email. Preactive: lập kế hoạch, nhìn lại.</small>
             <div className="flabel" hidden>Mức ưu tiên</div>

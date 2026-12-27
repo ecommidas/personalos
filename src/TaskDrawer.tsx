@@ -37,7 +37,6 @@ export default function TaskDrawer({
   const [interval, setIntervalN] = useState(1);
   const [days, setDays] = useState<number[]>([]);
   const [remind, setRemind] = useState("");
-  const [schedulingType, setSchedulingType] = useState<"deep_work" | "flexible" | "micro">("flexible");
   const [workCategory, setWorkCategory] = useState<WorkCategory>("reactive");
   const [priority, setPriority] = useState<"high" | "medium" | "low">("medium");
   const [minSession, setMinSession] = useState(25);
@@ -64,7 +63,6 @@ export default function TaskDrawer({
     setStart(d.card.start_date ?? "");
     setDue(d.card.due_date ?? "");
     setRemind(d.card.remind_time);
-    setSchedulingType(d.card.scheduling_type ?? "flexible");
     setWorkCategory(d.card.work_category ?? "reactive");
     setPriority(d.card.priority ?? "medium");
     setMinSession(d.card.min_session_minutes ?? 25);
@@ -93,7 +91,8 @@ export default function TaskDrawer({
         ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
         ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
       });
-      const tid = await api.saveTask({ id, title, category_id: null, est_minutes: est, planned_date: autoSchedule ? "" : date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: schedulingType, work_category:workCategory, priority, min_session_minutes: minSession, max_session_minutes:maxSession, max_sessions_per_day:maxPerDay, execution_mode: executionMode });
+      const legacySchedulingType={proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const;
+      const tid = await api.saveTask({ id, title, category_id: null, est_minutes: est, planned_date: autoSchedule ? "" : date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: legacySchedulingType[workCategory], work_category:workCategory, priority, min_session_minutes: minSession, max_session_minutes:maxSession, max_sessions_per_day:maxPerDay, execution_mode: executionMode });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -150,7 +149,7 @@ export default function TaskDrawer({
           </select>
         </label>
         <label className="fld">Phân loại công việc
-          <select value={workCategory} onChange={e=>{const v=e.target.value as WorkCategory;setWorkCategory(v);const mode={proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const;setSchedulingType(mode[v]);setMinSession(v==="proactive"?50:v==="active"?5:25);}}>
+          <select value={workCategory} onChange={e=>{const v=e.target.value as WorkCategory;setWorkCategory(v);setMinSession(v==="proactive"?50:v==="active"?5:25);}}>
             <option value="proactive">Proactive — chủ động, cường độ cao, tác động cao</option><option value="reactive">Reactive — phản hồi, cường độ cao, tác động thấp</option><option value="active">Active — thực thi, cường độ thấp, tác động thấp</option><option value="preactive">Preactive — chuẩn bị, cường độ thấp, tác động cao</option>
           </select>
         </label>
@@ -163,7 +162,7 @@ export default function TaskDrawer({
         <small className="hint">0 phiên/ngày = không giới hạn.</small>
       </div>
       <label className="auto-schedule-toggle">Tự phân bổ bằng Auto Schedule <input type="checkbox" checked={autoSchedule} disabled={freq!=="none"} onChange={e=>setAutoSchedule(e.target.checked)}/></label>
-      {autoSchedule&&est>maxSession&&schedulingType!=="micro"&&<p className="hint">Ước lượng {est}′ với tối đa {maxSession}′/phiên cần ít nhất {Math.ceil(est/maxSession)} phiên. Auto Schedule sẽ phân các phiên vào những ngày có Availability phù hợp; ngày thiếu chỗ sẽ được báo trong Preview.</p>}
+      {autoSchedule&&est>maxSession&&<p className="hint">Ước lượng {est}′ với tối đa {maxSession}′/phiên cần ít nhất {Math.ceil(est/maxSession)} phiên. Auto Schedule sẽ phân các phiên vào những ngày có Availability phù hợp; ngày thiếu chỗ sẽ được báo trong Preview.</p>}
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>

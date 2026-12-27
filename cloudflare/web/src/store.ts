@@ -8,27 +8,45 @@ export type Kind = "task" | "task_item" | "category" | "goal" | "setting" | "rou
 const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting", "routine_template", "routine_occurrence", "daily_event", "schedule_session"];
 
 export type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
+export type WorkCategory = "proactive" | "reactive" | "active" | "preactive";
 export type AvailabilityCondition = "any" | "home" | "outside";
 export interface AvailabilityTemplate {
   id: string; title: string; start_time: string; end_time: string; weekdays: number[];
   availability_type: AvailabilityType; capacity_minutes: number | null;
-  allowed_task_types: ("deep_work" | "flexible" | "micro")[]; condition: AvailabilityCondition;
+  allowed_task_types: WorkCategory[]; condition: AvailabilityCondition;
   enabled: boolean; active_from: string; active_until: string; sort_order: number;
 }
 export interface AvailabilityException {
   id: string; day: string; action: "lock" | "replace" | "add"; start_time: string; end_time: string;
   availability_type: AvailabilityType; capacity_minutes: number | null;
-  allowed_task_types: ("deep_work" | "flexible" | "micro")[]; condition: AvailabilityCondition; note: string;
+  allowed_task_types: WorkCategory[]; condition: AvailabilityCondition; note: string;
 }
 export interface AvailabilityConfig { templates: AvailabilityTemplate[]; exceptions: AvailabilityException[] }
 const AVAIL_TYPES: AvailabilityType[] = ["deep_work","flexible","passive","micro","low_focus","locked"];
+function normalizeWorkCategories(values:any,fallback:WorkCategory[]):WorkCategory[]{
+  if(!Array.isArray(values))return fallback;
+  const result=new Set<WorkCategory>();
+  for(const value of values){
+    if(["proactive","reactive","active","preactive"].includes(value))result.add(value as WorkCategory);
+    else if(value==="deep_work"){result.add("proactive");result.add("preactive");}
+    else if(value==="flexible")result.add("reactive");
+    else if(value==="micro")result.add("active");
+  }
+  return [...result];
+}
+function defaultWorkCategories(type:AvailabilityType):WorkCategory[]{
+  if(type==="deep_work")return ["proactive","preactive"];
+  if(type==="flexible"||type==="passive")return ["reactive","active"];
+  if(type==="locked")return [];
+  return ["active"];
+}
 function normalizeAvailability(v: any): AvailabilityConfig {
   const templates = Array.isArray(v?.templates) ? v.templates.filter((x:any)=>x && typeof x.id==="string" && /^\d{2}:\d{2}$/.test(x.start_time) && /^\d{2}:\d{2}$/.test(x.end_time)).map((x:any)=>({
     id:x.id,title:String(x.title??"").slice(0,100),start_time:x.start_time,end_time:x.end_time,
     weekdays:Array.isArray(x.weekdays)?x.weekdays.filter((n:any)=>Number.isInteger(n)&&n>=1&&n<=7):[1,2,3,4,5,6,7],
     availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"flexible",
     capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
-    allowed_task_types:Array.isArray(x.allowed_task_types)?x.allowed_task_types.filter((t:any)=>["deep_work","flexible","micro"].includes(t)):["flexible","micro"],
+    allowed_task_types:normalizeWorkCategories(x.allowed_task_types,defaultWorkCategories(AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"flexible")),
     condition:["any","home","outside"].includes(x.condition)?x.condition:"any",enabled:x.enabled!==false,
     active_from:String(x.active_from??""),active_until:String(x.active_until??""),sort_order:Number(x.sort_order??0)
   })) : [];
@@ -37,7 +55,7 @@ function normalizeAvailability(v: any): AvailabilityConfig {
     start_time:String(x.start_time??""),end_time:String(x.end_time??""),
     availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"locked",
     capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
-    allowed_task_types:Array.isArray(x.allowed_task_types)?x.allowed_task_types.filter((t:any)=>["deep_work","flexible","micro"].includes(t)):[],
+    allowed_task_types:normalizeWorkCategories(x.allowed_task_types,defaultWorkCategories(AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"locked")),
     condition:["any","home","outside"].includes(x.condition)?x.condition:"any",note:String(x.note??"").slice(0,300)
   })) : [];
   return {templates,exceptions};

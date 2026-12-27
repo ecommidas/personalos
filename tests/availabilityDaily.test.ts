@@ -5,7 +5,7 @@ import type { Template } from "../src/availabilityImport";
 import { availabilityColor } from "../src/availabilityImport";
 
 const template:Template={id:"weekly",title:"Focus",start_time:"14:00",end_time:"16:00",weekdays:[1],
- availability_type:"deep_work",capacity_minutes:null,allowed_task_types:["deep_work"],condition:"any",
+ availability_type:"deep_work",capacity_minutes:null,allowed_task_types:["proactive","preactive"],condition:"any",
  enabled:true,active_from:"2026-01-01",active_until:"",sort_order:0};
 test("existing templates get category colors and explicit choices survive projection",()=>{
  assert.equal(availabilityColor({...template,title:"Chăm bé"}),"yellow");

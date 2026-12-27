@@ -14,7 +14,7 @@ pub struct TaskAllocation { pub task_id: String, pub title: String, pub minutes:
 #[derive(Serialize)]
 pub struct ProposedSession {
     pub start_time: String, pub end_time: String, pub duration_minutes: i64,
-    pub availability_type: String, pub scheduling_type: String, pub title: String,
+    pub availability_type: String, pub work_category: String, pub title: String,
     pub tasks: Vec<TaskAllocation>,
 }
 #[derive(Serialize)]
@@ -34,7 +34,7 @@ pub struct PreviewWindow {
     pub allowed_task_types:Vec<String>,
 }
 #[derive(Serialize)]
-pub struct TypeCapacity { pub deep_work:i64, pub flexible:i64, pub micro:i64 }
+pub struct TypeCapacity { pub proactive:i64, pub preactive:i64, pub reactive:i64, pub active:i64 }
 #[derive(Serialize)]
 pub struct PreviewResult {
     pub day: String, pub context: Option<String>, pub sessions: Vec<ProposedSession>,
@@ -45,7 +45,7 @@ pub struct PreviewResult {
 }
 #[derive(Clone)]
 struct Task {
-    id: String, title: String, estimate: i64, kind: String, work_category:String, project_rank:i64,
+    id: String, title: String, estimate: i64, work_category:String, project_rank:i64,
     min_session: i64, max_session: i64, max_per_day: i64, section:String, start_date: String, due_date: String, sort_order: i64, created_at: i64,
 }
 #[derive(Clone)]
@@ -89,12 +89,14 @@ fn selected_windows(w:&Window,ranges:&[(i64,i64)])->Vec<Window>{
 }
 fn minimum_session(t:&Task)->i64 { t.min_session.clamp(5,180) }
 fn window_fit_rank(t:&Task,w:&Window)->i32 {
-    match t.kind.as_str() {
-        "deep_work" => 0,
-        "flexible" => match w.kind.as_str() {"flexible"=>0,"low_focus"=>1,"passive"=>2,"deep_work"=>3,_=>9},
-        "micro" => match w.kind.as_str() {"micro"=>0,"flexible"=>1,"low_focus"=>2,"passive"=>3,_=>9},
-        _=>9,
-    }
+    let rank=match t.work_category.as_str() {
+        "proactive"=>["deep_work","flexible","low_focus","passive","micro"],
+        "preactive"=>["flexible","deep_work","passive","low_focus","micro"],
+        "reactive"=>["flexible","deep_work","low_focus","micro","passive"],
+        "active"=>["micro","low_focus","passive","flexible","deep_work"],
+        _=>["","","","",""],
+    };
+    rank.iter().position(|kind|*kind==w.kind.as_str()).unwrap_or(9) as i32
 }
 fn flexible_take(left:i64,room:i64,min:i64)->i64 {
     if left<=0||room<min||left<min{return 0;}
@@ -104,12 +106,6 @@ fn flexible_take(left:i64,room:i64,min:i64)->i64 {
         let adjusted=room-(min-remainder);
         if adjusted>=min {adjusted} else {0}
     } else {room}
-}
-fn deep_work_take(left:i64,room:i64,min:i64)->i64 {
-    if left<=0||room<min{return 0;}
-    let target=55.max(min);
-    let take=left.min(room).min(target);
-    if take<min&&left>take {0} else {take}
 }
 fn validate_sessions(sessions:&[ProposedSession])->Result<(),String>{
     let mut ranges=Vec::with_capacity(sessions.len());
@@ -131,16 +127,8 @@ fn validate_sessions(sessions:&[ProposedSession])->Result<(),String>{
     }
     Ok(())
 }
-fn kind_fits(kind:&str,w:&Window)->bool {
-    if w.kind=="locked" || !w.allowed.iter().any(|x|x==kind) { return false; }
-    match kind {
-        "deep_work"=>w.kind=="deep_work",
-        "flexible"=>["deep_work","flexible","passive","low_focus"].contains(&w.kind.as_str()),
-        "micro"=>["micro","flexible","passive","low_focus"].contains(&w.kind.as_str()),
-        _=>false,
-    }
-}
-fn task_fits(t:&Task,w:&Window)->bool { kind_fits(&t.kind,w) }
+fn category_fits(category:&str,w:&Window)->bool { w.kind!="locked"&&w.allowed.iter().any(|x|x==category) }
+fn task_fits(t:&Task,w:&Window)->bool { category_fits(&t.work_category,w) }
 fn subtract(slots:&mut Vec<(i64,i64)>,start:i64,end:i64) {
     if end<=start{return;} let mut out=Vec::new();
     for (a,b) in slots.drain(..) {
@@ -154,7 +142,15 @@ fn window(v:&Value)->Option<Window> {
     if end<=start{return None;}
     let kind=s(v,"availability_type","flexible");
     if !["deep_work","flexible","passive","micro","low_focus","locked"].contains(&kind){return None;}
-    let allowed=strings(v,"allowed_task_types");
+    let legacy_to_categories=|kind:&str|->Vec<&'static str>{match kind {
+        "deep_work"=>vec!["proactive","preactive"],"flexible"=>vec!["reactive"],"micro"=>vec!["active"],_=>vec![]
+    }};
+    let mut allowed=Vec::new();
+    for value in strings(v,"allowed_task_types") {
+        if ["proactive","reactive","active","preactive"].contains(&value.as_str()) {
+            if !allowed.contains(&value){allowed.push(value);}
+        } else {for category in legacy_to_categories(&value){if !allowed.iter().any(|x|x==category){allowed.push(category.to_string());}}}
+    }
     let cap=v.get("capacity_minutes").and_then(Value::as_i64).unwrap_or(end-start).clamp(0,end-start);
     Some(Window{start,end,kind:kind.into(),allowed,capacity:cap})
 }
@@ -220,12 +216,14 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
             format!("{active_filter} AND (ss.day<>?1 OR ss.start_time<=?2 OR ss.source<>'scheduler' OR ss.locked=1)")
         };
         let ranks=planner::project_ranks(&conn)?;
-        let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.scheduling_type,t.work_category,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at,t.max_session_minutes,t.max_sessions_per_day,t.section
-          FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled' AND t.planned_date=''
+        let mut st=conn.prepare(&format!("SELECT t.id,t.title,MAX(0,t.est_minutes-COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0)),t.work_category,t.min_session_minutes,t.start_date,t.due_date,t.sort_order,t.created_at,t.max_session_minutes,t.max_sessions_per_day,t.section
+          FROM tasks t WHERE t.deleted=0 AND t.done=0 AND t.status<>'done' AND t.execution_mode='scheduled'
+            AND (t.planned_date='' OR t.planned_date=?1 OR (t.start_date<>'' AND t.due_date<>'' AND t.start_date<=?1 AND t.due_date>=?1))
+            AND (t.start_date='' OR t.start_date<=?1) AND (t.due_date='' OR t.due_date>=?1)
             AND (t.est_minutes<=0 OR t.est_minutes>COALESCE((SELECT SUM(sst.minutes) FROM schedule_session_tasks sst JOIN schedule_sessions ss ON ss.id=sst.session_id WHERE sst.task_id=t.id AND ss.deleted=0{allocated_filter}),0))
           ORDER BY t.sort_order, t.created_at, t.id")).map_err(|e|e.to_string())?;
-        let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|{let section:String=r.get(12)?;Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,kind:r.get(3)?,work_category:r.get(4)?,
-          min_session:r.get(5)?,start_date:r.get(6)?,due_date:r.get(7)?,sort_order:r.get(8)?,created_at:r.get(9)?,max_session:r.get(10)?,max_per_day:r.get(11)?,project_rank:*ranks.get(&section).unwrap_or(&5),section})}).map_err(|e|e.to_string())?;
+        let rows=st.query_map(rusqlite::params![input.day,cutoff],|r|{let section:String=r.get(11)?;Ok(Task{id:r.get(0)?,title:r.get(1)?,estimate:r.get(2)?,work_category:r.get(3)?,
+          min_session:r.get(4)?,start_date:r.get(5)?,due_date:r.get(6)?,sort_order:r.get(7)?,created_at:r.get(8)?,max_session:r.get(9)?,max_per_day:r.get(10)?,project_rank:*ranks.get(&section).unwrap_or(&5),section})}).map_err(|e|e.to_string())?;
         let mut ts=Vec::new();for row in rows{let mut t=row.map_err(|e|e.to_string())?;
             if let Some(r)=reserved{t.estimate=(t.estimate-r.get(&t.id).copied().unwrap_or(0)).max(0);}
             if t.estimate>0{ts.push(t);}
@@ -293,9 +291,9 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
         start_time:fmt_time(w.start),end_time:fmt_time(w.end),kind:w.kind.clone(),
         available_minutes:free_by_window[i].min(w.capacity),capacity_minutes:w.capacity,allowed_task_types:w.allowed.clone()
     }).collect();
-    let capacity_for=|kind:&str|windows.iter().enumerate().filter(|(_,w)|kind_fits(kind,w))
+    let capacity_for=|category:&str|windows.iter().enumerate().filter(|(_,w)|category_fits(category,w))
         .map(|(i,w)|free_by_window[i].min(w.capacity)).sum::<i64>();
-    let capacity_by_type=TypeCapacity{deep_work:capacity_for("deep_work"),flexible:capacity_for("flexible"),micro:capacity_for("micro")};
+    let capacity_by_type=TypeCapacity{proactive:capacity_for("proactive"),preactive:capacity_for("preactive"),reactive:capacity_for("reactive"),active:capacity_for("active")};
     let mut capacity:Vec<i64>=windows.iter().map(|w|w.capacity).collect();
     let mut sessions=Vec::new();let mut allocated:HashMap<String,i64>=HashMap::new();let mut reasons:HashMap<String,String>=HashMap::new();
     let mut eligible=Vec::new();
@@ -324,8 +322,8 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
         let rows=st.query_map(rusqlite::params![input.day,cutoff,reserved.is_some() as i64],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
         let mut counts=HashMap::new();for row in rows{let (id,n)=row.map_err(|e|e.to_string())?;counts.insert(id,n);} counts
     };
-    for kind in ["deep_work","flexible"]{
-        for t in eligible.iter().filter(|t|t.kind==kind){
+    for category in ["proactive","preactive","reactive","active"]{
+        for t in eligible.iter().filter(|t|t.work_category==category){
             let mut left=t.estimate;let min=minimum_session(t);let mut compatible=false;
             let mut order:Vec<usize>=(0..slots.len()).collect();
             order.sort_by_key(|si|{
@@ -336,46 +334,21 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
                 if left<=0 || (t.max_per_day>0 && daily_counts.get(&t.id).copied().unwrap_or(0)>=t.max_per_day){break;}let slot=slots[si].clone();let w=&windows[slot.window];
                 if !task_fits(t,w){continue;}compatible=true;
                 let room=(slot.end-slot.start).min(capacity[slot.window]).min(t.max_session.clamp(5,180));
-                let take=if kind=="deep_work"{deep_work_take(left,room,min)}else{flexible_take(left,room,min)};
+                let take=flexible_take(left,room,min);
                 if take<=0{continue;}
                 let end=slot.start+take;
                 sessions.push(ProposedSession{start_time:fmt_time(slot.start),end_time:fmt_time(end),duration_minutes:take,
-                  availability_type:w.kind.clone(),scheduling_type:kind.into(),title:t.title.clone(),
+                  availability_type:w.kind.clone(),work_category:category.into(),title:t.title.clone(),
                   tasks:vec![TaskAllocation{task_id:t.id.clone(),title:t.title.clone(),minutes:take,section:t.section.clone()}]});
                 *allocated.entry(t.id.clone()).or_insert(0)+=take;*daily_counts.entry(t.id.clone()).or_insert(0)+=1;left-=take;capacity[slot.window]-=take;
                 // Five-minute transition buffer is kept outside the work session.
                 slots[si].start=(end+5).min(slots[si].end);
             }
             if left>0{
-                let reason=if !compatible{"no_compatible_window"}else if left==t.estimate&&t.estimate<min&&kind=="flexible"{"below_minimum_session"}else{"capacity_or_min_session"};
+                let reason=if !compatible{"no_compatible_window"}else if left==t.estimate&&t.estimate<min{"below_minimum_session"}else{"capacity_or_min_session"};
                 reasons.insert(t.id.clone(),reason.into());
             }
         }
-    }
-    let micros:Vec<&Task>=eligible.iter().filter(|t|t.kind=="micro").collect();
-    if !micros.is_empty(){
-        let mut micro_order:Vec<usize>=(0..slots.len()).collect();
-        micro_order.sort_by_key(|si|{
-            let slot=&slots[*si];let w=&windows[slot.window];
-            (window_fit_rank(micros[0],w),slot.start)
-        });
-        for si in micro_order{
-            let slot=slots[si].clone();let w=&windows[slot.window];
-            if w.kind=="locked"||!w.allowed.iter().any(|x|x=="micro")||!["micro","flexible","passive","low_focus"].contains(&w.kind.as_str()){continue;}
-            let room=(slot.end-slot.start).min(capacity[slot.window]).min(15);if room<5{continue;}
-            let mut left=room;let mut allocations=Vec::new();
-            // Keep the micro queue stable by deadline, priority, then task order.
-            for t in &micros{let remain=t.estimate-*allocated.get(&t.id).unwrap_or(&0);if remain<=0||left<=0{continue;}
-                let take=remain.min(left);allocations.push(TaskAllocation{task_id:t.id.clone(),title:t.title.clone(),minutes:take,section:t.section.clone()});
-                *allocated.entry(t.id.clone()).or_insert(0)+=take;left-=take;
-            }
-            let duration=room-left;if duration>0{let end=slot.start+duration;
-                sessions.push(ProposedSession{start_time:fmt_time(slot.start),end_time:fmt_time(end),duration_minutes:duration,
-                  availability_type:w.kind.clone(),scheduling_type:"micro".into(),title:format!("Micro Tasks ({})",allocations.len()),tasks:allocations});
-                capacity[slot.window]-=duration;slots[si].start=(end+5).min(slots[si].end);
-            }
-        }
-        for t in micros{if t.estimate>*allocated.get(&t.id).unwrap_or(&0){reasons.insert(t.id.clone(),"capacity_or_no_micro_window".into());}}
     }
     sessions.sort_by(|a,b|a.start_time.cmp(&b.start_time));
     validate_sessions(&sessions)?;
@@ -396,10 +369,10 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
     }) {
         warnings.push("Có công việc đến hạn trong hoặc trước ngày này vẫn còn thời lượng chưa được xếp.".into());
     }
-    if sessions.iter().any(|session|session.scheduling_type=="deep_work"&&session.tasks.iter().any(|allocation|{
+    if sessions.iter().any(|session|session.tasks.iter().any(|allocation|{
         eligible.iter().any(|task|task.id==allocation.task_id&&session.duration_minutes<minimum_session(task))
     })) {
-        warnings.push("Một số phiên Deep Work ngắn hơn mức tối thiểu vì phần việc còn lại nhỏ hơn mức đó.".into());
+        warnings.push("Một số phiên ngắn hơn mức tối thiểu vì phần việc còn lại nhỏ hơn mức đó.".into());
     }
     Ok(PreviewResult{day:input.day,context:input.context,choices:input.choices,windows:preview_windows,capacity_by_type,sessions,unscheduled,warnings,
       summary:PreviewSummary{available_minutes,allocated_minutes,remaining_minutes,fixed_minutes,scheduled_tasks:scheduled_ids.len(),
@@ -662,7 +635,7 @@ pub fn list_sessions(sh:&Shared,day:&str)->Result<Vec<StoredSession>,String>{
 #[cfg(test)]
 mod tests{
  use super::*;
- fn task(category:&str,rank:i64,due:&str,id:&str)->Task{Task{id:id.into(),title:id.into(),estimate:30,kind:"deep_work".into(),work_category:category.into(),project_rank:rank,min_session:25,max_session:60,max_per_day:1,section:String::new(),start_date:String::new(),due_date:due.into(),sort_order:0,created_at:0}}
+ fn task(category:&str,rank:i64,due:&str,id:&str)->Task{Task{id:id.into(),title:id.into(),estimate:30,work_category:category.into(),project_rank:rank,min_session:25,max_session:60,max_per_day:1,section:String::new(),start_date:String::new(),due_date:due.into(),sort_order:0,created_at:0}}
  #[test]fn task_order_prefers_impact_then_project_rank_then_deadline(){
   let mut tasks=vec![task("reactive",1,"2026-12-26","reactive"),task("proactive",8,"2026-12-30","project-low"),task("proactive",2,"2026-12-30","project-high"),task("proactive",2,"2026-12-27","deadline")];
   tasks.sort_by(task_order);
@@ -684,13 +657,13 @@ mod tests{
   assert_eq!(v.iter().map(|w|w.capacity).sum::<i64>(),90);
   assert_eq!(v.len(),2);
  }
- #[test]fn deep_work_never_uses_passive_window(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
-  let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["deep_work".into()],capacity:120};
+ #[test]fn category_permission_is_independent_of_window_focus_type(){
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["proactive".into()],capacity:120};
   assert!(!task_fits(&t,&w));
  }
  #[test]fn flexible_minimum_session_respects_user_value(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:10,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:20,work_category:"reactive".into(),project_rank:5,min_session:10,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   assert_eq!(minimum_session(&t),10);
  }
  #[test]fn flexible_work_never_creates_a_short_final_fragment(){
@@ -700,22 +673,17 @@ mod tests{
   assert_eq!(flexible_take(60,20,25),0);
   assert_eq!(flexible_take(60,60,25),60);
  }
- #[test]fn micro_work_prefers_dedicated_micro_windows(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:15,kind:"micro".into(),work_category:"active".into(),project_rank:5,min_session:5,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
-  let micro=Window{start:600,end:720,kind:"micro".into(),allowed:vec!["micro".into()],capacity:120};
-  let flex=Window{start:480,end:600,kind:"flexible".into(),allowed:vec!["micro".into()],capacity:120};
+ #[test]fn active_work_prefers_micro_windows(){
+  let t=Task{id:"1".into(),title:"x".into(),estimate:15,work_category:"active".into(),project_rank:5,min_session:5,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let micro=Window{start:600,end:720,kind:"micro".into(),allowed:vec!["active".into()],capacity:120};
+  let flex=Window{start:480,end:600,kind:"flexible".into(),allowed:vec!["active".into()],capacity:120};
   assert!(window_fit_rank(&t,&micro)<window_fit_rank(&t,&flex));
  }
   #[test]fn proposal_validation_rejects_overlaps_and_bad_task_allocations(){
-  let make=|start:&str,end:&str,minutes:i64|ProposedSession{start_time:start.into(),end_time:end.into(),duration_minutes:minutes,availability_type:"deep_work".into(),scheduling_type:"deep_work".into(),title:"x".into(),tasks:vec![TaskAllocation{task_id:"1".into(),title:"x".into(),minutes,section:String::new()}]};
+  let make=|start:&str,end:&str,minutes:i64|ProposedSession{start_time:start.into(),end_time:end.into(),duration_minutes:minutes,availability_type:"deep_work".into(),work_category:"proactive".into(),title:"x".into(),tasks:vec![TaskAllocation{task_id:"1".into(),title:"x".into(),minutes,section:String::new()}]};
   assert!(validate_sessions(&[make("09:00","10:00",60),make("09:30","10:30",60)]).is_err());
   assert!(validate_sessions(&[make("09:00","10:00",50)]).is_err());
   assert!(validate_sessions(&[make("09:00","10:00",60)]).is_ok());
- }
-  #[test]fn deep_work_honors_minimum_even_when_above_default_target(){
-  assert_eq!(deep_work_take(120,120,60),60);
-  assert_eq!(deep_work_take(40,60,50),40);
-  assert_eq!(deep_work_take(120,55,60),0);
  }
  #[test]fn conditional_locks_apply_when_context_is_unknown(){assert!(condition_applies("home",None,true));assert!(!condition_applies("home",None,false));assert!(!condition_applies("home",Some("outside"),true));}
  #[test]fn conditional_windows_require_an_explicit_matching_context(){
@@ -724,20 +692,27 @@ mod tests{
   assert!(context_matches("home",Some("home")));
   assert!(!context_matches("outside",Some("home")));
  }
+ #[test]fn legacy_availability_task_types_map_to_work_categories(){
+  let w=window(&serde_json::json!({"start_time":"09:00","end_time":"12:00","availability_type":"deep_work","allowed_task_types":["deep_work","micro"]})).unwrap();
+  assert!(category_fits("proactive",&w));
+  assert!(category_fits("preactive",&w));
+  assert!(category_fits("active",&w));
+  assert!(!category_fits("reactive",&w));
+ }
  #[test]fn locked_windows_never_accept_tasks(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
-  let w=Window{start:480,end:600,kind:"locked".into(),allowed:vec!["flexible".into()],capacity:120};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let w=Window{start:480,end:600,kind:"locked".into(),allowed:vec!["reactive".into()],capacity:120};
   assert!(!task_fits(&t,&w));
  }
   #[test]fn flexible_prefers_flexible_windows_over_premium_focus_windows(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:30,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
-  let deep=Window{start:480,end:600,kind:"deep_work".into(),allowed:vec!["flexible".into()],capacity:120};
-  let flex=Window{start:600,end:720,kind:"flexible".into(),allowed:vec!["flexible".into()],capacity:120};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:30,work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let deep=Window{start:480,end:600,kind:"deep_work".into(),allowed:vec!["reactive".into()],capacity:120};
+  let flex=Window{start:600,end:720,kind:"flexible".into(),allowed:vec!["reactive".into()],capacity:120};
   assert!(task_fits(&t,&deep)&&task_fits(&t,&flex));
   assert!(window_fit_rank(&t,&flex)<window_fit_rank(&t,&deep));
  }
  #[test]fn minimum_session_is_clamped_to_valid_range(){
-  let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:1,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,work_category:"reactive".into(),project_rank:5,min_session:1,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   assert_eq!(minimum_session(&t),5); t.min_session=999; assert_eq!(minimum_session(&t),180);
  }
 }
@@ -746,6 +721,39 @@ mod tests{
 mod horizon_tests {
     use super::*;
     use std::sync::{Mutex,atomic::{AtomicBool,AtomicU8,AtomicU64},Arc};
+    fn shared_with_config(config:serde_json::Value)->Shared{
+        let conn=crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        conn.execute("INSERT INTO synced_settings(key,value,updated_at) VALUES('availability.v1',?1,1)",[config.to_string()]).unwrap();
+        Shared{state:AtomicU8::new(0),shutdown:AtomicBool::new(false),live:Mutex::new(Default::default()),
+            db:Mutex::new(conn),device_id:"test".into(),settings:Default::default(),url_ok:Arc::new(AtomicU64::new(0)),
+            url_fail:Arc::new(AtomicU64::new(0)),started_at_ms:0,data_dir:String::new(),config_dir:String::new(),handle:Mutex::new(None)}
+    }
+    #[test]
+    fn includes_tasks_whose_date_window_covers_selected_day(){
+        let config=serde_json::json!({"templates":[{"enabled":true,"weekdays":[1,2,3,4,5,6,7],
+            "start_time":"09:00","end_time":"12:00","availability_type":"deep_work",
+            "allowed_task_types":["proactive"],"condition":"any"}],"exceptions":[]});
+        let sh=shared_with_config(config);
+        let selected=planner::date_string(1);
+        let day_before=planner::date_string(0);
+        let day_after=planner::date_string(2);
+        let later=planner::date_string(4);
+        let db=lock_db(&sh);
+        for (id,planned,start,due) in [
+            ("range",later.as_str(),day_before.as_str(),day_after.as_str()),
+            ("planned_today",selected.as_str(),"",""),
+            ("outside_range",later.as_str(),day_after.as_str(),later.as_str()),
+        ]{
+            db.execute("INSERT INTO tasks(id,device_id,title,est_minutes,planned_date,start_date,due_date,work_category,min_session_minutes,max_session_minutes,max_sessions_per_day,section,created_at,updated_at)
+                VALUES(?1,'test',?1,30,?2,?3,?4,'proactive',5,30,0,'',1,1)",rusqlite::params![id,planned,start,due]).unwrap();
+        }
+        drop(db);
+        let result=preview(&sh,PreviewInput{day:selected,context:None,choices:vec![]}).unwrap();
+        let ids=result.sessions.iter().flat_map(|s|s.tasks.iter().map(|t|t.task_id.as_str())).collect::<Vec<_>>();
+        assert!(ids.contains(&"range"));
+        assert!(ids.contains(&"planned_today"));
+        assert!(!ids.contains(&"outside_range"));
+    }
     #[test]
     fn fixed_thirty_minutes_spans_five_days_without_duplicates(){
         let conn=crate::db::open(std::path::Path::new(":memory:")).unwrap();

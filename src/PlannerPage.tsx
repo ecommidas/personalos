@@ -260,6 +260,17 @@ export default function PlannerPage({ onChanged, notify, compact = false, actual
   const est = base.reduce((s, c) => s + c.est_minutes, 0);
   const estDone = base.filter((c) => c.done).reduce((s, c) => s + c.est_minutes, 0);
   const dayCards = scheduled.filter((c) => c.planned_date === toYmd(anchor));
+  const actualGroups=useMemo(()=>{
+    const grouped=new Map<string,{ms:number;categories:Map<string,{ms:number;color:string}>}>();
+    for(const row of actualDay?.activity_breakdown??[]){
+      const name=row.project?.trim()||"Giải trí";
+      const group=grouped.get(name)??{ms:0,categories:new Map<string,{ms:number;color:string}>()};
+      group.ms+=row.ms;
+      const category=group.categories.get(row.category_name)??{ms:0,color:row.color};
+      category.ms+=row.ms;group.categories.set(row.category_name,category);grouped.set(name,group);
+    }
+    return [...grouped.entries()].map(([name,value])=>({name,...value,categories:[...value.categories.entries()].map(([category,detail])=>({category,...detail})).sort((a,b)=>b.ms-a.ms)})).sort((a,b)=>b.ms-a.ms||a.name.localeCompare(b.name));
+  },[actualDay]);
 
   return (
     <section className={compact ? "planner asana planner-compact" : "planner asana"}>
@@ -392,10 +403,10 @@ export default function PlannerPage({ onChanged, notify, compact = false, actual
       {isCal && view === "day" && <div className="daily-plan-actual">
         <div className="daily-plan-column"><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
           onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} /></div>
-        <section className="daily-actual-column"><header><h2>Thực tế ghi nhận</h2><span>{actualDay?.blocks.length??0} hoạt động · {actualDay?fmtDuration(actualDay.total_ms):"Đang tải…"}</span></header>
-          {!actualDay?<p className="hint">Đang tải hoạt động…</p>:actualDay.blocks.length===0?<p className="hint">Chưa có hoạt động nào được ghi nhận trong ngày.</p>:<div className="daily-actual-list">{[...actualDay.blocks].sort((a,b)=>a.start_ms-b.start_ms).map((b,i)=><article className="daily-actual-item" key={b.ids.join("|")||`${b.start_ms}-${i}`}>
-            <time>{new Date(b.start_ms).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit",hour12:false})}–{new Date(b.end_ms).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit",hour12:false})}</time>
-            <div><b>{b.title||b.app_name}</b><small><i style={{background:b.color}}/> {b.category_name} · {b.app_name} · {fmtDuration(b.active_ms)}</small></div>
+        <section className="daily-actual-column"><header><h2>Thực tế ghi nhận</h2><span>{actualGroups.length} nhóm · {actualDay?fmtDuration(actualDay.total_ms):"Đang tải…"}</span></header>
+          {!actualDay?<p className="hint">Đang tải hoạt động…</p>:actualGroups.length===0?<p className="hint">Chưa có hoạt động nào được ghi nhận trong ngày.</p>:<div className="daily-actual-list">{actualGroups.map(group=><article className="daily-actual-project" key={group.name}>
+            <header><b>{group.name}</b><strong>{fmtDuration(group.ms)}</strong></header>
+            <div>{group.categories.map(category=><small key={category.category}><i style={{background:category.color}}/>{category.category}<span>{fmtDuration(category.ms)}</span></small>)}</div>
           </article>)}</div>}
         </section>
       </div>}

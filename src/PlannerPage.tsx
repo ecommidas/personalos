@@ -59,7 +59,7 @@ async function loadCalendar(r: { from: string; to: string; backlog: boolean }): 
     .sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order);
 }
 
-export default function PlannerPage({ onChanged, notify, compact = false }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean }) {
+export default function PlannerPage({ onChanged, notify, compact = false, actualDay, onActualDayOffset }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean; actualDay:Day|null; onActualDayOffset:(offset:number)=>void }) {
   const [modeState, setModeState] = useState<Mode>(loadMode);
   const mode: Mode = compact ? "daily" : modeState;
   const [view, setView] = useState<View>("day");
@@ -84,23 +84,17 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [schedulerBusy, setSchedulerBusy] = useState(false);
   const [schedulerRefresh, setSchedulerRefresh] = useState(0);
   const [schedulerError, setSchedulerError] = useState("");
-  const [actualDay, setActualDay] = useState<Day | null>(null);
-  const [actualLoading,setActualLoading]=useState(false);
-  const [actualError,setActualError]=useState("");
   const today = toYmd(new Date());
   const selectedDay=toYmd(anchor);
   useEffect(()=>{setSchedulerPreview(null);setSchedulerError("");},[selectedDay]);
   useEffect(()=>{
-    if(mode!=="daily"||view!=="day"){setActualDay(null);setActualLoading(false);setActualError("");return;}
+    if(mode!=="daily"||view!=="day")return;
     const now=new Date();
     const selected=new Date(anchor.getFullYear(),anchor.getMonth(),anchor.getDate());
     const todayLocal=new Date(now.getFullYear(),now.getMonth(),now.getDate());
     const offset=Math.round((selected.getTime()-todayLocal.getTime())/86400000);
-    let live=true;
-    setActualLoading(true);setActualError("");
-    api.day(offset).then(d=>{if(live)setActualDay(d);}).catch(e=>{if(live){setActualDay(null);setActualError(errText(e));}}).finally(()=>{if(live)setActualLoading(false);});
-    return()=>{live=false;};
-  },[mode,view,selectedDay]);
+    onActualDayOffset(offset);
+  },[mode,view,selectedDay,onActualDayOffset]);
   const isCal = mode === "daily";
   const setMode = (m: Mode) => {
     setModeState(m);
@@ -399,7 +393,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         <div className="daily-plan-column"><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
           onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} /></div>
         <section className="daily-actual-column"><header><h2>Thực tế ghi nhận</h2><span>{actualDay?.blocks.length??0} hoạt động · {actualDay?fmtDuration(actualDay.total_ms):"Đang tải…"}</span></header>
-          {!actualDay?<p className="hint">{actualLoading?"Đang tải hoạt động…":"Không thể tải hoạt động trong ngày này."}{actualError&&<small style={{display:"block"}}>{actualError}</small>}</p>:actualDay.blocks.length===0?<p className="hint">Chưa có hoạt động nào được ghi nhận trong ngày.</p>:<div className="daily-actual-list">{[...actualDay.blocks].sort((a,b)=>a.start_ms-b.start_ms).map((b,i)=><article className="daily-actual-item" key={b.ids.join("|")||`${b.start_ms}-${i}`}>
+          {!actualDay?<p className="hint">Đang tải hoạt động…</p>:actualDay.blocks.length===0?<p className="hint">Chưa có hoạt động nào được ghi nhận trong ngày.</p>:<div className="daily-actual-list">{[...actualDay.blocks].sort((a,b)=>a.start_ms-b.start_ms).map((b,i)=><article className="daily-actual-item" key={b.ids.join("|")||`${b.start_ms}-${i}`}>
             <time>{new Date(b.start_ms).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit",hour12:false})}–{new Date(b.end_ms).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit",hour12:false})}</time>
             <div><b>{b.title||b.app_name}</b><small><i style={{background:b.color}}/> {b.category_name} · {b.app_name} · {fmtDuration(b.active_ms)}</small></div>
           </article>)}</div>}

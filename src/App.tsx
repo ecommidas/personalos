@@ -215,7 +215,7 @@ export default function App() {
               onSaved={(d) => { setOffset(offsetOf(d)); setImportDay(d); refreshIos(); }}
             />
           )}
-          {page === "planner" && <PlannerPage onChanged={refreshDay} notify={notify} />}
+          {page === "planner" && <PlannerPage onChanged={refreshDay} notify={notify} actualDay={day} onActualDayOffset={setOffset} />}
           {page === "reports" && (ios ? <IosReportsPage notify={notify} /> : <ReportsPage notify={notify} />)}
           {page === "log" && <>
             <div className="tabs" role="tablist" aria-label="LOG">

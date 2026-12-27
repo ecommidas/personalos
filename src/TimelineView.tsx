@@ -71,10 +71,14 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
     const by = new Map<string, TaskCard[]>();
     for (const c of cards) { const l = by.get(c.section); if (l) l.push(c); else by.set(c.section, [c]); }
     for(const name of sections)if(!by.has(name))by.set(name,[]);
-    const names = [...by.keys()].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b, "vi")));
-    const groups = names.map((name) => ({ name, items: by.get(name)!.slice().sort((a, b) => start(a) - start(b) || a.sort_order - b.sort_order) }));
+    const names = [...by.keys()].sort((a, b) => {
+      if (a === "") return -1;
+      if (b === "") return 1;
+      return (projectRanks[a] ?? 5) - (projectRanks[b] ?? 5) || a.localeCompare(b, "vi");
+    });
+    const groups = names.map((name) => ({ name, items: by.get(name)!.slice().sort((a, b) => a.sort_order - b.sort_order || start(a) - start(b)) }));
     return { origin, days, groups };
-  }, [cards, today, sections,milestones]);
+  }, [cards, today, sections,milestones,projectRanks]);
   useEffect(()=>{
     let current=true;
     api.projectPeriodSummary(toYmd(periodFrom),toYmd(periodTo)).then(rows=>{
@@ -161,7 +165,18 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
       .sort((a,b)=>a.day.localeCompare(b.day)||a.task.title.localeCompare(b.task.title,"vi"));
     const periodMarks=marks.filter(m=>!!m.due_date&&m.due_date>=toYmd(periodFrom)&&m.due_date<=toYmd(periodTo));
     return {name,tasks:tasks.length,finished,estimated,completed:Math.min(estimated,completed),remaining,deadlines,periodTasks,periodMarks,marks};
-  }).sort((a,b)=>a.name.localeCompare(b.name,"vi")),[sections,allTasks,today,deadlineHorizon,milestones,periodFrom,periodTo]);
+  }).sort((a,b)=>(projectRanks[a.name]??5)-(projectRanks[b.name]??5)||a.name.localeCompare(b.name,"vi")),[sections,allTasks,today,deadlineHorizon,milestones,periodFrom,periodTo,projectRanks]);
+
+  const reorderWithinProject=(project:string,movingId:string,targetId:string,after:boolean)=>{
+    const source=allTasks.find(t=>t.id===movingId);
+    if(!source||source.section!==project||movingId===targetId)return;
+    const ids=allTasks.filter(t=>t.section===project).slice().sort((a,b)=>a.sort_order-b.sort_order).map(t=>t.id).filter(id=>id!==movingId);
+    const targetAt=ids.indexOf(targetId);
+    const at=targetAt<0?-1:targetAt+(after?1:0);
+    if(at<0)return;
+    ids.splice(at,0,movingId);
+    void run(()=>api.reorderTasks(ids,undefined,project));
+  };
 
   return (
     <div className="tl-wrap">
@@ -272,6 +287,7 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
                   onChange={e=>setRenaming({from:name,to:e.target.value})} onBlur={renameProject}
                   onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setRenaming(null);}}/>:
                   <span title={name?"Nhấp đúp để đổi tên Project":undefined} onDoubleClick={name?()=>setRenaming({from:name,to:name}):undefined}>{name || "Chưa phân Project"}</span>}
+                {name&&<small className="tl-project-rank">Rank {projectRanks[name]??5}</small>}
                 <button className="chipbtn" onClick={()=>onAddTask(name)}>+ Thêm Task</button>
               </div>
               {milestones.filter(m=>m.project===name).map(m=>{
@@ -290,13 +306,15 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
                 if (r && drag?.id === t.id && drag.delta !== 0) [s, e] = applyDrag(s, e, drag.mode, drag.delta);
                 const overdue = isOverdue(t, today);
                 return (
-                  <div key={t.id} className={`tl-row${t.done ? " done" : ""}`}>
+                  <div key={t.id} className={`tl-row${t.done ? " done" : ""}`}
+                    onDragOver={ev=>{if(dragTask&&cards.find(c=>c.id===dragTask)?.section===name){ev.preventDefault();ev.dataTransfer.dropEffect="move";}}}
+                    onDrop={ev=>{ev.preventDefault();const id=dragTask;setDragTask(null);setDropProject(null);if(id){const box=ev.currentTarget.getBoundingClientRect();reorderWithinProject(name,id,t.id,ev.clientY>=box.top+box.height/2);}}}>
                     <div className="tl-label">
                       <input type="checkbox" checked={t.done} aria-label={`Hoàn thành: ${t.title}`} onChange={(e) => onToggle(t.id, e.target.checked)} />
                       <button className="ltitle" draggable
                         onDragStart={e=>{e.dataTransfer.setData("application/x-personalos-task",t.id);e.dataTransfer.effectAllowed="move";setDragTask(t.id);}}
                         onDragEnd={()=>{setDragTask(null);setDropProject(null);}}
-                        onClick={() => onOpen(t.id)} title={t.title+" · Kéo vào tên Project để di chuyển"}>{t.title}</button>
+                        onClick={() => onOpen(t.id)} title={t.title+" · Kéo để sắp xếp trong Project; kéo vào tên Project khác để di chuyển"}>{t.title}</button>
                     </div>
                     <div
                       className="tl-track"

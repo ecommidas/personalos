@@ -130,13 +130,14 @@ export default function TaskDrawer({
         <label className="fld">Hoàn thành trước<input type="date" value={due} min={start || undefined} onChange={(e) => setDue(e.target.value)} /></label>
       </div>
       <div className="row-inline">
-        <label className="fld">Ước lượng (phút)
+        <label className="fld">Ước lượng tổng (phút)
           <input type="number" min={1} max={1440} value={est} onChange={(e) => setEst(Math.max(1, Number(e.target.value) || 1))} />
         </label>
         <label className="fld">Lặp lại
           <select value={freq} onChange={(e) => {setFreq(e.target.value as typeof freq);if(e.target.value!=="none")setAutoSchedule(false);}}><option value="none">Không lặp</option><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option></select>
         </label>
       </div>
+      <small className="hint">Ước lượng tổng thời gian cần để hoàn thành toàn bộ task, không phải thời lượng mỗi ngày. Auto Schedule sẽ chia tổng này thành các phiên theo giới hạn bên dưới.</small>
       {freq !== "none" && <div className="row-inline"><label className="fld">Lặp mỗi<input type="number" min={1} max={365} value={interval} onChange={(e) => setIntervalN(Math.max(1, Math.min(365, Number(e.target.value) || 1)))}/></label>
       {freq === "weekly" && <div className="seg-btns" role="group" aria-label="Các thứ trong tuần">{WEEKDAYS.map(([n,l])=><button key={n} type="button" className={days.includes(n)?"chipbtn on":"chipbtn"} aria-pressed={days.includes(n)} onClick={()=>setDays(d=>d.includes(n)?d.filter(x=>x!==n):[...d,n])}>{l}</button>)}</div>}</div>}
       <label className="fld">Nhắc trên iPhone lúc<input type="time" value={remind} onChange={e=>setRemind(e.target.value)}/></label>
@@ -154,16 +155,14 @@ export default function TaskDrawer({
           </select>
         </label>
         <small className="hint">Ví dụ: Proactive — giải quyết vấn đề, quyết định quan trọng; Reactive — họp, hỗ trợ; Active — thủ tục, email; Preactive — lập kế hoạch, nhìn lại, chốt việc dở.</small>
-        <label className="fld">Phiên tối thiểu (phút)
-          <input type="number" min={5} max={180} step={1} value={minSession} onChange={(e) => setMinSession(Math.max(5, Math.min(180, Number(e.target.value) || 5)))} />
-        </label>
       </div>
-      <div className="row-inline">
-        <label className="fld">Phiên tối đa (phút)<input type="number" min={5} max={180} value={maxSession} onChange={e=>setMaxSession(Math.max(5,Math.min(180,Number(e.target.value)||5)))}/></label>
-        <label className="fld">Số phiên tối đa/ngày<input type="number" min={0} max={12} value={maxPerDay} onChange={e=>setMaxPerDay(Math.max(0,Math.min(12,Number(e.target.value)||0)))}/></label>
-        <small className="hint">0 = không giới hạn. Đặt 30 phút và 1 phiên/ngày để trải đều.</small>
+      <div className="row-inline session-limits">
+        <label className="fld">Min (phút)<input aria-label="Min (phút)" type="number" min={5} max={180} step={1} value={minSession} onChange={(e) => setMinSession(Math.max(5, Math.min(180, Number(e.target.value) || 5)))} /></label>
+        <label className="fld">Max (phút)<input aria-label="Max (phút)" type="number" min={5} max={180} value={maxSession} onChange={e=>setMaxSession(Math.max(5,Math.min(180,Number(e.target.value)||5)))}/></label>
+        <label className="fld">Phiên / ngày<input aria-label="Phiên / ngày" type="number" min={0} max={12} value={maxPerDay} onChange={e=>setMaxPerDay(Math.max(0,Math.min(12,Number(e.target.value)||0)))}/></label>
+        <small className="hint">0 phiên/ngày = không giới hạn.</small>
       </div>
-      <label className="fld">Tự phân bổ bằng Auto Schedule <input type="checkbox" checked={autoSchedule} disabled={freq!=="none"} onChange={e=>setAutoSchedule(e.target.checked)}/></label>
+      <label className="auto-schedule-toggle">Tự phân bổ bằng Auto Schedule <input type="checkbox" checked={autoSchedule} disabled={freq!=="none"} onChange={e=>setAutoSchedule(e.target.checked)}/></label>
       {autoSchedule&&est>maxSession&&schedulingType!=="micro"&&<p className="hint">Ước lượng {est}′ với tối đa {maxSession}′/phiên cần ít nhất {Math.ceil(est/maxSession)} phiên. Auto Schedule sẽ phân các phiên vào những ngày có Availability phù hợp; ngày thiếu chỗ sẽ được báo trong Preview.</p>}
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />

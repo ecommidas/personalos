@@ -74,7 +74,7 @@ function Login({ onSubmit, err }: { onSubmit: (pw: string, remember: boolean) =>
 function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [tab, setTab] = useState<Tab>("dashboard");
-  const [editing, setEditing] = useState<{ id: string | null } | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; section?: string } | null>(null);
   const [menu, setMenu] = useState(false);
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
   const busy = useRef(false);
@@ -117,7 +117,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
       <main>
         {tab === "dashboard" && <TodayView store={store} onOpen={open} />}
         {tab === "daily" && <DailyCalendar store={store} onOpen={open} />}
-        {tab === "project" && <ProjectTimeline store={store} onOpen={open} />}
+        {tab === "project" && <ProjectTimeline store={store} onOpen={open} onCreateTask={(section) => setEditing({ id: null, section })} />}
         {tab === "all" && <ListView store={store} onOpen={open} />}
       </main>
       <button className="fab" aria-label="Thêm việc" onClick={() => setEditing({ id: null })}><Icon name="plus" size={26} /></button>
@@ -126,7 +126,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
           <button key={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}><Icon name={ic} size={22} /><span>{l}</span></button>
         ))}
       </nav>
-      {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "daily" ? today() : "", status: "todo" }} />}
+      {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "daily" ? today() : "", status: "todo", section: editing.section }} />}
       {availabilityOpen && <Availability store={store} onClose={() => setAvailabilityOpen(false)} />}
       {menu && (
         <Sheet title="Menu" onClose={() => setMenu(false)}>

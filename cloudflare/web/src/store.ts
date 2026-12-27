@@ -343,7 +343,14 @@ export class Store {
     }));
   }
   sections(): string[] {
-    return [...new Set(this.tasks().map((t) => t.section).filter((s) => s !== ""))].sort((a, b) => a.localeCompare(b, "vi"));
+    const row=this.recs.get(key("setting","project_sections.v1"));
+    let configured:string[]=[];
+    try { const value=JSON.parse(String(row?.payload.value??"[]")); if(Array.isArray(value))configured=value.filter((x):x is string=>typeof x==="string"&&x.trim()!==""); } catch { /* dữ liệu task vẫn là nguồn dự phòng */ }
+    return [...new Set([...configured,...Object.keys(this.projectRanks()),...this.tasks().map(t=>t.section).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "vi"));
+  }
+  rankedSections(): string[] {
+    const ranks=this.projectRanks();
+    return this.sections().sort((a,b)=>(ranks[a]??5)-(ranks[b]??5)||a.localeCompare(b,"vi"));
   }
   projectRanks(): Record<string, number> {
     const row=this.recs.get(key("setting","project_ranks.v1"));
@@ -353,6 +360,23 @@ export class Store {
     if(!project.trim())return;
     const ranks={...this.projectRanks(),[project]:Math.max(1,Math.min(10,Math.round(rank)))};
     this.save("setting","project_ranks.v1",{key:"project_ranks.v1",value:JSON.stringify(ranks),created_at:this.now()});
+  }
+  reorderProjectTask(taskId:string,targetId:string):void {
+    const dragged=this.task(taskId),target=this.task(targetId);
+    if(!dragged||!target||dragged.id===target.id||dragged.section!==target.section)return;
+    const list=this.tasks().filter(t=>t.section===dragged.section);
+    const from=list.findIndex(t=>t.id===taskId),to=list.findIndex(t=>t.id===targetId);
+    if(from<0||to<0)return;
+    const [moved]=list.splice(from,1);list.splice(to,0,moved);
+    list.forEach((t,index)=>{if(t.sort_order!==(index+1)*10)this.updateTask(t.id,{sort_order:(index+1)*10});});
+  }
+  moveProjectTask(taskId:string,delta:-1|1):void {
+    const task=this.task(taskId);if(!task)return;
+    const list=this.tasks().filter(t=>t.section===task.section);
+    const from=list.findIndex(t=>t.id===taskId),to=from+delta;
+    if(from<0||to<0||to>=list.length)return;
+    [list[from],list[to]]=[list[to],list[from]];
+    list.forEach((t,index)=>{if(t.sort_order!==(index+1)*10)this.updateTask(t.id,{sort_order:(index+1)*10});});
   }
   /** Thứ tự cột: Chưa làm, Đang làm, các cột tự thêm (từ cấu hình hoặc đang có việc), Đã xong. */
   statuses(): string[] {

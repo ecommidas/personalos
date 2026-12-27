@@ -11,15 +11,15 @@ const FREQS: [string, string][] = [["none", "Không lặp"], ["daily", "Hằng n
 
 /** Khung sửa việc (hiện từ dưới lên). `id = null` là tạo việc mới. */
 export default function Editor({ store, id, defaults, onClose }: {
-  store: Store; id: string | null; defaults: { planned_date: string; status: string }; onClose: () => void;
+  store: Store; id: string | null; defaults: { planned_date: string; status: string; section?: string }; onClose: () => void;
 }) {
   const t = id ? store.task(id) : undefined;
   const rule = parseRule(t?.recur);
   const init = {
     freq: (rule?.freq ?? "none") as string, interval: String(rule?.interval ?? 1), days: rule?.days ?? ([] as number[]), remind: t?.remind_time ?? "",
-    title: t?.title ?? "", status: t?.status ?? defaults.status, cat: t?.category_id ?? "", section: t?.section ?? "",
+    title: t?.title ?? "", status: t?.status ?? defaults.status, section: t?.section ?? defaults.section ?? "",
     planned: t?.planned_date ?? defaults.planned_date, start: t?.start_date ?? "", due: t?.due_date ?? "",
-    est: String(t?.est_minutes ?? 30), notes: t?.notes ?? "",
+    est: String(t?.est_minutes ?? 30), autoSchedule: t ? !t.planned_date : !defaults.planned_date, notes: t?.notes ?? "",
     scheduling: t?.scheduling_type ?? "flexible", priority: t?.priority ?? "medium", workCategory:t?.work_category??"reactive", minSession: String(t?.min_session_minutes ?? 25), maxSession:String(t?.max_session_minutes??180), maxPerDay:String(t?.max_sessions_per_day??0),
   };
   const [f, setF] = useState(init);
@@ -29,7 +29,6 @@ export default function Editor({ store, id, defaults, onClose }: {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [newItem, setNewItem] = useState("");
   const statuses = store.statuses();
-  const cats = store.categories();
   const items = id ? store.items(id) : [];
   const dirty = JSON.stringify(f) !== JSON.stringify(init);
   const day = today();
@@ -42,6 +41,7 @@ export default function Editor({ store, id, defaults, onClose }: {
     const minutes = Math.min(1440, Math.max(1, Math.round(Number(f.est) || 30)));
     const anchor = f.due || f.planned;
     if (f.freq !== "none" && !anchor) return setErr("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
+    if (Number(f.maxSession) < Number(f.minSession)) return setErr("Phiên tối đa phải lớn hơn hoặc bằng phiên tối thiểu");
     const recur = f.freq === "none" ? "" : JSON.stringify({
       freq: f.freq, interval: Math.min(365, Math.max(1, Math.round(Number(f.interval) || 1))),
       ...(f.freq === "weekly" && f.days.length > 0 ? { days: [...f.days].sort() } : {}),
@@ -49,7 +49,7 @@ export default function Editor({ store, id, defaults, onClose }: {
     });
     const patch = {
       recur, remind_time: f.remind,
-      title: f.title, status: f.status, category_id: f.cat || null, section: f.section.trim().slice(0, 60), planned_date: f.planned,
+      title: f.title, status: f.status, category_id: t?.category_id ?? null, section: f.section.trim().slice(0, 60), planned_date: f.autoSchedule ? "" : f.planned,
       start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
       scheduling_type: f.scheduling as "deep_work" | "flexible" | "micro", priority: f.priority as "high" | "medium" | "low", work_category:f.workCategory as "proactive"|"reactive"|"active"|"preactive",
       min_session_minutes: Math.min(180, Math.max(5, Math.round(Number(f.minSession) || 25))),
@@ -105,15 +105,10 @@ export default function Editor({ store, id, defaults, onClose }: {
           </div>
 
           <div className="fgroup">
-            <div className="flabel">Chủ đề</div>
-            <div className="chips wrap" role="radiogroup" aria-label="Chủ đề">
-              <button type="button" role="radio" aria-checked={f.cat === ""} className={`chip${f.cat === "" ? " on" : ""}`} onClick={() => set("cat", "")}>Không có</button>
-              {cats.map((c) => (
-                <button type="button" key={c.id} role="radio" aria-checked={f.cat === c.id} className={`chip${f.cat === c.id ? " on" : ""}`} onClick={() => set("cat", c.id)}>
-                  <i className="dot" style={{ background: c.color ?? "#9aa7a3" }} />{c.name}
-                </button>
-              ))}
-            </div>
+            <div className="flabel">Project</div>
+            <input value={f.section} maxLength={60} placeholder="Ngoài Project" aria-label="Project" list="web-project-options" onChange={(e) => set("section", e.target.value)} />
+            <datalist id="web-project-options">{store.sections().map((s) => <option key={s} value={s} />)}</datalist>
+            <small className="hint">Chọn Project để gắn công việc vào dự án đang triển khai; để trống nếu là việc cá nhân hoặc ngoài Project.</small>
           </div>
 
           <div className="fgroup">
@@ -130,7 +125,7 @@ export default function Editor({ store, id, defaults, onClose }: {
           <div className="fgroup">
             <div className="flabel">Lặp lại</div>
             <div className="chips wrap" role="radiogroup" aria-label="Lặp lại">
-              {FREQS.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={f.freq === v} className={`chip${f.freq === v ? " on" : ""}`} onClick={() => set("freq", v)}>{l}</button>)}
+              {FREQS.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={f.freq === v} className={`chip${f.freq === v ? " on" : ""}`} onClick={() => {set("freq", v);if(v!=="none")set("autoSchedule",false);}}>{l}</button>)}
             </div>
             {f.freq !== "none" && (
               <>
@@ -160,11 +155,12 @@ export default function Editor({ store, id, defaults, onClose }: {
           </div>
 
           <div className="fgroup">
-            <div className="flabel">Ước lượng thời gian</div>
+            <div className="flabel">Ước lượng tổng (phút)</div>
             <div className="chips wrap">
               {EST.map((m) => <button type="button" key={m} className={`chip${Number(f.est) === m ? " on" : ""}`} onClick={() => set("est", String(m))}>{minutesText(m)}</button>)}
-              <label className="custom">khác <input type="number" inputMode="numeric" min={1} max={1440} value={f.est} aria-label="Ước lượng (phút)" onChange={(e) => set("est", e.target.value)} /> phút</label>
+              <label className="custom">khác <input type="number" inputMode="numeric" min={1} max={1440} value={f.est} aria-label="Ước lượng tổng (phút)" onChange={(e) => set("est", e.target.value)} /> phút</label>
             </div>
+            <small className="hint">Tổng thời gian cần để hoàn thành toàn bộ việc, không phải thời lượng mỗi ngày.</small>
           </div>
 
           <div className="fgroup">
@@ -179,27 +175,15 @@ export default function Editor({ store, id, defaults, onClose }: {
               {([["high","Cao"],["medium","Trung bình"],["low","Thấp"]] as const).map(([v,l]) =>
                 <button type="button" key={v} className={f.priority===v?"chip on":"chip"} onClick={()=>set("priority",v)}>{l}</button>)}
             </div>
-            <label className="custom">Phiên tối thiểu (phút)
-              <input type="number" inputMode="numeric" min={5} max={180} value={f.minSession} aria-label="Phiên tối thiểu" onChange={e=>set("minSession",e.target.value)} />
+            <div className="session-limits">
+              <label>Min (phút)<input type="number" inputMode="numeric" min={5} max={180} value={f.minSession} aria-label="Min (phút)" onChange={e=>set("minSession",e.target.value)} /></label>
+              <label>Max (phút)<input type="number" inputMode="numeric" min={5} max={180} value={f.maxSession} aria-label="Max (phút)" onChange={e=>set("maxSession",e.target.value)} /></label>
+              <label>Phiên / ngày<input type="number" inputMode="numeric" min={0} max={12} value={f.maxPerDay} aria-label="Phiên / ngày" onChange={e=>set("maxPerDay",e.target.value)} /></label>
+            </div>
+            <small className="hint">0 phiên/ngày là không giới hạn. Auto Schedule chia ước lượng tổng thành các phiên trong ngày có Availability phù hợp.</small>
+            <label className="auto-schedule-toggle">Tự phân bổ bằng Auto Schedule
+              <input type="checkbox" checked={f.autoSchedule} disabled={f.freq!=="none"} onChange={e=>set("autoSchedule",e.target.checked)} />
             </label>
-            <label className="custom">Phiên tối đa (phút)<input type="number" inputMode="numeric" min={5} max={180} value={f.maxSession} aria-label="Phiên tối đa" onChange={e=>set("maxSession",e.target.value)} /></label>
-            <label className="custom">Số phiên tối đa/ngày (0 = không giới hạn)<input type="number" inputMode="numeric" min={0} max={12} value={f.maxPerDay} aria-label="Số phiên tối đa mỗi ngày" onChange={e=>set("maxPerDay",e.target.value)} /></label>
-            <small className="hint">Scheduler dùng các thông tin này để phân bổ Task; không tự tạo Task con.</small>
-          </div>
-
-          <div className="fgroup">
-            <div className="flabel">Section</div>
-            <input value={f.section} maxLength={60} placeholder="Không có" aria-label="Section" onChange={(e) => set("section", e.target.value)} />
-            {store.sections().length > 0 && (
-              <div className="chips tight">
-                {store.sections().map((s) => <button type="button" key={s} className={`chip sm${f.section === s ? " on" : ""}`} onClick={() => set("section", f.section === s ? "" : s)}>{s}</button>)}
-              </div>
-            )}
-            {f.section && <label className="custom">Rank Project (1 là cao nhất)
-              <select aria-label={`Rank Project ${f.section}`} value={store.projectRanks()[f.section]??5} onChange={e=>store.setProjectRank(f.section,Number(e.target.value))}>
-                {Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}
-              </select>
-            </label>}
           </div>
 
           <div className="fgroup">

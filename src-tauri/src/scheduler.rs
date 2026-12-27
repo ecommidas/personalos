@@ -685,12 +685,12 @@ mod tests{
   assert_eq!(v.len(),2);
  }
  #[test]fn deep_work_never_uses_passive_window(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),priority:"high".into(),min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"deep_work".into(),work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["deep_work".into()],capacity:120};
   assert!(!task_fits(&t,&w));
  }
  #[test]fn flexible_minimum_session_respects_user_value(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:10,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:10,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   assert_eq!(minimum_session(&t),10);
  }
  #[test]fn flexible_work_never_creates_a_short_final_fragment(){
@@ -701,7 +701,7 @@ mod tests{
   assert_eq!(flexible_take(60,60,25),60);
  }
  #[test]fn micro_work_prefers_dedicated_micro_windows(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:15,kind:"micro".into(),priority:"medium".into(),min_session:5,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:15,kind:"micro".into(),work_category:"active".into(),project_rank:5,min_session:5,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let micro=Window{start:600,end:720,kind:"micro".into(),allowed:vec!["micro".into()],capacity:120};
   let flex=Window{start:480,end:600,kind:"flexible".into(),allowed:vec!["micro".into()],capacity:120};
   assert!(window_fit_rank(&t,&micro)<window_fit_rank(&t,&flex));
@@ -725,19 +725,19 @@ mod tests{
   assert!(!context_matches("outside",Some("home")));
  }
  #[test]fn locked_windows_never_accept_tasks(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"flexible".into(),priority:"medium".into(),min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:60,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let w=Window{start:480,end:600,kind:"locked".into(),allowed:vec!["flexible".into()],capacity:120};
   assert!(!task_fits(&t,&w));
  }
   #[test]fn flexible_prefers_flexible_windows_over_premium_focus_windows(){
-  let t=Task{id:"1".into(),title:"x".into(),estimate:30,kind:"flexible".into(),priority:"medium".into(),min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let t=Task{id:"1".into(),title:"x".into(),estimate:30,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let deep=Window{start:480,end:600,kind:"deep_work".into(),allowed:vec!["flexible".into()],capacity:120};
   let flex=Window{start:600,end:720,kind:"flexible".into(),allowed:vec!["flexible".into()],capacity:120};
   assert!(task_fits(&t,&deep)&&task_fits(&t,&flex));
   assert!(window_fit_rank(&t,&flex)<window_fit_rank(&t,&deep));
  }
  #[test]fn minimum_session_is_clamped_to_valid_range(){
-  let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),priority:"medium".into(),min_session:1,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
+  let mut t=Task{id:"1".into(),title:"x".into(),estimate:20,kind:"flexible".into(),work_category:"reactive".into(),project_rank:5,min_session:1,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   assert_eq!(minimum_session(&t),5); t.min_session=999; assert_eq!(minimum_session(&t),180);
  }
 }

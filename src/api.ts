@@ -28,6 +28,7 @@ export type Block = {
   category_name: string;
   color: string;
   kind: string;
+  project: string | null;
 };
 
 export type CatTotal = {

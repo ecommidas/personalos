@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEvent, type ScheduleSession } from "./api";
 import { availabilityLabels, type AvailabilityConfig } from "./availabilityDaily";
 import { availabilityInputs, availabilityMeta, availabilityOptionLabel, groupAvailabilityEvents, isAvailabilityEvent } from "./availabilityEvents";
@@ -25,13 +25,16 @@ function assignOverlapLanes<T extends TimedBlock>(items:T[]):(T & {lane:number;l
 }
 type Draft = { id?: string; title: string; start_time: string; duration_minutes: number; weekdays: number[]; project_task_id: string; color_key: ActivityColor };
 const fresh = (): Draft => ({ title:"",start_time:"07:00",duration_minutes:30,weekdays:[1,2,3,4,5,6,7],project_task_id:"",color_key:"blue" });
-export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availabilityContext, onOpenTask, onToggleTask, onChanged, onAvailabilityChoiceChanged, notify }: {
+export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availabilityContext, onOpenTask, onToggleTask, onChanged, onAvailabilityChoiceChanged, onTimelineOffsetChange, notify }: {
   day:string; tasks:TaskCard[]; dayTasks:TaskCard[]; backlog:TaskCard[];
   availabilityContext:"home"|"outside"|"";
   onOpenTask:(id:string)=>void; onToggleTask:(id:string,done:boolean)=>void;
   onChanged:()=>void; notify:(message:string)=>void;
   onAvailabilityChoiceChanged?:()=>void;
+  onTimelineOffsetChange:(offset:number)=>void;
 }) {
+  const rootRef=useRef<HTMLElement|null>(null);
+  const timelineRef=useRef<HTMLDivElement|null>(null);
   const [rows,setRows]=useState<Routine[]>([]);
   const [events,setEvents]=useState<DailyEvent[]>([]);
   const [scheduleSessions,setScheduleSessions]=useState<ScheduleSession[]>([]);
@@ -42,6 +45,12 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
   const [expanded,setExpanded]=useState<string|null>(null);
   const [importing,setImporting]=useState(false);
   const [eventDraft,setEventDraft]=useState<DailyEvent|null>(null);
+  useLayoutEffect(()=>{
+    const measure=()=>{const root=rootRef.current,grid=timelineRef.current;if(root&&grid)onTimelineOffsetChange(Math.max(0,grid.getBoundingClientRect().top-root.getBoundingClientRect().top));};
+    measure();
+    const observer=new ResizeObserver(measure);if(rootRef.current)observer.observe(rootRef.current);
+    return()=>observer.disconnect();
+  },[day,rows.length,events.length,scheduleSessions.length,draft,eventDraft,onTimelineOffsetChange]);
   const load=async()=>{
     try{
       const [next,oneOff,scheduled]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day),api.scheduleSessions(day)]);setRows(next);setEvents(oneOff);setScheduleSessions(scheduled);
@@ -120,7 +129,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
   const laneStyle=(key:string)=>{const x=laneByKey.get(key);if(!x)return {left:132,width:"calc(100% - 138px)"};return {left:"calc(132px + (100% - 138px) * "+(x.lane/x.lanes)+")",width:"calc((100% - 138px) / "+x.lanes+")"};};
   const categoryColumn=(color:ActivityColor)=>Math.max(1,COLORS.findIndex(x=>x.key===color)+1);
   const dayLabel=new Date(day+"T00:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
-  return <section className="daily-agenda">
+  return <section ref={rootRef} className="daily-agenda">
     <header className="daily-agenda-head">
       <div><h3>{dayLabel}</h3><small>Daily · Lịch theo khung giờ</small></div>
       <div className="daily-actions">
@@ -158,7 +167,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
       <div className="routine-actions"><button className="primary" disabled={!draft.title.trim()||!draft.weekdays.length} onClick={saveTemplate}>Lưu lịch</button><button onClick={()=>setDraft(null)}>Hủy</button></div>
     </div>}
     <div className="daily-timeline-scroll">
-      <div className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>
+      <div ref={timelineRef} className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>
         <div className="daily-hour-labels">{ticks.map(t=><div key={t.minute} style={{top:t.minute*pxPerMinute}}>{t.label}</div>)}</div>
         <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
         <div className="daily-category-grid" aria-hidden="true"><i/><i/><i/><i/><i/></div>

@@ -181,6 +181,7 @@ mod tests {
             category_name: "Có giá trị".into(),
             color: "#000000".into(),
             kind: "valuable".into(),
+            project: None,
         }
     }
 

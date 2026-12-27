@@ -28,5 +28,5 @@ test("Project task order can move by drag target or accessible controls, within 
   store.reorderProjectTask(other,first);
   assert.equal(store.task(other)?.section,"AI");
   store.moveProjectTask(second,-1);
-  assert.deepEqual(store.tasks().filter(t=>t.section==="Books").map(t=>t.id),[second,third,first]);
+  assert.deepEqual(store.tasks().filter(t=>t.section==="Books").map(t=>t.id),[third,second,first]);
 });

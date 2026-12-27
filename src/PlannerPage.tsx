@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errText, type Category, type TaskCard, type TaskStatus, type SchedulerPreview } from "./api";
+import { api, errText, type Category, type Day, type TaskCard, type TaskStatus, type SchedulerPreview } from "./api";
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
 import { fmtDuration } from "./format";
 import { MonthView, WeekView, type Handlers } from "./PlannerViews";
@@ -84,9 +84,20 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [schedulerBusy, setSchedulerBusy] = useState(false);
   const [schedulerRefresh, setSchedulerRefresh] = useState(0);
   const [schedulerError, setSchedulerError] = useState("");
+  const [actualDay, setActualDay] = useState<Day | null>(null);
   const today = toYmd(new Date());
   const selectedDay=toYmd(anchor);
   useEffect(()=>{setSchedulerPreview(null);setSchedulerError("");},[selectedDay]);
+  useEffect(()=>{
+    if(mode!=="daily"||view!=="day"){setActualDay(null);return;}
+    const now=new Date();
+    const selected=new Date(anchor.getFullYear(),anchor.getMonth(),anchor.getDate());
+    const todayLocal=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    const offset=Math.round((selected.getTime()-todayLocal.getTime())/86400000);
+    let live=true;
+    api.day(offset).then(d=>{if(live)setActualDay(d);}).catch(()=>{if(live)setActualDay(null);});
+    return()=>{live=false;};
+  },[mode,view,selectedDay]);
   const isCal = mode === "daily";
   const setMode = (m: Mode) => {
     setModeState(m);
@@ -381,8 +392,16 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
           <p style={{opacity:.7,marginBottom:0}}>Đây chỉ là Preview. Chưa ghi vào Daily và chưa thay đổi Project Task.</p>
         </div>
       )}
-      {isCal && view === "day" && <RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
-        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} />}
+      {isCal && view === "day" && <div className="daily-plan-actual">
+        <div className="daily-plan-column"><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
+          onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} /></div>
+        <section className="daily-actual-column"><header><h2>Thực tế ghi nhận</h2><span>{actualDay?.blocks.length??0} hoạt động · {actualDay?fmtDuration(actualDay.total_ms):"Đang tải…"}</span></header>
+          {!actualDay?<p className="hint">Không thể tải hoạt động trong ngày này.</p>:actualDay.blocks.length===0?<p className="hint">Chưa có hoạt động nào được ghi nhận trong ngày.</p>:<div className="daily-actual-list">{[...actualDay.blocks].sort((a,b)=>a.start_ms-b.start_ms).map((b,i)=><article className="daily-actual-item" key={b.ids.join("|")||`${b.start_ms}-${i}`}>
+            <time>{new Date(b.start_ms).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit",hour12:false})}–{new Date(b.end_ms).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit",hour12:false})}</time>
+            <div><b>{b.title||b.app_name}</b><small><i style={{background:b.color}}/> {b.category_name} · {b.app_name} · {fmtDuration(b.active_ms)}</small></div>
+          </article>)}</div>}
+        </section>
+      </div>}
       {mode === "all" && <ListView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} allTasks={projectTasks} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} notify={notify} onAddTask={project=>setDrawer({id:null,project})}/>}
       

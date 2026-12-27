@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dayLabel, minutesText, taskDate } from "./fmt";
 import { describeRule, parseRule } from "./recur";
 import { type Store, type Task, deadline, isOverdue, statusLabel, today, ymd } from "./store";
-import { CheckCircle, Icon, Progress, Sheet } from "./ui";
+import { CheckCircle, CompletedTaskProgress, Icon, Progress, Sheet, WorkCategoryLegend } from "./ui";
 
 type Common = { store: Store; onOpen: (id: string) => void };
 type Counts = Map<string, { total: number; done: number }>;
@@ -50,7 +50,7 @@ function TaskRow({ t, store, counts, onOpen, onStatus, day, card = false }: {
   const pill = card || (t.status !== "todo" && t.status !== "done");
   return (
     <div className={`task${t.done ? " done" : ""}${card ? " card" : ""}${over ? " overdue" : ""}`}>
-      <CheckCircle checked={t.done} label={`Hoàn thành: ${t.title}`} onChange={() => store.toggleDone(t.id)} />
+      <CheckCircle checked={t.done} colorClass={t.done ? `work-${t.work_category}` : ""} label={`Hoàn thành: ${t.title}`} onChange={() => store.toggleDone(t.id)} />
       <button className="tbody" onClick={() => onOpen(t.id)}>
         <span className="ttitle">{t.title}</span>
         <span className="tmeta">
@@ -100,14 +100,10 @@ function weekRange(day: string): [string, string] {
 export function TodayView({ store, onOpen }: Common) {
   const { tasks, counts } = useLists(store);
   const [statusFor, setStatusFor] = useState<string | null>(null);
-  const [showUndated, setShowUndated] = useState(false);
   const day = today();
-  const week7 = ymd(new Date(Date.now() + 7 * 86_400_000));
   const open = tasks.filter((t) => !t.done);
   const overdue = open.filter((t) => isOverdue(t, day));
   const todays = tasks.filter((t) => t.planned_date === day || t.due_date === day);
-  const upcoming = open.filter((t) => deadline(t) > day && deadline(t) <= week7);
-  const undated = open.filter((t) => !deadline(t));
   const doneToday = todays.filter((t) => t.done).length;
   const plannedMin = todays.reduce((s, t) => s + t.est_minutes, 0);
   const doneMin = todays.filter((t) => t.done).reduce((s, t) => s + t.est_minutes, 0);
@@ -133,14 +129,14 @@ export function TodayView({ store, onOpen }: Common) {
           <div><b>{todays.length === 0 ? "Hôm nay chưa có việc" : `${doneToday}/${todays.length} việc hôm nay`}</b></div>
           {todays.length > 0 && <span className="ring">{Math.round((doneToday / todays.length) * 100)}%</span>}
         </div>
-        {todays.length > 0 && <Progress done={doneToday} total={todays.length} tone="lg" />}
+        {todays.length > 0 && <CompletedTaskProgress tasks={todays} total={todays.length} />}
+        {todays.length > 0 && <WorkCategoryLegend />}
         {plannedMin > 0 && <small className="muted">Đã xong {minutesText(doneMin)} / dự kiến {minutesText(plannedMin)}</small>}
       </section>
 
       <div className="stats" role="list">
         <div className={`stat${overdue.length > 0 ? " bad" : ""}`} role="listitem"><b>{overdue.length}</b><span>Quá hạn</span></div>
         <div className="stat" role="listitem"><b>{doing}</b><span>Đang làm</span></div>
-        <div className="stat" role="listitem"><b>{undated.length}</b><span>Chưa có ngày</span></div>
         <div className="stat wide" role="listitem">
           <b>{week.length > 0 ? `${Math.round((wDone / week.length) * 100)}%` : "–"}</b><span>Tuần này ({wDone}/{week.length})</span>
           {week.length > 0 && <Progress done={wDone} total={week.length} />}
@@ -149,13 +145,6 @@ export function TodayView({ store, onOpen }: Common) {
 
       {overdue.length > 0 && <section><GroupHead title="Quá hạn" tone="bad" count={overdue.length} />{overdue.map(row)}</section>}
       {todays.length > 0 && <section><GroupHead title="Hôm nay" count={todays.length} done={doneToday} total={todays.length} />{todays.map(row)}</section>}
-      {upcoming.length > 0 && <section><GroupHead title="7 ngày tới" count={upcoming.length} />{upcoming.map(row)}</section>}
-      {undated.length > 0 && (
-        <section>
-          <GroupHead title="Chưa có ngày" count={undated.length} open={showUndated} onToggle={() => setShowUndated((v) => !v)} />
-          {showUndated && undated.map(row)}
-        </section>
-      )}
       {tasks.length === 0 && <Empty icon="✓" title="Chưa có việc nào" text="Bấm nút + để thêm việc đầu tiên." />}
 
       {rows.length > 0 && (

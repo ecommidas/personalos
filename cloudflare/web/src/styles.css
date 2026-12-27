@@ -52,6 +52,17 @@ main { padding: 0; }
 .prog { display: block; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; width: 100%; }
 .prog i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .prog.lg { height: 10px; }
+.work-proactive { --work-color: #d64545; }
+.work-reactive { --work-color: #ee8b2d; }
+.work-active { --work-color: #e6bb29; }
+.work-preactive { --work-color: #2fa879; }
+.prog.task-progress { display: flex; gap: 0; }
+.prog.task-progress i { flex: none; background: var(--work-color); border-radius: 0; }
+.prog.task-progress i:first-child { border-radius: 999px 0 0 999px; }
+.prog.task-progress i:last-child { border-radius: 0 999px 999px 0; }
+.work-category-legend { display: flex; flex-wrap: wrap; gap: 5px 12px; color: var(--ink2); font-size: 11px; }
+.work-category-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.work-category-legend i { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--work-color); }
 .stats { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px 4px; padding: 2px 16px 6px; scroll-snap-type: x proximity; scrollbar-width: none; }
 .stats::-webkit-scrollbar { display: none; }
 .stats { scroll-padding-left: 16px; }
@@ -89,6 +100,11 @@ main { padding: 0; }
 .cc svg path { fill: none; stroke: color-mix(in srgb, var(--ink2) 60%, transparent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .cc.on svg circle { fill: var(--accent); stroke: var(--accent); }
 .cc.on svg path { stroke: var(--onaccent); }
+.cc.on.work-proactive svg circle { fill: var(--work-color); stroke: var(--work-color); }
+.cc.on.work-reactive svg circle { fill: var(--work-color); stroke: var(--work-color); }
+.cc.on.work-active svg circle { fill: var(--work-color); stroke: var(--work-color); }
+.cc.on.work-preactive svg circle { fill: var(--work-color); stroke: var(--work-color); }
+.cc.on.work-active svg path { stroke: #332900; }
 .pill { flex: none; border: 0; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 500; min-height: 28px; align-self: flex-start; background: var(--line); color: var(--ink2); }
 .pill.doing { background: color-mix(in srgb, var(--amber) 20%, var(--panel)); color: var(--amber); }
 .pill.custom { background: color-mix(in srgb, #4f8cff 20%, var(--panel)); color: #4f8cff; }

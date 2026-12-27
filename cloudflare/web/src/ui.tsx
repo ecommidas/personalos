@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useEffect } from "react";
+import type { Task } from "./store";
 
 const PATHS: Record<string, string> = {
   calendar: "M4 6.5h12M6 3.5v3M14 3.5v3M4.5 5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
@@ -24,9 +25,9 @@ export function Icon({ name, size = 14 }: { name: keyof typeof PATHS; size?: num
 }
 
 /** Nút tròn đánh dấu hoàn thành. */
-export function CheckCircle({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
+export function CheckCircle({ checked, onChange, label, colorClass = "" }: { checked: boolean; onChange: () => void; label: string; colorClass?: string }) {
   return (
-    <button type="button" role="checkbox" aria-checked={checked} aria-label={label} className={`cc${checked ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); onChange(); }}>
+    <button type="button" role="checkbox" aria-checked={checked} aria-label={label} className={`cc${checked ? " on" : ""}${colorClass ? ` ${colorClass}` : ""}`} onClick={(e) => { e.stopPropagation(); onChange(); }}>
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M7.5 12.4l3.2 3.2 5.8-6.4" /></svg>
     </button>
   );
@@ -39,6 +40,25 @@ export function Tag({ name, color }: { name: string; color: string | null }) {
 export function Progress({ done, total, tone }: { done: number; total: number; tone?: string }) {
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   return <span className={`prog ${tone ?? ""}`} role="img" aria-label={`${pct}%`}><i style={{ width: `${pct}%` }} /></span>;
+}
+
+const WORK_CATEGORY_CLASS: Record<Task["work_category"], string> = {
+  proactive: "work-proactive", reactive: "work-reactive", active: "work-active", preactive: "work-preactive",
+};
+const WORK_CATEGORY_LABEL: Record<Task["work_category"], string> = {
+  proactive: "Proactive", reactive: "Reactive", active: "Active", preactive: "Preactive",
+};
+export function CompletedTaskProgress({ tasks, total }: { tasks: Task[]; total: number }) {
+  const completed=tasks.filter(t=>t.done);
+  return <span className="prog lg task-progress" role="img" aria-label={`${completed.length}/${total} việc hôm nay`}>
+    {completed.map((t,i)=><i key={t.id} className={WORK_CATEGORY_CLASS[t.work_category]} style={{width:`${100/total}%`}} title={`${WORK_CATEGORY_LABEL[t.work_category]}: ${t.title}`}/>)}
+  </span>;
+}
+
+export function WorkCategoryLegend() {
+  return <div className="work-category-legend" aria-label="Màu phân loại công việc">
+    {(["proactive","reactive","active","preactive"] as const).map(type=><span key={type}><i className={WORK_CATEGORY_CLASS[type]}/>{WORK_CATEGORY_LABEL[type]}</span>)}
+  </div>;
 }
 
 /** Khung trượt từ dưới lên (menu chọn, hành động). Đóng khi chạm nền hoặc nhấn Esc. */

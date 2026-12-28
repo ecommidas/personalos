@@ -66,7 +66,7 @@ Availability describes when the user can work and what kind of work fits. It is 
 Each recurring availability window has:
 - `start_time`, `end_time`
 - `weekdays` (Monday=1 through Sunday=7)
-- `availability_type`: `deep_work`, `flexible`, `passive`, `micro`, `low_focus`, or `locked`
+- `availability_type`: `deep_work`, `micro`, `passive`, or `locked`
 - `capacity_minutes` (optional cap within the window)
 - `allowed_task_types` (optional restriction)
 - `condition` (optional context such as `at_home`, `outside`, or `any`)
@@ -75,10 +75,9 @@ Each recurring availability window has:
 Interpretation:
 - `locked`: unavailable; never schedule work.
 - `deep_work`: uninterrupted focused work; Deep Work is preferred.
-- `flexible`: general task work; Flexible Work is preferred.
-- `passive`: listening/reading/light tasks only; never Deep Work.
-- `micro`: very short tasks or Micro blocks only.
-- `low_focus`: low-cognitive-load tasks and monitoring only.
+- `micro`: low-focus, short sessions that can fit into gaps between other responsibilities.
+- `passive`: a background activity such as listening while another activity is primary. Parallel background and primary task scheduling is not implemented yet.
+- Existing `flexible` and `low_focus` availability values are read as `micro`; `flexible` task scheduling remains a separate setting.
 - Capacity limits the usable portion of a window; it does not extend the window.
 
 Conditional availability example for 09:00–10:30:

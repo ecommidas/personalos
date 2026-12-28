@@ -30,6 +30,8 @@ test("CSV handles quoted names and validates rows",()=>{
  assert.equal(parseAvailability("09:00-08:00 | Invalid | flexible | - | any | all").errors.length,1);
  assert.equal(parseAvailability("09:00-10:00 | A | flexible | 90 | any | all").errors.length,1);
  assert.equal(parseAvailability("09:00-10:00 | A | flexible | - | any | all\n09:30-10:30 | B | flexible | - | any | all").errors.length,1);
+ assert.equal(parseAvailability("09:00-10:00 | Old flexible | flexible | - | any | all").rows[0].availability_type,"micro");
+ assert.equal(parseAvailability("09:00-10:00 | Old low focus | low_focus | - | any | all").rows[0].availability_type,"micro");
 });
 test("distributed TXT and CSV contain the same schedule",()=>{
  const dir=fileURLToPath(new URL("../docs/",import.meta.url));

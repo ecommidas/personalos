@@ -1,15 +1,16 @@
 import { availabilityClock, availabilityForDay, type AvailabilityConfig, type DailyAvailability } from "./availabilityDaily";
 import type { DailyEvent, DailyEventInput } from "./api";
-import type { AvailabilityType, Condition } from "./availabilityImport";
+import { normalizeAvailabilityType, type AvailabilityType, type Condition } from "./availabilityImport";
 
 const marker="personalos:availability:v1:";
 export type AvailabilityMeta={kind:AvailabilityType;condition:Condition;capacity:number|null};
 export const availabilityEventPrefix=(day:string)=>"av:"+day+":";
 export function availabilityMeta(details:string):AvailabilityMeta|null {
  if(!details.startsWith(marker))return null;
- try {const m=JSON.parse(details.slice(marker.length)) as AvailabilityMeta;
-  return ["deep_work","flexible","passive","micro","low_focus","locked"].includes(m.kind)&&
-   ["any","home","outside"].includes(m.condition)?m:null;
+ try {const m=JSON.parse(details.slice(marker.length)) as {kind?:unknown;condition?:unknown;capacity?:unknown};
+  const legacyKinds=["deep_work","flexible","passive","micro","low_focus","locked"];
+  return typeof m.kind==="string"&&legacyKinds.includes(m.kind)&&["any","home","outside"].includes(String(m.condition))?
+   {kind:normalizeAvailabilityType(m.kind),condition:m.condition as Condition,capacity:typeof m.capacity==="number"?m.capacity:null}:null;
  } catch{return null;}
 }
 export async function availabilityInputs(config:AvailabilityConfig,day:string):Promise<DailyEventInput[]> {

@@ -23,7 +23,7 @@ const schedulerReasonLabel = (reason: string) => ({
   below_minimum_session: "Thời lượng còn lại thấp hơn thời lượng phiên tối thiểu",
   capacity_or_no_micro_window: "Không đủ thời lượng trong khung phù hợp",
 }[reason] ?? reason);
-const schedulerKindLabel=(kind:string)=>({deep_work:"Deep Work",flexible:"Flexible",micro:"Micro",low_focus:"Low Focus",passive:"Passive",locked:"Khóa",proactive:"Proactive",preactive:"Preactive",reactive:"Reactive",active:"Active"}[kind]??kind);
+const schedulerKindLabel=(kind:string)=>({deep_work:"Deep Work",flexible:"Micro",micro:"Micro",low_focus:"Micro",passive:"Passive",locked:"Khóa",proactive:"Proactive",preactive:"Preactive",reactive:"Reactive",active:"Active"}[kind]??kind);
 
 const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";

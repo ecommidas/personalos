@@ -1,5 +1,5 @@
 export type TaskType = "proactive" | "reactive" | "active" | "preactive";
-export type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
+export type AvailabilityType = "deep_work" | "micro" | "passive" | "locked";
 export type Condition = "any" | "home" | "outside";
 export const activityColors = [
  {key:"blue",label:"Học tập",hex:"#dcecff"},
@@ -11,10 +11,17 @@ export const activityColors = [
 export type AvailabilityColor = typeof activityColors[number]["key"];
 export type Template = {id:string; title:string; start_time:string; end_time:string; weekdays:number[]; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; enabled:boolean; active_from:string; active_until:string; sort_order:number; color_key?:AvailabilityColor};
 export const taskCategoryLabels:Record<TaskType,string>={proactive:"Proactive",reactive:"Reactive",active:"Active",preactive:"Preactive"};
+export function normalizeAvailabilityType(value:unknown):AvailabilityType {
+ const key=String(value??"").trim().toLowerCase().replace(/_/g," ");
+ if(key==="deep work"||key==="tập trung")return "deep_work";
+ if(key==="passive")return "passive";
+ if(key==="locked"||key==="kín")return "locked";
+ return "micro";
+}
 export function allowedCategoriesForAvailability(type:AvailabilityType):TaskType[]{
  if(type==="locked")return [];
  if(type==="deep_work")return ["proactive","preactive"];
- if(type==="flexible"||type==="passive")return ["reactive","active"];
+ if(type==="passive")return ["reactive","active"];
  return ["active"];
 }
 export function normalizeAllowedTaskTypes(values:unknown):TaskType[]{
@@ -36,8 +43,8 @@ export function availabilityColor(t:{title:string;availability_type:Availability
  return "green";
 }
 
-const types:AvailabilityType[]=["deep_work","flexible","passive","micro","low_focus","locked"];
-const aliases:Record<string,AvailabilityType>={ "deep work":"deep_work", "tập trung":"deep_work", "flexible":"flexible", "linh hoạt":"flexible", "passive":"passive", "micro":"micro", "low focus":"low_focus", "ít tập trung":"low_focus", "locked":"locked", "kín":"locked" };
+const types:AvailabilityType[]=["deep_work","micro","passive","locked"];
+const aliases:Record<string,AvailabilityType>={ "deep work":"deep_work", "tập trung":"deep_work", "flexible":"micro", "linh hoạt":"micro", "low focus":"micro", "ít tập trung":"micro", "passive":"passive", "micro":"micro", "locked":"locked", "kín":"locked" };
 const norm=(s:string)=>s.trim().toLowerCase().replace(/_/g," ");
 const minute=(s:string)=>Number(s.slice(0,2))*60+Number(s.slice(3,5));
 function clock(s:string):string {
@@ -100,19 +107,19 @@ export function parseAvailability(raw:string):{rows:Template[];errors:string[]} 
 }
 
 export const dailyAvailabilitySample = `# Thời gian | Tên | Loại | Giới hạn phút | Ngữ cảnh | Ngày (all hoặc 1–7)
-06:00-06:30 | Dậy và vệ sinh cá nhân, rảnh 10–15 phút | low_focus | 10 | any | all
+06:00-06:30 | Dậy và vệ sinh cá nhân, rảnh 10–15 phút | micro | 10 | any | all
 06:30-07:15 | Chăm bé và chuẩn bị ăn sáng | locked | - | any | all
 07:20-08:00 | Rảnh tập trung | deep_work | - | any | all
 08:00-09:00 | Chăm bé và chuẩn bị ăn sáng | locked | - | any | all
-09:00-10:30 | Chơi ở nhà, tối đa 60 phút gián đoạn | low_focus | 60 | home | all
+09:00-10:30 | Chơi ở nhà, tối đa 60 phút gián đoạn | micro | 60 | home | all
 09:00-10:30 | Ra ngoài, có thể nghe tiếng Anh | passive | - | outside | all
 10:30-11:00 | Chuẩn bị bữa trưa | locked | - | any | all
-11:00-11:30 | Rảnh tay | flexible | - | any | all
-11:30-13:30 | Chăm bé, tối đa 3 block 5–10 phút | low_focus | 30 | any | all
+11:00-11:30 | Rảnh tay | micro | - | any | all
+11:30-13:30 | Chăm bé, tối đa 3 block 5–10 phút | micro | 30 | any | all
 13:30-14:00 | Ru bé ngủ, ăn và nghỉ trưa | locked | - | any | all
 14:00-16:00 | Rảnh tập trung | deep_work | - | any | all
-16:00-17:30 | Chăm và tắm bé, 1–2 block ngắn | low_focus | 20 | any | all
-17:30-19:30 | Tắm và nấu cơm, 1–2 block ngắn | low_focus | 20 | any | all
-19:30-21:00 | Cho bé ăn, 3 block ngắn | low_focus | 30 | any | all
-21:00-24:00 | Theo dõi mint NFT tự động, ít tập trung | low_focus | 30 | any | all
-00:00-00:30 | Theo dõi mint NFT tiếp | low_focus | 10 | any | all`;
+16:00-17:30 | Chăm và tắm bé, 1–2 block ngắn | micro | 20 | any | all
+17:30-19:30 | Tắm và nấu cơm, 1–2 block ngắn | micro | 20 | any | all
+19:30-21:00 | Cho bé ăn, 3 block ngắn | micro | 30 | any | all
+21:00-24:00 | Theo dõi mint NFT tự động, ít tập trung | micro | 30 | any | all
+00:00-00:30 | Theo dõi mint NFT tiếp | micro | 10 | any | all`;

@@ -140,8 +140,9 @@ fn subtract(slots:&mut Vec<(i64,i64)>,start:i64,end:i64) {
 fn window(v:&Value)->Option<Window> {
     let start=parse_time(s(v,"start_time",""))?; let end=parse_time(s(v,"end_time",""))?;
     if end<=start{return None;}
-    let kind=s(v,"availability_type","flexible");
-    if !["deep_work","flexible","passive","micro","low_focus","locked"].contains(&kind){return None;}
+    let legacy_kind=s(v,"availability_type","micro");
+    let kind=match legacy_kind{"flexible"|"low_focus"=>"micro",other=>other};
+    if !["deep_work","passive","micro","locked"].contains(&kind){return None;}
     let legacy_to_categories=|kind:&str|->Vec<&'static str>{match kind {
         "deep_work"=>vec!["proactive","preactive"],"flexible"=>vec!["reactive"],"micro"=>vec!["active"],_=>vec![]
     }};
@@ -239,7 +240,7 @@ fn preview_with_reserved(sh:&Shared,input:PreviewInput,reserved:Option<&HashMap<
             if !days.contains(&weekday){continue;}
             let from=s(t,"active_from","");let until=s(t,"active_until","");
             if (!from.is_empty()&&from>input.day.as_str())||(!until.is_empty()&&until<input.day.as_str()){continue;}
-            let kind=s(t,"availability_type","flexible");
+            let kind=s(t,"availability_type","micro");
             if let Some(w)=window(t){
                 let ranges=context_ranges(w.start,w.end,s(t,"condition","any"),kind=="locked",&input.choices,input.context.as_deref());
                 if w.kind=="locked"{blockers.extend(ranges);}else{for part in selected_windows(&w,&ranges){add_window(&mut windows,part);}}
@@ -661,6 +662,16 @@ mod tests{
   let t=Task{id:"1".into(),title:"x".into(),estimate:60,work_category:"reactive".into(),project_rank:5,min_session:25,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};
   let w=Window{start:480,end:600,kind:"passive".into(),allowed:vec!["proactive".into()],capacity:120};
   assert!(!task_fits(&t,&w));
+ }
+ #[test]fn availability_types_are_four_and_old_values_map_to_micro(){
+  for kind in ["deep_work","micro","passive","locked"]{
+   let w=window(&serde_json::json!({"start_time":"09:00","end_time":"10:00","availability_type":kind,"allowed_task_types":["active"]})).unwrap();
+   assert_eq!(w.kind,kind);
+  }
+  for legacy in ["flexible","low_focus"]{
+   let w=window(&serde_json::json!({"start_time":"09:00","end_time":"10:00","availability_type":legacy,"allowed_task_types":["active"]})).unwrap();
+   assert_eq!(w.kind,"micro");
+  }
  }
  #[test]fn flexible_minimum_session_respects_user_value(){
   let t=Task{id:"1".into(),title:"x".into(),estimate:20,work_category:"reactive".into(),project_rank:5,min_session:10,max_session:180,max_per_day:0,section:String::new(),start_date:String::new(),due_date:String::new(),sort_order:0,created_at:0};

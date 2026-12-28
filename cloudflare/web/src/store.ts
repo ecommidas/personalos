@@ -7,7 +7,7 @@ import { diffDays, nextOnOrAfter, parseRule, shiftDate } from "./recur";
 export type Kind = "task" | "task_item" | "category" | "goal" | "setting" | "routine_template" | "routine_occurrence" | "daily_event" | "schedule_session";
 const KINDS: Kind[] = ["task", "task_item", "category", "goal", "setting", "routine_template", "routine_occurrence", "daily_event", "schedule_session"];
 
-export type AvailabilityType = "deep_work" | "flexible" | "passive" | "micro" | "low_focus" | "locked";
+export type AvailabilityType = "deep_work" | "micro" | "passive" | "locked";
 export type WorkCategory = "proactive" | "reactive" | "active" | "preactive";
 export type AvailabilityCondition = "any" | "home" | "outside";
 export interface AvailabilityTemplate {
@@ -22,7 +22,12 @@ export interface AvailabilityException {
   allowed_task_types: WorkCategory[]; condition: AvailabilityCondition; note: string;
 }
 export interface AvailabilityConfig { templates: AvailabilityTemplate[]; exceptions: AvailabilityException[] }
-const AVAIL_TYPES: AvailabilityType[] = ["deep_work","flexible","passive","micro","low_focus","locked"];
+const AVAIL_TYPES: AvailabilityType[] = ["deep_work","micro","passive","locked"];
+function normalizeAvailabilityType(value:any):AvailabilityType {
+  if(AVAIL_TYPES.includes(value))return value as AvailabilityType;
+  if(value==="flexible"||value==="low_focus")return "micro";
+  return "micro";
+}
 function normalizeWorkCategories(values:any,fallback:WorkCategory[]):WorkCategory[]{
   if(!Array.isArray(values))return fallback;
   const result=new Set<WorkCategory>();
@@ -36,28 +41,28 @@ function normalizeWorkCategories(values:any,fallback:WorkCategory[]):WorkCategor
 }
 function defaultWorkCategories(type:AvailabilityType):WorkCategory[]{
   if(type==="deep_work")return ["proactive","preactive"];
-  if(type==="flexible"||type==="passive")return ["reactive","active"];
+  if(type==="passive")return ["reactive","active"];
   if(type==="locked")return [];
   return ["active"];
 }
 function normalizeAvailability(v: any): AvailabilityConfig {
-  const templates = Array.isArray(v?.templates) ? v.templates.filter((x:any)=>x && typeof x.id==="string" && /^\d{2}:\d{2}$/.test(x.start_time) && /^\d{2}:\d{2}$/.test(x.end_time)).map((x:any)=>({
-    id:x.id,title:String(x.title??"").slice(0,100),start_time:x.start_time,end_time:x.end_time,
-    weekdays:Array.isArray(x.weekdays)?x.weekdays.filter((n:any)=>Number.isInteger(n)&&n>=1&&n<=7):[1,2,3,4,5,6,7],
-    availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"flexible",
-    capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
-    allowed_task_types:normalizeWorkCategories(x.allowed_task_types,defaultWorkCategories(AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"flexible")),
-    condition:["any","home","outside"].includes(x.condition)?x.condition:"any",enabled:x.enabled!==false,
-    active_from:String(x.active_from??""),active_until:String(x.active_until??""),sort_order:Number(x.sort_order??0)
-  })) : [];
-  const exceptions = Array.isArray(v?.exceptions) ? v.exceptions.filter((x:any)=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.day)).map((x:any)=>({
-    id:String(x.id),day:x.day,action:["lock","replace","add"].includes(x.action)?x.action:"lock",
-    start_time:String(x.start_time??""),end_time:String(x.end_time??""),
-    availability_type:AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"locked",
-    capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
-    allowed_task_types:normalizeWorkCategories(x.allowed_task_types,defaultWorkCategories(AVAIL_TYPES.includes(x.availability_type)?x.availability_type:"locked")),
-    condition:["any","home","outside"].includes(x.condition)?x.condition:"any",note:String(x.note??"").slice(0,300)
-  })) : [];
+  const templates = Array.isArray(v?.templates) ? v.templates.filter((x:any)=>x && typeof x.id==="string" && /^\d{2}:\d{2}$/.test(x.start_time) && /^\d{2}:\d{2}$/.test(x.end_time)).map((x:any)=>{
+    const availability_type=normalizeAvailabilityType(x.availability_type);
+    return {id:x.id,title:String(x.title??"").slice(0,100),start_time:x.start_time,end_time:x.end_time,
+      weekdays:Array.isArray(x.weekdays)?x.weekdays.filter((n:any)=>Number.isInteger(n)&&n>=1&&n<=7):[1,2,3,4,5,6,7],
+      availability_type,capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
+      allowed_task_types:normalizeWorkCategories(x.allowed_task_types,defaultWorkCategories(availability_type)),
+      condition:["any","home","outside"].includes(x.condition)?x.condition:"any",enabled:x.enabled!==false,
+      active_from:String(x.active_from??""),active_until:String(x.active_until??""),sort_order:Number(x.sort_order??0)};
+  }) : [];
+  const exceptions = Array.isArray(v?.exceptions) ? v.exceptions.filter((x:any)=>x && /^\d{4}-\d{2}-\d{2}$/.test(x.day)).map((x:any)=>{
+    const action=["lock","replace","add"].includes(x.action)?x.action:"lock";
+    const availability_type=action==="lock"?"locked":normalizeAvailabilityType(x.availability_type);
+    return {id:String(x.id),day:x.day,action,start_time:String(x.start_time??""),end_time:String(x.end_time??""),
+      availability_type,capacity_minutes:x.capacity_minutes==null?null:Math.max(0,Math.min(1440,Number(x.capacity_minutes)||0)),
+      allowed_task_types:normalizeWorkCategories(x.allowed_task_types,defaultWorkCategories(availability_type)),
+      condition:["any","home","outside"].includes(x.condition)?x.condition:"any",note:String(x.note??"").slice(0,300)};
+  }) : [];
   return {templates,exceptions};
 }
 

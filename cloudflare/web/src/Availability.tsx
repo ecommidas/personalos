@@ -4,12 +4,11 @@ import type { AvailabilityConfig, AvailabilityTemplate, AvailabilityType, Availa
 
 const DAYS = ["T2","T3","T4","T5","T6","T7","CN"];
 const TYPES: {value:AvailabilityType;label:string}[] = [
-  {value:"deep_work",label:"Deep Work"},{value:"flexible",label:"Flexible"},{value:"passive",label:"Passive"},
-  {value:"micro",label:"Micro"},{value:"low_focus",label:"Low Focus"},{value:"locked",label:"Locked"}
+  {value:"deep_work",label:"Deep Work"},{value:"micro",label:"Micro"},{value:"passive",label:"Passive"},{value:"locked",label:"Locked"}
 ];
 const makeId = () => crypto.randomUUID();
 const TASKS:{value:WorkCategory;label:string}[]=[{value:"proactive",label:"Proactive"},{value:"preactive",label:"Preactive"},{value:"reactive",label:"Reactive"},{value:"active",label:"Active"}];
-const defaultAllowed=(v:AvailabilityType):WorkCategory[]=>v==="deep_work"?["proactive","preactive"]:v==="flexible"||v==="passive"?["reactive","active"]:v==="locked"?[]:["active"];
+const defaultAllowed=(v:AvailabilityType):WorkCategory[]=>v==="deep_work"?["proactive","preactive"]:v==="passive"?["reactive","active"]:v==="locked"?[]:["active"];
 const validTime = (v:string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const mins = (v:string) => Number(v.slice(0,2))*60+Number(v.slice(3,5));
 
@@ -30,7 +29,7 @@ export default function Availability({store,onClose}:{store:Store;onClose:()=>vo
   const [exceptionAction,setExceptionAction] = useState<"lock"|"replace"|"add">("lock");
   const [exceptionStart,setExceptionStart] = useState("09:00");
   const [exceptionEnd,setExceptionEnd] = useState("12:00");
-  const [exceptionType,setExceptionType] = useState<AvailabilityType>("flexible");
+  const [exceptionType,setExceptionType] = useState<AvailabilityType>("micro");
   const [exceptionCondition,setExceptionCondition] = useState<"any"|"home"|"outside">("any");
   const [exceptionAllowed,setExceptionAllowed] = useState<AvailabilityException["allowed_task_types"]>(["reactive","active"]);
   const sorted = useMemo(()=>[...config.templates].sort((a,b)=>a.start_time.localeCompare(b.start_time)),[config.templates]);

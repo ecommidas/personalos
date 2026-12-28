@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errText } from "./api";
-import { parseAvailability, templatesConflict, dailyAvailabilitySample, activityColors, availabilityColor, allowedCategoriesForAvailability, normalizeAllowedTaskTypes, taskCategoryLabels, type Template, type AvailabilityType, type TaskType, type Condition, type AvailabilityColor } from "./availabilityImport";
+import { parseAvailability, templatesConflict, dailyAvailabilitySample, activityColors, availabilityColor, allowedCategoriesForAvailability, normalizeAvailabilityType, normalizeAllowedTaskTypes, taskCategoryLabels, type Template, type AvailabilityType, type TaskType, type Condition, type AvailabilityColor } from "./availabilityImport";
 
 type Exception = { id:string; day:string; action:"lock"|"replace"|"add"; start_time:string; end_time:string; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; note:string; };
 type Config = {templates:Template[];exceptions:Exception[]};
 const DAYS=["T2","T3","T4","T5","T6","T7","CN"];
-const TYPES:{value:AvailabilityType;label:string}[]=[{value:"deep_work",label:"Deep Work"},{value:"flexible",label:"Flexible"},{value:"passive",label:"Passive"},{value:"micro",label:"Micro"},{value:"low_focus",label:"Low Focus"},{value:"locked",label:"Locked"}];
+const TYPES:{value:AvailabilityType;label:string}[]=[{value:"deep_work",label:"Deep Work"},{value:"micro",label:"Micro"},{value:"passive",label:"Passive"},{value:"locked",label:"Locked"}];
 const TASKS:{value:TaskType;label:string}[]=Object.entries(taskCategoryLabels).map(([value,label])=>({value:value as TaskType,label}));
 const blank:Config={templates:[],exceptions:[]};
 const newId=()=>crypto.randomUUID();
@@ -32,11 +32,11 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
   if(await persist({...config,templates:[...config.templates,...imported.rows]})){setImportOpen(false);setImportText("");}
  };
  const [exDay,setExDay]=useState(new Date().toLocaleDateString("en-CA")),[exAction,setExAction]=useState<Exception["action"]>("lock");
- const [exStart,setExStart]=useState("09:00"),[exEnd,setExEnd]=useState("12:00"),[exType,setExType]=useState<AvailabilityType>("flexible");
+ const [exStart,setExStart]=useState("09:00"),[exEnd,setExEnd]=useState("12:00"),[exType,setExType]=useState<AvailabilityType>("micro");
  const [exCondition,setExCondition]=useState<Condition>("any"),[exAllowed,setExAllowed]=useState<TaskType[]>(["reactive","active"]),[exNote,setExNote]=useState("");
  useEffect(()=>{api.availabilityConfig().then(raw=>{try{const v=JSON.parse(raw) as Partial<Config>;setConfig({
-  templates:Array.isArray(v.templates)?v.templates.map(t=>({...t,allowed_task_types:normalizeAllowedTaskTypes(t.allowed_task_types)})):[],
-  exceptions:Array.isArray(v.exceptions)?v.exceptions.map(e=>({...e,allowed_task_types:normalizeAllowedTaskTypes(e.allowed_task_types)})):[],
+  templates:Array.isArray(v.templates)?v.templates.map(t=>({...t,availability_type:normalizeAvailabilityType(t.availability_type),allowed_task_types:normalizeAllowedTaskTypes(t.allowed_task_types)})):[],
+  exceptions:Array.isArray(v.exceptions)?v.exceptions.map(e=>({...e,availability_type:normalizeAvailabilityType(e.availability_type),allowed_task_types:normalizeAllowedTaskTypes(e.allowed_task_types)})):[],
  });}catch{setError("Không đọc được cấu hình Availability.");}}).catch(e=>setError(errText(e))).finally(()=>setLoaded(true));},[]);
  const sorted=useMemo(()=>[...config.templates].sort((a,b)=>a.start_time.localeCompare(b.start_time)),[config.templates]);
  const persist=async(next:Config):Promise<boolean>=>{setSaving(true);setError("");try{await api.saveAvailabilityConfig(JSON.stringify(next));setConfig(next);notify("Đã lưu lịch sinh hoạt.");return true;}catch(e){setError(errText(e));return false;}finally{setSaving(false);}};

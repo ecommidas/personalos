@@ -5,7 +5,7 @@ import type { DailyEvent } from "../src/api";
 import type { Template } from "../src/availabilityImport";
 
 const template:Template={id:"home",title:"Chơi ở nhà",start_time:"09:00",end_time:"10:30",weekdays:[1],
- availability_type:"low_focus",capacity_minutes:60,allowed_task_types:["active"],condition:"home",enabled:true,active_from:"",active_until:"",sort_order:0};
+ availability_type:"micro",capacity_minutes:60,allowed_task_types:["active"],condition:"home",enabled:true,active_from:"",active_until:"",sort_order:0};
 const day="2026-12-28";
 const config={templates:[template,{...template,id:"outside",title:"Ra ngoài",condition:"outside" as const,availability_type:"passive" as const},
  {...template,id:"night",title:"Theo dõi mint NFT tiếp",start_time:"00:00",end_time:"00:30",condition:"any" as const}],exceptions:[]};
@@ -27,6 +27,9 @@ test("midnight and unrecognized metadata are handled safely",async()=>{
  const rows=await availabilityInputs({...config,templates:[{...template,start_time:"21:00",end_time:"24:00"}]},day);
  assert.equal(rows[0].end_time,"24:00");
  assert.equal(availabilityMeta("ordinary notes"),null);
+});
+test("legacy availability metadata is displayed as Micro",()=>{
+ assert.equal(availabilityMeta('personalos:availability:v1:{"kind":"low_focus","condition":"home","capacity":60}')?.kind,"micro");
 });
 test("preview uses the chosen context per slot ahead of the global default",async()=>{
  const events=(await availabilityInputs(config,day)).map(x=>({...x,id:x.id!,details:x.details!,color_key:x.color_key!,project_task_id:null,done:false}) as DailyEvent);

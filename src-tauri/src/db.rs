@@ -454,6 +454,11 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 26 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE schedule_sessions ADD COLUMN reminder_time TEXT NOT NULL DEFAULT ''; PRAGMA user_version=26;")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

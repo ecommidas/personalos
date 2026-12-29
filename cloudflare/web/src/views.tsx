@@ -44,12 +44,13 @@ function StatusSheet({ store, id, onClose }: { store: Store; id: string; onClose
 function TaskRow({ t, store, counts, onOpen, onStatus, day, card = false }: {
   t: Task; store: Store; counts: Counts; onOpen: (id: string) => void; onStatus: (id: string) => void; day: string; card?: boolean;
 }) {
+  const [childrenOpen,setChildrenOpen]=useState(false);const [,refreshChildren]=useState(0);
   const sub = counts.get(t.id);
   const date = taskDate(t, day);
   const over = isOverdue(t, day);
   const pill = card || (t.status !== "todo" && t.status !== "done");
   return (
-    <div className={`task${t.done ? " done" : ""}${card ? " card" : ""}${over ? " overdue" : ""}`}>
+    <div className={`task work-${t.work_category}${t.done ? " done" : ""}${card ? " card" : ""}${over ? " overdue" : ""}`}>
       <CheckCircle checked={t.done} colorClass={t.done ? `work-${t.work_category}` : ""} label={`Hoàn thành: ${t.title}`} onChange={() => store.toggleDone(t.id)} />
       <button className="tbody" onClick={() => onOpen(t.id)}>
         <span className="ttitle">{t.title}</span>
@@ -57,14 +58,15 @@ function TaskRow({ t, store, counts, onOpen, onStatus, day, card = false }: {
           {t.section && <span className="project-tag">{t.section}</span>}
           {date && <span className={`m${over ? " over" : ""}`}><Icon name="calendar" />{date}</span>}
           {t.execution_mode === "background" && <span className="m"><Icon name="cpu" />Background</span>}
-          {t.est_minutes > 0 && <span className="m"><Icon name="clock" />{minutesText(t.est_minutes)}</span>}
           {sub && sub.total > 0 && <span className="m"><Icon name="subtasks" />{sub.done}/{sub.total}</span>}
           {t.recur && parseRule(t.recur) && <span className="m"><Icon name="repeat" />{describeRule(parseRule(t.recur)!)}</span>}
           {t.remind_time && <span className="m"><Icon name="bell" />{t.remind_time}</span>}
           {t.notes && <span className="m" title="Có ghi chú"><Icon name="note" /></span>}
         </span>
       </button>
+      {sub&&sub.total>0&&<button className="task-child-toggle" aria-expanded={childrenOpen} onClick={()=>setChildrenOpen(!childrenOpen)}>{childrenOpen?"⌄":"›"} Việc con ({sub.done}/{sub.total})</button>}
       {pill && <StatusPill status={t.status} move={card} onClick={() => onStatus(t.id)} />}
+      {childrenOpen&&<div className="task-child-list">{store.items(t.id).map(i=><label key={i.id}><input type="checkbox" checked={i.done} onChange={()=>{store.toggleItem(i.id);refreshChildren(v=>v+1);}}/><button onClick={()=>onOpen(t.id)} title="Mở việc mẹ">{i.title} ↗</button></label>)}</div>}
     </div>
   );
 }
@@ -103,10 +105,8 @@ export function TodayView({ store, onOpen }: Common) {
   const day = today();
   const open = tasks.filter((t) => !t.done);
   const overdue = open.filter((t) => isOverdue(t, day));
-  const todays = tasks.filter((t) => t.planned_date === day || t.due_date === day);
+  const todays = tasks.filter((t) => t.planned_date === day || t.due_date === day || (!t.planned_date&&(!t.start_date||t.start_date<=day)&&(!t.due_date||t.due_date>=day)));
   const doneToday = todays.filter((t) => t.done).length;
-  const plannedMin = todays.reduce((s, t) => s + t.est_minutes, 0);
-  const doneMin = todays.filter((t) => t.done).reduce((s, t) => s + t.est_minutes, 0);
 
   const [from, to] = weekRange(day);
   const week = tasks.filter((t) => [t.planned_date, t.due_date].some((x) => x !== "" && x >= from && x <= to));
@@ -116,11 +116,6 @@ export function TodayView({ store, onOpen }: Common) {
   const row = (t: Task) => <TaskRow key={t.id} t={t} store={store} counts={counts} onOpen={onOpen} onStatus={setStatusFor} day={day} />;
 
   // Dashboard chỉ dùng Project làm nhóm công việc; category cũ vẫn được giữ cho dữ liệu lịch sử.
-  const ranks=store.projectRanks();
-  const byProject=new Map<string,{planned:number;done:number}>();
-  for(const t of todays){const id=t.section;const row=byProject.get(id)??{planned:0,done:0};row.planned+=t.est_minutes;if(t.done)row.done+=t.est_minutes;byProject.set(id,row);}
-  const rows=[...byProject.entries()].map(([id,v])=>({id,name:id||"Ngoài Project",...v}))
-    .sort((a,b)=>(a.id?ranks[a.id]??5:11)-(b.id?ranks[b.id]??5:11)||a.name.localeCompare(b.name,"vi"));
 
   return (
     <div className="view">
@@ -131,7 +126,6 @@ export function TodayView({ store, onOpen }: Common) {
         </div>
         {todays.length > 0 && <CompletedTaskProgress tasks={todays} total={todays.length} />}
         {todays.length > 0 && <WorkCategoryLegend />}
-        {plannedMin > 0 && <small className="muted">Đã xong {minutesText(doneMin)} / dự kiến {minutesText(plannedMin)}</small>}
       </section>
 
       <div className="stats" role="list">
@@ -147,21 +141,6 @@ export function TodayView({ store, onOpen }: Common) {
       {todays.length > 0 && <section><GroupHead title="Hôm nay" count={todays.length} done={doneToday} total={todays.length} />{todays.map(row)}</section>}
       {tasks.length === 0 && <Empty icon="✓" title="Chưa có việc nào" text="Bấm nút + để thêm việc đầu tiên." />}
 
-      {rows.length > 0 && (
-        <details className="panel fold">
-          <summary>Tiến độ việc hôm nay theo Project</summary>
-          <ul className="planvs">
-            {rows.map((r) => (
-              <li key={r.id}>
-                <span className="pv-name"><i style={{ background: "var(--accent)" }} />{r.name}</span>
-                <small>{minutesText(r.done)} / {minutesText(r.planned)}</small>
-                <span className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (r.done / (r.planned || 1)) * 100)}%`, background: "var(--accent)" }} /></span>
-              </li>
-            ))}
-          </ul>
-          <p className="hint">Tiến độ dựa trên ước lượng của các task đã hoàn thành. Thời gian hoạt động thực tế vẫn xem trên PC.</p>
-        </details>
-      )}
       {statusFor && <StatusSheet store={store} id={statusFor} onClose={() => setStatusFor(null)} />}
     </div>
   );
@@ -253,11 +232,10 @@ export function BoardView({ store, onOpen }: Common) {
         {statuses.map((s) => {
           let list = tasks.filter((t) => t.status === s);
           const total = list.length;
-          const minutes = list.reduce((m, t) => m + t.est_minutes, 0);
           if (s === "done") list = [...list].sort((a, b) => (b.done_at ?? 0) - (a.done_at ?? 0)).slice(0, 20);
           return (
             <section className="col" key={s} data-s={s} ref={(el) => { if (el) cols.current.set(s, el); else cols.current.delete(s); }}>
-              <h2 className="colh"><span>{statusLabel(s)}</span><span className="gc">{total}</span><span className="gsp" />{minutes > 0 && <small>≈ {minutesText(minutes)}</small>}</h2>
+              <h2 className="colh"><span>{statusLabel(s)}</span><span className="gc">{total}</span></h2>
               {list.map((t) => <TaskRow key={t.id} t={t} store={store} counts={counts} onOpen={onOpen} onStatus={setStatusFor} day={day} card />)}
               {total > list.length && <p className="hint center">và {total - list.length} việc đã xong trước đó</p>}
               {total === 0 && <p className="hint center">Chưa có việc</p>}

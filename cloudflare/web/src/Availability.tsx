@@ -59,7 +59,7 @@ export default function Availability({store,onClose}:{store:Store;onClose:()=>vo
   const labelType=(v:AvailabilityType)=>TYPES.find(x=>x.value===v)?.label??v;
   return <Sheet title="Lịch sinh hoạt & thời gian khả dụng" onClose={onClose}>
     <div className="availability">
-      <p className="hint">Thiết lập các khoảng thời gian có thể làm việc. Đây là dữ liệu đầu vào cho Auto Scheduler, chưa tự tạo Daily Schedule.</p>
+      <p className="hint">Thiết lập khung sinh hoạt để tham chiếu khi xếp việc thủ công trong Daily. Khung Locked không nhận thêm phiên công việc.</p>
       <h3>Lịch tuần</h3>
       {sorted.length===0?<p className="hint">Chưa có khoảng thời gian nào. Thêm lịch bên dưới.</p>:sorted.map(t=><div className="availability-row" key={t.id}>
         <div className="availability-row-main"><b>{t.start_time}–{t.end_time} · {labelType(t.availability_type)}</b>

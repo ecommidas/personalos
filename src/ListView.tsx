@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
-import { api, type TaskCard, type TaskStatus } from "./api";
+import { api, type TaskCard, type TaskStatus, type TaskItem } from "./api";
 import { dragId, dropHighlight, insertBefore, isOverdue, recurLabel, statusLabel, type FlowProps } from "./flow";
-import { fmtDuration } from "./format";
 import { CheckCircle, Tag } from "./ui";
 
 const NO_SECTION = "Chưa phân section";
@@ -106,10 +105,12 @@ export default function ListView({ cards, today, onOpen, onToggle, run, statuses
 
 function Row({ t, today, onOpen, onToggle, run, statuses, onDropOn }: Pick<FlowProps, "today" | "onOpen" | "onToggle" | "run" | "statuses"> & { t: TaskCard; onDropOn: (id: string) => void }) {
   const overdue = isOverdue(t, today);
+  const [expanded,setExpanded]=useState(false);const [items,setItems]=useState<TaskItem[]>([]);
+  const toggleChildren=async()=>{if(!expanded){try{setItems((await api.taskDetail(t.id)).items);}catch{return;}}setExpanded(!expanded);};
   return (
     <div
-      className={`lrow${t.done ? " done" : ""}${overdue ? " overdue" : ""}`}
-      style={{ borderLeftColor: t.color ?? "var(--line)" }}
+      className={`lrow work-${t.work_category}${t.done ? " done" : ""}${overdue ? " overdue" : ""}`}
+      style={{ borderLeftColor: ({proactive:"#d64545",reactive:"#ee8b2d",active:"#e6bb29",preactive:"#2fa879"} as const)[t.work_category] }}
       draggable
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", t.id); e.dataTransfer.effectAllowed = "move"; }}
       onDragOver={dropHighlight.over}
@@ -124,8 +125,8 @@ function Row({ t, today, onOpen, onToggle, run, statuses, onDropOn }: Pick<FlowP
       </select>
       <input type="date" value={t.due_date ?? ""} min={t.start_date ?? undefined} aria-label="Hạn hoàn thành"
         onChange={(e) => run(() => api.setTaskDates(t.id, t.start_date, e.target.value || null))} />
-      <small className="lest">≈ {fmtDuration(t.est_minutes * 60000)}</small>
-      <small className="lsub">{t.items_total > 0 ? `${t.items_done}/${t.items_total}` : ""}</small>
+      {t.items_total>0&&<button className="lsub task-child-toggle" aria-expanded={expanded} onClick={toggleChildren}>{expanded?"⌄":"›"} {t.items_done}/{t.items_total}</button>}
+      {expanded&&<div className="task-child-list">{items.map(i=><label key={i.id}><input type="checkbox" checked={i.done} onChange={async()=>{await api.setItemDone(i.id,!i.done);setItems(await api.taskDetail(t.id).then(x=>x.items));}}/><button onClick={()=>onOpen(t.id)} title="Mở việc mẹ">{i.title} ↗</button></label>)}</div>}
     </div>
   );
 }

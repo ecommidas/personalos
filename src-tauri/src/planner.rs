@@ -304,7 +304,7 @@ fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, work_category)) = row else { return Ok(()) };
     let Some(rule) = recur_s.as_deref().and_then(recur::parse) else { return Ok(()) };
-    let anchor_s = if !due.is_empty() { &due } else { &planned };
+    let anchor_s = if !due.is_empty() { &due } else if !planned.is_empty() { &planned } else { &start };
     let Ok(anchor) = NaiveDate::parse_from_str(anchor_s, "%Y-%m-%d") else { return Ok(()) };
     let today = chrono::Local::now().date_naive();
     let Some(next) = recur::next_on_or_after(&rule, anchor, today) else { return Ok(()) };

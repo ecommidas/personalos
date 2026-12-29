@@ -30,3 +30,25 @@ test("Project task order can move by drag target or accessible controls, within 
   store.moveProjectTask(second,-1);
   assert.deepEqual(store.tasks().filter(t=>t.section==="Books").map(t=>t.id),[third,second,first]);
 });
+
+test("Recurring task keeps the day open until all Daily sessions finish, then carries the session forward", () => {
+  const store = new Store("", "", memory());
+  const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0,10);
+  const nextDay = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0,10);
+  const task = store.createTask({title:"Read",section:"Books",start_date:day,due_date:day,recur:JSON.stringify({freq:"daily",interval:1}),work_category:"proactive"});
+  const first = store.createManualScheduleSession(task,day,"09:00","09:30","08:45");
+  const second = store.createManualScheduleSession(task,day,"10:00","10:30","09:45");
+  assert.equal(first,null);
+  assert.equal(second,null);
+  const sessions = store.scheduleSessionsForDay(day);
+  store.setScheduleSessionDone(sessions[0].id,true);
+  assert.equal(store.task(task)?.done,false);
+  store.setScheduleSessionDone(sessions[1].id,true);
+  assert.equal(store.task(task)?.done,true);
+  const next = store.tasks().find(t=>t.series_id===task&&!t.done);
+  assert.ok(next);
+  const nextSession = store.scheduleSessionsForDay(nextDay).find(s=>s.allocations.some(a=>a.task_id===next.id));
+  assert.equal(nextSession?.start_time,"10:00");
+  assert.equal(nextSession?.end_time,"10:30");
+  assert.equal(nextSession?.reminder_time,"09:45");
+});

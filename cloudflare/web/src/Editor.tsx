@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { addDays, minutesText } from "./fmt";
+import { addDays } from "./fmt";
 import { parseRule } from "./recur";
 import { type Store, statusLabel, today } from "./store";
 import { Icon, Progress } from "./ui";
 
-const EST = [15, 30, 45, 60, 90, 120];
 const REMIND = ["08:00", "09:00", "12:00", "17:00", "20:00"];
 const WEEKDAYS: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
 const FREQS: [string, string][] = [["none", "Không lặp"], ["daily", "Hằng ngày"], ["weekly", "Hằng tuần"], ["monthly", "Hằng tháng"]];
@@ -18,9 +17,8 @@ export default function Editor({ store, id, defaults, onClose }: {
   const init = {
     freq: (rule?.freq ?? "none") as string, interval: String(rule?.interval ?? 1), days: rule?.days ?? ([] as number[]), remind: t?.remind_time ?? "",
     title: t?.title ?? "", status: t?.status ?? defaults.status, section: t?.section ?? defaults.section ?? "",
-    planned: t?.planned_date ?? defaults.planned_date, start: t?.start_date ?? "", due: t?.due_date ?? "",
-    est: String(t?.est_minutes ?? 30), autoSchedule: t ? !t.planned_date : !defaults.planned_date, notes: t?.notes ?? "",
-    priority: t?.priority ?? "medium", workCategory:t?.work_category??"reactive", minSession: String(t?.min_session_minutes ?? 25), maxSession:String(t?.max_session_minutes??180), maxPerDay:String(t?.max_sessions_per_day??0),
+    start: t?.start_date ?? "", due: t?.due_date ?? "", notes: t?.notes ?? "",
+    workCategory:t?.work_category??"reactive",
   };
   const [f, setF] = useState(init);
   const set = <K extends keyof typeof init>(k: K, v: (typeof init)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -38,10 +36,8 @@ export default function Editor({ store, id, defaults, onClose }: {
   const save = () => {
     if (!f.title.trim()) return setErr("Cần nhập tên việc");
     if (f.start && f.due && f.start > f.due) return setErr("Ngày bắt đầu không được sau hạn hoàn thành");
-    const minutes = Math.min(1440, Math.max(1, Math.round(Number(f.est) || 30)));
-    const anchor = f.due || f.planned;
+    const anchor = f.due || f.start;
     if (f.freq !== "none" && !anchor) return setErr("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
-    if (Number(f.maxSession) < Number(f.minSession)) return setErr("Phiên tối đa phải lớn hơn hoặc bằng phiên tối thiểu");
     const recur = f.freq === "none" ? "" : JSON.stringify({
       freq: f.freq, interval: Math.min(365, Math.max(1, Math.round(Number(f.interval) || 1))),
       ...(f.freq === "weekly" && f.days.length > 0 ? { days: [...f.days].sort() } : {}),
@@ -49,11 +45,10 @@ export default function Editor({ store, id, defaults, onClose }: {
     });
     const patch = {
       recur, remind_time: f.remind,
-      title: f.title, status: f.status, category_id: t?.category_id ?? null, section: f.section.trim().slice(0, 60), planned_date: f.autoSchedule ? "" : f.planned,
-      start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
-      scheduling_type: ({proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const)[f.workCategory as "proactive"|"preactive"|"reactive"|"active"], priority: f.priority as "high" | "medium" | "low", work_category:f.workCategory as "proactive"|"reactive"|"active"|"preactive",
-      min_session_minutes: Math.min(180, Math.max(5, Math.round(Number(f.minSession) || 25))),
-      max_session_minutes:Math.min(180,Math.max(5,Math.round(Number(f.maxSession)||180))), max_sessions_per_day:Math.min(12,Math.max(0,Math.round(Number(f.maxPerDay)||0))),
+      title: f.title, status: f.status, category_id: t?.category_id ?? null, section: f.section.trim().slice(0, 60), planned_date: "",
+      start_date: f.start, due_date: f.due, est_minutes: 30, notes: f.notes.trim() === "" ? null : f.notes,
+      scheduling_type: ({proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const)[f.workCategory as "proactive"|"reactive"|"active"|"preactive"], priority: "medium" as const, work_category:f.workCategory as "proactive"|"reactive"|"active"|"preactive",
+      min_session_minutes: 25, max_session_minutes:180, max_sessions_per_day:0,
     };
     if (id) store.updateTask(id, patch); else store.createTask(patch);
     onClose();
@@ -61,14 +56,14 @@ export default function Editor({ store, id, defaults, onClose }: {
 
   if (id && !t) return null; // việc đã bị xóa ở nơi khác
 
-  const quick = (k: "planned" | "due") => (
+  const quick = (k: "start" | "due") => (
     <div className="chips tight" aria-label="Chọn nhanh">
       {([["Hôm nay", 0], ["Ngày mai", 1], ["+7 ngày", 7]] as const).map(([l, n]) => (
         <button type="button" key={l} className={`chip sm${f[k] === addDays(day, n) ? " on" : ""}`} onClick={() => set(k, addDays(day, n))}>{l}</button>
       ))}
     </div>
   );
-  const date = (label: string, k: "planned" | "start" | "due") => (
+  const date = (label: string, k: "start" | "due") => (
     <div className="drow">
       <span className="dl">{label}</span>
       <span className="dt">
@@ -113,19 +108,13 @@ export default function Editor({ store, id, defaults, onClose }: {
 
           <div className="fgroup">
             <div className="flabel">Ngày</div>
-            <div className="dates">
-              {date("Lên lịch làm", "planned")}
-              {quick("planned")}
-              {date("Hạn hoàn thành", "due")}
-              {quick("due")}
-              {date("Bắt đầu", "start")}
-            </div>
+            <div className="dates">{date("Bắt đầu", "start")}{quick("start")}{date("Hoàn thành trước", "due")}{quick("due")}</div>
           </div>
 
           <div className="fgroup">
             <div className="flabel">Lặp lại</div>
             <div className="chips wrap" role="radiogroup" aria-label="Lặp lại">
-              {FREQS.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={f.freq === v} className={`chip${f.freq === v ? " on" : ""}`} onClick={() => {set("freq", v);if(v!=="none")set("autoSchedule",false);}}>{l}</button>)}
+              {FREQS.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={f.freq === v} className={`chip${f.freq === v ? " on" : ""}`} onClick={() => set("freq", v)}>{l}</button>)}
             </div>
             {f.freq !== "none" && (
               <>
@@ -155,35 +144,12 @@ export default function Editor({ store, id, defaults, onClose }: {
           </div>
 
           <div className="fgroup">
-            <div className="flabel">Ước lượng tổng (phút)</div>
-            <div className="chips wrap">
-              {EST.map((m) => <button type="button" key={m} className={`chip${Number(f.est) === m ? " on" : ""}`} onClick={() => set("est", String(m))}>{minutesText(m)}</button>)}
-              <label className="custom">khác <input type="number" inputMode="numeric" min={1} max={1440} value={f.est} aria-label="Ước lượng tổng (phút)" onChange={(e) => set("est", e.target.value)} /> phút</label>
-            </div>
-            <small className="hint">Tổng thời gian cần để hoàn thành toàn bộ việc, không phải thời lượng mỗi ngày.</small>
-          </div>
-
-          <div className="fgroup">
             <div className="flabel">Phân loại công việc</div>
             <div className="chips wrap">
               {([["proactive","Proactive · chủ động · cao/cao"],["reactive","Reactive · phản hồi · cao/thấp"],["active","Active · thực thi · thấp/thấp"],["preactive","Preactive · chuẩn bị · thấp/cao"]] as const).map(([v,l]) =>
-                <button type="button" key={v} className={f.workCategory===v?"chip on":"chip"} onClick={()=>setF(x=>({...x,workCategory:v,minSession:v==="proactive"?"50":v==="active"?"5":"25"}))}>{l}</button>)}
+                <button type="button" key={v} className={`chip work-${v}${f.workCategory===v?" on":""}`} onClick={()=>set("workCategory",v)}>{l}</button>)}
             </div>
             <small className="hint">Proactive: giải quyết vấn đề, quyết định quan trọng. Reactive: họp, hỗ trợ. Active: thủ tục, email. Preactive: lập kế hoạch, nhìn lại.</small>
-            <div className="flabel" hidden>Mức ưu tiên</div>
-            <div className="chips wrap" hidden>
-              {([["high","Cao"],["medium","Trung bình"],["low","Thấp"]] as const).map(([v,l]) =>
-                <button type="button" key={v} className={f.priority===v?"chip on":"chip"} onClick={()=>set("priority",v)}>{l}</button>)}
-            </div>
-            <div className="session-limits">
-              <label>Min (phút)<input type="number" inputMode="numeric" min={5} max={180} value={f.minSession} aria-label="Min (phút)" onChange={e=>set("minSession",e.target.value)} /></label>
-              <label>Max (phút)<input type="number" inputMode="numeric" min={5} max={180} value={f.maxSession} aria-label="Max (phút)" onChange={e=>set("maxSession",e.target.value)} /></label>
-              <label>Phiên / ngày<input type="number" inputMode="numeric" min={0} max={12} value={f.maxPerDay} aria-label="Phiên / ngày" onChange={e=>set("maxPerDay",e.target.value)} /></label>
-            </div>
-            <small className="hint">0 phiên/ngày là không giới hạn. Auto Schedule chia ước lượng tổng thành các phiên trong ngày có Availability phù hợp.</small>
-            <label className="auto-schedule-toggle">Tự phân bổ bằng Auto Schedule
-              <input type="checkbox" checked={f.autoSchedule} disabled={f.freq!=="none"} onChange={e=>set("autoSchedule",e.target.checked)} />
-            </label>
           </div>
 
           <div className="fgroup">

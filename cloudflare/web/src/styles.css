@@ -56,6 +56,14 @@ main { padding: 0; }
 .work-reactive { --work-color: #ee8b2d; }
 .work-active { --work-color: #e6bb29; }
 .work-preactive { --work-color: #2fa879; }
+.task.work-proactive,.lrow.work-proactive { border-left:4px solid #d64545; }
+.task.work-reactive,.lrow.work-reactive { border-left:4px solid #ee8b2d; }
+.task.work-active,.lrow.work-active { border-left:4px solid #e6bb29; }
+.task.work-preactive,.lrow.work-preactive { border-left:4px solid #2fa879; }
+.chip.work-proactive.on { background:#d64545; color:#fff; border-color:#d64545; }
+.chip.work-reactive.on { background:#ee8b2d; color:#fff; border-color:#ee8b2d; }
+.chip.work-active.on { background:#e6bb29; color:#29220a; border-color:#e6bb29; }
+.chip.work-preactive.on { background:#2fa879; color:#fff; border-color:#2fa879; }
 .prog.task-progress { display: flex; gap: 0; }
 .prog.task-progress i { flex: none; background: var(--work-color); border-radius: 0; }
 .prog.task-progress i:first-child { border-radius: 999px 0 0 999px; }

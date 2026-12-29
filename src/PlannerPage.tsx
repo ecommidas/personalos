@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText, type Category, type Day, type TaskCard, type TaskStatus, type SchedulerPreview } from "./api";
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
-import { fmtDuration } from "./format";
 import { MonthView, WeekView, type Handlers } from "./PlannerViews";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
-import HorizonScheduler from "./HorizonScheduler";
 import RoutineCalendar from "./RoutineCalendar";
 import TimelineView from "./TimelineView";
 import { Icon, Popover } from "./ui";
@@ -55,7 +53,7 @@ async function loadCalendar(r: { from: string; to: string; backlog: boolean }): 
   const rows = await api.queryTasks({ from: r.from, to: r.to, include_undated: r.backlog, sort: "manual" });
   return rows
     .map((c) => (c.planned_date || !c.due_date ? c : { ...c, planned_date: c.due_date }))
-    .filter((c) => !c.planned_date || (c.planned_date >= r.from && c.planned_date <= r.to))
+    .filter((c) => (!!c.planned_date && c.planned_date >= r.from && c.planned_date <= r.to) || (c.start_date && c.start_date <= r.to && (!c.due_date || c.due_date >= r.from)) || (!c.planned_date && !c.due_date && !c.start_date && r.backlog))
     .sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order);
 }
 
@@ -79,7 +77,6 @@ export default function PlannerPage({ onChanged, notify, compact = false, onActu
   const [q, setQ] = useState("");
   const [drawer, setDrawer] = useState<{ id: string | null; project?:string } | null>(null);
   const [schedulerPreview, setSchedulerPreview] = useState<SchedulerPreview | null>(null);
-  const [horizonOpen,setHorizonOpen]=useState(false);
   const [schedulerContext, setSchedulerContext] = useState<"home" | "outside" | "">("");
   const [schedulerBusy, setSchedulerBusy] = useState(false);
   const [schedulerRefresh, setSchedulerRefresh] = useState(0);
@@ -257,9 +254,8 @@ export default function PlannerPage({ onChanged, notify, compact = false, onActu
   const base = isCal ? scheduled : shown;
   const total = base.length;
   const done = base.filter((c) => c.done).length;
-  const est = base.reduce((s, c) => s + c.est_minutes, 0);
-  const estDone = base.filter((c) => c.done).reduce((s, c) => s + c.est_minutes, 0);
-  const dayCards = scheduled.filter((c) => c.planned_date === toYmd(anchor));
+  const selectedYmd=toYmd(anchor);
+  const dayCards = scheduled.filter((c) => (c.planned_date === selectedYmd||(c.start_date&&c.start_date<=selectedYmd&&(!c.due_date||c.due_date>=selectedYmd))||c.due_date===selectedYmd)&&!c.done);
 
   return (
     <section className={compact ? "planner asana planner-compact" : "planner asana"}>
@@ -289,15 +285,8 @@ export default function PlannerPage({ onChanged, notify, compact = false, onActu
           )}
         </div>
         <div className="ptools-r">
-          {!compact && <>
-            <select aria-label="Ngữ cảnh mặc định Auto Scheduler" value={schedulerContext} onChange={e=>{setSchedulerContext(e.target.value as typeof schedulerContext);setSchedulerPreview(null);}}>
-              <option value="">Theo từng khung giờ</option><option value="home">Mặc định ở nhà</option><option value="outside">Mặc định ở ngoài</option>
-            </select>
-            <button className="tbtn add" disabled={schedulerBusy} onClick={runSchedulerPreview}>{schedulerBusy ? "Đang tính…" : "Auto Schedule Preview"}</button>
-            <button className="tbtn" onClick={()=>setHorizonOpen(true)}>Xếp lịch tuần / tháng</button>
-          </>}
           <span className="psum">
-            {total > 0 ? <><b>{done}/{total}</b> xong · ≈ {fmtDuration(estDone * 60000)} / {fmtDuration(est * 60000)}</> : (isCal ? "Chưa có việc trong kỳ này" : "Không có việc nào khớp")}
+            {total > 0 ? <><b>{done}/{total}</b> task xong</> : (isCal ? "Chưa có việc trong kỳ này" : "Không có việc nào khớp")}
           </span>
           <Popover label="Lọc" align="right" active={filterCount > 0} trigger={<><Icon name="filter" /> Lọc{filterCount > 0 && <span className="cnt">{filterCount}</span>}</>}>
             <div className="pf">
@@ -397,8 +386,6 @@ export default function PlannerPage({ onChanged, notify, compact = false, onActu
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
 
-      {horizonOpen&&<HorizonScheduler day={selectedDay<today?today:selectedDay} onClose={()=>setHorizonOpen(false)}
-        onApplied={()=>{setSchedulerPreview(null);setSchedulerRefresh(v=>v+1);refresh();}} notify={notify}/>}
       {drawer && (
         <TaskDrawer
           key={drawer.id ?? "new"}

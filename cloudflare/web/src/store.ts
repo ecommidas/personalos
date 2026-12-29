@@ -135,7 +135,7 @@ export interface ScheduleAllocation { task_id: string; minutes: number }
 export interface ScheduleSession {
   id: string; day: string; start_time: string; end_time: string; duration_minutes: number;
   source: "scheduler" | "manual"; locked: boolean; done: boolean; outcome: string; notes: string;
-  followup_task_id: string | null; task_id: string | null; allocations: ScheduleAllocation[];
+  followup_task_id: string | null; reminder_time:string; task_id: string | null; allocations: ScheduleAllocation[];
 }
 
 export const BUILTIN = ["todo", "doing", "done"];
@@ -445,7 +445,7 @@ export class Store {
       id:r.id,day:String(r.payload.day??""),start_time:String(r.payload.start_time??""),end_time:String(r.payload.end_time??""),
       duration_minutes:Number(r.payload.duration_minutes??0),source:r.payload.source==="scheduler"?"scheduler":"manual",
       locked:r.payload.locked===1||r.payload.locked===true,done:r.payload.done===1||r.payload.done===true,
-      outcome:String(r.payload.outcome??""),notes:String(r.payload.notes??""),followup_task_id:(r.payload.followup_task_id as string|null)??null,
+      outcome:String(r.payload.outcome??""),notes:String(r.payload.notes??""),followup_task_id:(r.payload.followup_task_id as string|null)??null,reminder_time:String(r.payload.reminder_time??""),
       task_id:(r.payload.task_id as string|null)??null,
       allocations:Array.isArray(r.payload.allocations)?r.payload.allocations.filter((a:any)=>a&&typeof a.task_id==="string").map((a:any)=>({task_id:String(a.task_id),minutes:Number(a.minutes??0)})):[],
     })).filter(s=>s.day===day).sort((a,b)=>a.start_time.localeCompare(b.start_time));
@@ -457,6 +457,22 @@ export class Store {
   setScheduleSessionDone(id:string,done:boolean):void {
     const r=this.recs.get(key("schedule_session",id));if(!r||r.deleted)return;
     this.save("schedule_session",id,{...r.payload,done:done?1:0,locked:done?1:r.payload.locked});
+    if(done){
+      const day=String(r.payload.day??"");
+      const todaySessions=this.scheduleSessionsForDay(day);
+      const session=todaySessions.find(s=>s.id===id);
+      for(const taskId of session?.allocations.map(a=>a.task_id)??[]){
+        const task=this.task(taskId);
+        const hasOpenToday=todaySessions.some(s=>!s.done&&s.allocations.some(a=>a.task_id===taskId));
+        if(hasOpenToday)continue;
+        if(task?.recur){
+          const hasLaterSession=this.live("schedule_session",s=>({day:String(s.payload.day??""),allocations:Array.isArray(s.payload.allocations)?s.payload.allocations:[]}))
+            .some(s=>s.day>day&&s.allocations.some((a:any)=>String(a.task_id)===taskId));
+          if(hasLaterSession)continue;
+        }
+        this.updateTask(taskId,{status:"done"});
+      }
+    }
   }
   updateScheduleSessionNotes(id:string,outcome:string,notes:string,followupTaskId:string|null):boolean {
     const r=this.recs.get(key("schedule_session",id));if(!r||r.deleted||outcome.length>4000||notes.length>8000)return false;
@@ -466,7 +482,7 @@ export class Store {
     if(followupTaskId&&(!next||!project||next.section!==project))return false;
     this.save("schedule_session",id,{...r.payload,outcome:outcome.trim(),notes:notes.trim(),followup_task_id:followupTaskId||null});return true;
   }
-  createManualScheduleSession(taskId:string,day:string,start_time:string,end_time:string):string|null {
+  createManualScheduleSession(taskId:string,day:string,start_time:string,end_time:string,reminder_time="",idOverride?:string):string|null {
     const task=this.task(taskId);if(!task||task.done||!task.section)return "Chọn task còn mở trong một Project";
     const valid=(v:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v);if(!valid(start_time)||!valid(end_time))return "Giờ không hợp lệ";
     const [sh,sm]=start_time.split(":").map(Number),[eh,em]=end_time.split(":").map(Number);const start=sh*60+sm,end=eh*60+em,duration=end-start;
@@ -475,14 +491,15 @@ export class Store {
     const overlaps=(a:number,b:number,c:number,d:number)=>a<d&&b>c;
     const sessions=this.scheduleSessionsForDay(day);
     if(sessions.some(s=>{const a=s.start_time.split(":").map(Number),b=s.end_time.split(":").map(Number);return overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]);}))return "Khung giờ trùng với phiên đã xếp";
-    if(sessions.some(s=>s.allocations.some(a=>a.task_id===taskId)))return "Task đã có phiên trong ngày";
     for(const r of this.routinesForDay(day)){const a=r.start_time.split(":").map(Number),b=a[0]*60+a[1]+r.duration_minutes;if(overlaps(start,end,a[0]*60+a[1],b))return "Khung giờ trùng Routine";}
     for(const e of this.dailyEventsForDay(day)){const a=e.start_time.split(":").map(Number),b=e.end_time.split(":").map(Number);if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return "Khung giờ trùng Daily Event";}
     const config=this.getAvailabilityConfig(),weekday=((new Date(day+"T00:00:00").getDay()+6)%7)+1;
     for(const t of config.templates){if(!t.enabled||t.availability_type!=="locked"||!t.weekdays.includes(weekday)||(t.active_from&&t.active_from>day)||(t.active_until&&t.active_until<day))continue;const a=t.start_time.split(":").map(Number),b=t.end_time.split(":").map(Number);if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return "Khung giờ nằm trong vùng Locked";}
     for(const e of config.exceptions){if(e.day!==day||!(e.action==="lock"||(e.action==="replace"&&e.availability_type==="locked")))continue;const a=e.start_time?e.start_time.split(":").map(Number):[0,0],b=e.end_time?e.end_time.split(":").map(Number):[24,0];if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return "Khung giờ nằm trong vùng Locked";}
-    const id=uuid(),now=this.now();this.save("schedule_session",id,{origin_device:this.deviceId,task_id:taskId,day,start_time,end_time,duration_minutes:duration,source:"manual",locked:1,done:0,outcome:"",notes:"",followup_task_id:null,allocations:[{task_id:taskId,minutes:duration}],created_at:now});return null;
+    if(reminder_time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(reminder_time))return "Giờ nhắc không hợp lệ";
+    const id=idOverride??uuid(),now=this.now();this.save("schedule_session",id,{origin_device:this.deviceId,task_id:taskId,day,start_time,end_time,duration_minutes:duration,source:"manual",locked:1,done:0,outcome:"",notes:"",followup_task_id:null,reminder_time,allocations:[{task_id:taskId,minutes:duration}],created_at:now});return null;
   }
+  setScheduleSessionReminder(id:string,time:string):void{const r=this.recs.get(key("schedule_session",id));if(!r||r.deleted)return;if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return;this.save("schedule_session",id,{...r.payload,reminder_time:time});}
   updateScheduleSessionTime(id:string,start_time:string,end_time:string):boolean {
     const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return false;
     const valid=(v:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -617,7 +634,7 @@ export class Store {
     if (!r || r.deleted) return;
     const rule = parseRule(r.payload.recur as string | null);
     const planned = String(r.payload.planned_date ?? ""), due = String(r.payload.due_date ?? ""), start = String(r.payload.start_date ?? "");
-    const anchor = due || planned;
+    const anchor = due || planned || start;
     if (!rule || !anchor) return;
     const next = nextOnOrAfter(rule, anchor, today());
     if (!next) return;
@@ -635,6 +652,9 @@ export class Store {
     this.items(id).forEach((it, i) =>
       this.save("task_item", `${newId}:${i}`, { origin_device: this.deviceId, task_id: newId, title: it.title, done: 0, sort_order: it.sort_order, created_at: this.now() }),
     );
+    const plannedDay=String(this.task(newId)?.due_date||this.task(newId)?.planned_date||this.task(newId)?.start_date||"");
+    const prior=[...this.recs.values()].filter(r=>{const alloc=Array.isArray(r.payload.allocations)?r.payload.allocations:[];return r.kind==="schedule_session"&&!r.deleted&&alloc.some((a:any)=>String(a.task_id)===id)&&(r.payload.done===1||r.payload.done===true);}).sort((a,b)=>String(b.payload.day??"").localeCompare(String(a.payload.day??""))||String(b.payload.end_time??"").localeCompare(String(a.payload.end_time??""))||Number(b.updated_at)-Number(a.updated_at))[0];
+    if(prior&&plannedDay)this.createManualScheduleSession(newId,plannedDay,String(prior.payload.start_time??""),String(prior.payload.end_time??""),String(prior.payload.reminder_time??""),`recurring:${newId}:${String(prior.payload.start_time??"")}`);
   }
 
   setStatus_(id: string, status: string): void { this.updateTask(id, { status }); }

@@ -151,9 +151,7 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
   const projectSummary=useMemo(()=>sections.map(name=>{
     const tasks=allTasks.filter(t=>t.section===name);
     const finished=tasks.filter(t=>t.done||t.status==="done").length;
-    const estimated=tasks.reduce((n,t)=>n+Math.max(0,t.est_minutes),0);
     const completed=tasks.reduce((n,t)=>n+Math.max(0,t.completed_minutes??0),0);
-    const remaining=tasks.filter(t=>!t.done&&t.status!=="done").reduce((n,t)=>n+Math.max(0,t.est_minutes-(t.completed_minutes??0)),0);
     const marks=milestones.filter(m=>m.project===name);
     const limit=toYmd(addDays(fromYmd(today),deadlineHorizon));
     const deadlines=tasks.filter(t=>!t.done&&t.status!=="done")
@@ -164,7 +162,7 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
       .filter((x):x is {task:TaskCard;day:string}=>!!x.day&&x.day>=toYmd(periodFrom)&&x.day<=toYmd(periodTo))
       .sort((a,b)=>a.day.localeCompare(b.day)||a.task.title.localeCompare(b.task.title,"vi"));
     const periodMarks=marks.filter(m=>!!m.due_date&&m.due_date>=toYmd(periodFrom)&&m.due_date<=toYmd(periodTo));
-    return {name,tasks:tasks.length,finished,estimated,completed:Math.min(estimated,completed),remaining,deadlines,periodTasks,periodMarks,marks};
+    return {name,tasks:tasks.length,finished,completed,deadlines,periodTasks,periodMarks,marks};
   }).sort((a,b)=>(projectRanks[a.name]??5)-(projectRanks[b.name]??5)||a.name.localeCompare(b.name,"vi")),[sections,allTasks,today,deadlineHorizon,milestones,periodFrom,periodTo,projectRanks]);
 
   const reorderWithinProject=(project:string,movingId:string,targetId:string,after:boolean)=>{
@@ -215,12 +213,12 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
             <div className="project-summary-title"><b>{p.name}</b><label>Rank <select aria-label={`Rank Project ${p.name}`} value={projectRanks[p.name]??5} onChange={e=>changeRank(p.name,Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}{i===0?" · cao nhất":""}</option>)}</select></label></div>
             <div className="project-summary-stats">
               <span><b>{p.finished}/{p.tasks}</b><small>Task xong</small></span>
-              <span><b>{Math.round(p.completed/60)}′</b><small>Đã ghi nhận tổng</small></span>
-              <span><b>{Math.round(p.remaining/60)}′</b><small>Ước tính còn lại</small></span>
+              <span><b>{p.finished}/{p.tasks}</b><small>Task hoàn thành</small></span>
+              <span><b>{Math.round(p.completed/60)}′</b><small>Thời gian ghi nhận</small></span>
               <span><b>{Math.round((periodSummary[p.name]?.completed_minutes??0)/60)}′</b><small>Ghi nhận {periodMode==="week"?"tuần":"tháng"} này</small></span>
             </div>
             <progress max={Math.max(1,p.tasks)} value={p.finished} aria-label={p.name+" · tiến độ Task"}/>
-            <small>{p.estimated}′ ước lượng tổng · {Math.round(p.tasks?p.finished/p.tasks*100:0)}% Task hoàn thành</small>
+            <small>{Math.round(p.tasks?p.finished/p.tasks*100:0)}% Task hoàn thành</small>
             <div className="project-deadlines">
               <b>Kế hoạch kỳ này · {p.periodTasks.length+p.periodMarks.length}</b>
               {p.periodTasks.map(x=><button key={"task-"+x.task.id} onClick={()=>onOpen(x.task.id)}><time>{x.day.slice(5)}</time><span>{x.task.title}</span></button>)}

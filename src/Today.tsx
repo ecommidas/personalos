@@ -1,10 +1,12 @@
+import { useEffect, useState } from "react";
 import type { Day, Status } from "./api";
-import { fmtDuration, fmtTime } from "./format";
-import { api, errText } from "./api";
+import { fmtDuration } from "./format";
+import { api, errText, type ScheduleSession } from "./api";
 import { dailyInsights } from "./insights";
 import GoalChart from "./GoalChart";
 import TaskDashboard from "./TaskDashboard";
 import { ActivityBar, Donut, TopSites } from "./widgets";
+import { projectActivity } from "./projectDashboard";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
 
@@ -34,19 +36,33 @@ export default function Today({
   goto: (p: "planner" | "log") => void;
   notify: (m: string) => void;
 }) {
+  const [projectRanks, setProjectRanks] = useState<Record<string, number>>({});
+  const [dailySessions, setDailySessions] = useState<ScheduleSession[]>([]);
+  useEffect(() => { api.projectRanks().then(setProjectRanks).catch(() => setProjectRanks({})); }, []);
+  useEffect(() => {
+    let off = false;
+    if (!day) { setDailySessions([]); return; }
+    api.scheduleSessions(day.date).then((rows) => { if (!off) setDailySessions(rows); }).catch(() => { if (!off) setDailySessions([]); });
+    return () => { off = true; };
+  }, [day?.date]);
   const state = status?.state ?? "running";
   const m = day?.metrics;
   const ins = day ? dailyInsights(day, isToday) : null;
   const done = day ? day.tasks.filter((t) => t.done).length : 0;
   const cmp = isToday ? "so với hôm qua (cùng giờ)" : "so với ngày trước";
 
-  const toggle = async (id: string, v: boolean) => {
-    try { await api.setTaskDone(id, v); onChanged(); } catch (e) { notify(errText(e)); }
+  const projectTimes = day ? projectActivity(day) : [];
+  const toggleSession = async (id: string, v: boolean) => {
+    try {
+      await api.setScheduleSessionDone(id, v);
+      setDailySessions((current) => current.map((s) => s.id === id ? { ...s, done: v } : s));
+      onChanged();
+    } catch (e) { notify(errText(e)); }
   };
 
   return (
     <>
-      <TaskDashboard day={day} goto={goto} />
+      <TaskDashboard day={day} goto={goto} ranks={projectRanks} />
 
       <section className="cards">
         <div className="card">
@@ -74,22 +90,22 @@ export default function Today({
       <section className="row3">
         <div className="panel">
           <h2>Hoạt động trong ngày</h2>
-          {day ? <ActivityBar blocks={day.blocks} cats={day.by_category} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
+          {day ? <ActivityBar blocks={day.blocks} projects={projectTimes} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
         </div>
         <div className="panel">
           <h2>Phân bổ thời gian</h2>
-          {day && day.total_ms > 0 ? <Donut items={day.by_category} total={day.total_ms} /> : <p className="empty">Chưa có dữ liệu.</p>}
+          {day && day.total_ms > 0 ? <Donut items={projectTimes.map((p) => ({ category_id: p.name, name: p.name, color: p.color, kind: "neutral", ms: p.ms }))} total={day.total_ms} /> : <p className="empty">Chưa có dữ liệu.</p>}
         </div>
         <div className="panel">
           <h2>Thời gian theo Project</h2>
-          {day?.activity_breakdown?.length ? <ul className="tasklist">{day.activity_breakdown.map((a,i)=><li key={i}><span className="ttl">{a.project??a.category_name}</span><small>{fmtDuration(a.ms)}</small></li>)}</ul> : <p className="empty">Chưa có dữ liệu.</p>}
+          {projectTimes.length ? <ul className="tasklist">{projectTimes.map((a)=><li key={a.name}><span className="pv-name"><i style={{ background: a.color }} />{a.name}</span><small>{fmtDuration(a.ms)}</small></li>)}</ul> : <p className="empty">Chưa có dữ liệu.</p>}
         </div>
       </section>
 
       <section className="row3">
         <div className="panel">
           <h2>Progress</h2>
-          {day ? <GoalChart goals={day.goals} goGoals={() => goto("log")} /> : <p className="empty">…</p>}
+          {day ? <GoalChart goals={day.goals} ranks={projectRanks} goGoals={() => goto("log")} /> : <p className="empty">…</p>}
         </div>
         <div className="panel insight">
           <h2>Nhận xét trong ngày</h2>
@@ -109,15 +125,15 @@ export default function Today({
           <h2>Checklist</h2>
             <button className="link" onClick={() => goto("planner")}>Xem tất cả →</button>
           </div>
-          {day && day.tasks.length === 0 && <p className="empty">Chưa có việc nào. Thêm ở mục Kế hoạch.</p>}
+          {dailySessions.length === 0 && <p className="empty">Chưa có phiên nào trong Daily.</p>}
           <ul className="tasklist">
-            {day?.tasks.slice(0, 5).map((t) => (
-              <li key={t.id} className={t.done ? "done" : ""}>
+            {dailySessions.slice(0, 8).map((session) => (
+              <li key={session.id} className={session.done ? "done" : ""}>
                 <label>
-                  <input type="checkbox" checked={t.done} onChange={(e) => toggle(t.id, e.target.checked)} />
-                  <span className="ttl">{t.title}</span>
+                  <input type="checkbox" checked={session.done} onChange={(e) => toggleSession(session.id, e.target.checked)} />
+                  <span className="ttl">{session.tasks.map((task) => task.title).join(" · ") || session.title}</span>
                 </label>
-                <small>≈ {fmtDuration(t.est_minutes * 60000)}</small>
+                <small>{session.start_time}–{session.end_time}</small>
               </li>
             ))}
           </ul>

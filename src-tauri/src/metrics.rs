@@ -179,6 +179,7 @@ mod tests {
             ids: vec![],
             category_id: Some("valuable".into()),
             category_name: "Có giá trị".into(),
+            project: None,
             color: "#000000".into(),
             kind: "valuable".into(),
         }

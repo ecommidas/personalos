@@ -35,6 +35,7 @@ pub struct Block {
     pub ids: Vec<String>,
     pub category_id: Option<String>,
     pub category_name: String,
+    pub project: Option<String>,
     pub color: String,
     pub kind: String,
 }
@@ -290,6 +291,7 @@ struct B {
     active: i64,
     app: String,
     cat: Option<String>,
+    project: Option<String>,
     titles: HashMap<String, i64>,
     url: Option<String>,
     ids: Vec<String>,
@@ -298,17 +300,20 @@ struct B {
 /// Mỗi URL là một lần ghi nhận riêng: chỉ nối các đoạn liên tiếp (cách nhau <= merge_gap)
 /// của cùng ứng dụng + cùng URL + cùng nhóm. Đổi URL luôn tạo dòng mới, kể cả cùng website.
 /// Cửa sổ không có URL (ứng dụng thường) được nối theo ứng dụng + tiêu đề.
-pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Category>) -> Vec<Block> {
+pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Category>, clf: &Classifier) -> Vec<Block> {
     let mut bs: Vec<B> = Vec::new();
     for s in segs {
         let dur = s.end - s.start;
+        let project = clf.project_for_activity(&s.app, &s.title, s.url.as_deref())
+            .filter(|(_, topic)| s.cat.as_deref() == Some(*topic))
+            .map(|(name, _)| name.to_string());
         let key = match &s.url {
             Some(u) => format!("u:{u}"),
             None => format!("t:{}", title_key(&s.title)),
         };
         let mut merged = false;
         if let Some(p) = bs.last_mut() {
-            if p.app == s.app && p.cat == s.cat && p.key == key && s.start - p.end <= merge_gap_ms {
+            if p.app == s.app && p.cat == s.cat && p.project == project && p.key == key && s.start - p.end <= merge_gap_ms {
                 p.end = p.end.max(s.end);
                 p.active += dur;
                 *p.titles.entry(s.title.clone()).or_insert(0) += dur;
@@ -326,6 +331,7 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Cate
                 active: dur,
                 app: s.app.clone(),
                 cat: s.cat.clone(),
+                project,
                 titles,
                 url: s.url.clone(),
                 ids: vec![s.id.clone()],
@@ -353,6 +359,7 @@ pub fn build_blocks(segs: &[Seg], merge_gap_ms: i64, cats: &HashMap<String, Cate
                 ids: b.ids,
                 category_id: b.cat,
                 category_name: name,
+                project: b.project,
                 color,
                 kind,
             }
@@ -434,10 +441,10 @@ pub fn build_day(sh: &Shared, offset: i32) -> Day {
     let prev_total_ms = total_ms(&conn, prev_from, prev_to, ignore);
 
     let gap = (sh.settings.merge_gap_secs * 1000) as i64;
-    let blocks = build_blocks(&segs, gap, &cats);
+    let blocks = build_blocks(&segs, gap, &cats, &clf);
     let params = metric_params(&sh.settings);
     let metrics = metrics::compute(&blocks, from, &params);
-    let prev_blocks = build_blocks(&load_segments(&conn, prev_from, prev_to, ignore, &clf), gap, &cats);
+    let prev_blocks = build_blocks(&load_segments(&conn, prev_from, prev_to, ignore, &clf), gap, &cats, &clf);
     let prev_metrics = metrics::compute(&prev_blocks, prev_from, &params);
 
     let date = planner::date_string(offset);
@@ -485,7 +492,7 @@ pub fn build_report(sh: &Shared, days: i32) -> Vec<ReportDay> {
         let segs = load_segments(&conn, from, to, ignore, &clf);
         let category_actual = totals_map(&segs);
         let actual = project_totals(&segs, &clf);
-        let blocks = build_blocks(&segs, gap, &cats);
+        let blocks = build_blocks(&segs, gap, &cats, &clf);
         let m = metrics::compute(&blocks, from, &params);
         let date = planner::date_string(offset);
         let tasks = planner::list_tasks(&conn, &date);

@@ -26,6 +26,7 @@ export type Block = {
   ids: string[];
   category_id: string | null;
   category_name: string;
+  project: string | null;
   color: string;
   kind: string;
 };

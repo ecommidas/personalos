@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { GoalRow } from "./api";
 import { fmtDuration } from "./format";
+import { sortProjectsByRank } from "./projectDashboard";
 
 const KEY = "pos.goalchart.hidden";
 const loadHidden = (): string[] => {
@@ -15,12 +16,12 @@ const loadHidden = (): string[] => {
 const H = 170;
 
 /** Mục tiêu so với thực tế theo Project: phần tô là thời gian hoạt động được nhận diện cho Project. */
-export default function GoalChart({ goals, goGoals }: { goals: GoalRow[]; goGoals: () => void }) {
+export default function GoalChart({ goals, ranks, goGoals }: { goals: GoalRow[]; ranks: Record<string, number>; goGoals: () => void }) {
   const [period, setPeriod] = useState<"day" | "week">("day");
   const [hidden, setHidden] = useState<string[]>(loadHidden);
   const [open, setOpen] = useState(false);
 
-  const all = goals.filter((g) => g.period === period && g.target_ms > 0);
+  const all = sortProjectsByRank(goals.filter((g) => g.period === period && g.target_ms > 0), ranks);
   const cols = all.filter((g) => !hidden.includes(g.id));
   const scale = Math.max(...cols.map((g) => Math.max(g.target_ms, g.actual_ms)), 1);
 

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Day, type TaskCard } from "./api";
+import { api, type Day, type ScheduleSession, type TaskCard } from "./api";
 import { addDays, fromYmd, startOfWeek, toYmd } from "./dates";
 import { deadlineOf, STATUS_LABEL } from "./flow";
 import { fmtDuration } from "./format";
+import { projectActivity, projectPlan } from "./projectDashboard";
 
 /** Bảng công việc trên Dashboard: việc trong ngày, quá hạn, tiến độ tuần, kế hoạch so với thực tế. */
-export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p: "planner") => void }) {
+export default function TaskDashboard({ day, goto, ranks }: { day: Day | null; goto: (p: "planner") => void; ranks: Record<string, number> }) {
   const [tasks, setTasks] = useState<TaskCard[] | null>(null);
+  const [sessions, setSessions] = useState<ScheduleSession[]>([]);
 
   // Tải lại mỗi khi dữ liệu ngày được làm mới (tick việc, đổi ngày xem...).
   useEffect(() => {
@@ -14,6 +16,13 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
     api.queryTasks({ limit: 2000 }).then((t) => { if (!off) setTasks(t); }).catch(() => { if (!off) setTasks([]); });
     return () => { off = true; };
   }, [day]);
+
+  useEffect(() => {
+    let off = false;
+    if (!day) { setSessions([]); return; }
+    api.scheduleSessions(day.date).then((value) => { if (!off) setSessions(value); }).catch(() => { if (!off) setSessions([]); });
+    return () => { off = true; };
+  }, [day?.date]);
 
   const stats = useMemo(() => {
     if (!day || !tasks) return null;
@@ -35,7 +44,8 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
     };
   }, [day, tasks]);
 
-  const plan = (day?.plan_vs_actual ?? []).filter((r) => r.planned_ms > 0 || r.actual_ms > 0).sort((a, b) => b.planned_ms - a.planned_ms).slice(0, 6);
+  const actual = day ? projectActivity(day) : [];
+  const plan = day ? projectPlan(sessions, actual).sort((a, b) => (ranks[a.name] ?? 5) - (ranks[b.name] ?? 5) || a.name.localeCompare(b.name, "vi")).slice(0, 6) : [];
   const w = stats?.week;
   const pct = (n: number) => (w && w.total > 0 ? (n / w.total) * 100 : 0);
 
@@ -65,16 +75,17 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
         <div className="panel">
           <h2>Kế hoạch so với thực tế</h2>
           {plan.length === 0 ? (
-            <p className="empty">Chưa có thời gian ước lượng hay dữ liệu theo dõi.</p>
+            <p className="empty">Chưa có phiên Daily hoặc thời gian log theo Project.</p>
           ) : (
             <ul className="planvs">
-              {plan.map((r) => (
-                <li key={r.category_id ?? r.name}>
+              {plan.map((r) => {
+                const actualMs = actual.find((a) => a.name === r.name)?.ms ?? 0;
+                return <li key={r.name}>
                   <span className="pv-name"><i style={{ background: r.color }} />{r.name}</span>
-                  <span className="progress" aria-hidden><i style={{ width: `${r.planned_ms > 0 ? Math.min(100, (r.actual_ms / r.planned_ms) * 100) : 100}%`, background: r.color }} /></span>
-                  <small>{fmtDuration(r.actual_ms)} / {fmtDuration(r.planned_ms)}</small>
+                  <span className="progress" aria-hidden><i style={{ width: `${r.ms > 0 ? Math.min(100, (actualMs / r.ms) * 100) : 0}%`, background: r.color }} /></span>
+                  <small>{fmtDuration(actualMs)} / {fmtDuration(r.ms)}</small>
                 </li>
-              ))}
+              })}
             </ul>
           )}
         </div>

@@ -353,12 +353,8 @@ fn set_schedule_session_reminder(sh: State<'_, Arc<Shared>>, id:String, time:Str
     scheduler::set_session_reminder(&sh,&id,&time)
 }
 #[tauri::command]
-fn set_schedule_session_repeat_time(sh: State<'_, Arc<Shared>>, id:String, repeat:bool) -> Result<(),String> {
-    scheduler::set_session_repeat_time(&sh,&id,repeat)
-}
-#[tauri::command]
-fn create_manual_schedule_session(sh: State<'_, Arc<Shared>>, task_id:String, day:String, start_time:String, end_time:String, repeat_time:bool) -> Result<String,String> {
-    scheduler::create_manual_session(&sh,&task_id,&day,&start_time,&end_time,repeat_time)
+fn create_manual_schedule_session(sh: State<'_, Arc<Shared>>, task_id:String, day:String, start_time:String, end_time:String, repeat:String) -> Result<Vec<String>,String> {
+    scheduler::create_manual_session(&sh,&task_id,&day,&start_time,&end_time,&repeat)
 }
 #[tauri::command]
 fn update_schedule_session_notes(sh: State<'_, Arc<Shared>>, id:String, outcome:String, notes:String, followup_task_id:Option<String>) -> Result<(),String> {
@@ -551,7 +547,7 @@ pub fn run() {
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_daily_events, import_daily_events, sync_availability_daily, set_daily_event_done, delete_daily_event,
-            preview_auto_schedule, apply_auto_schedule, preview_schedule_horizon, apply_schedule_horizon, get_schedule_sessions, set_schedule_session_locked, set_schedule_session_done, set_schedule_session_reminder, set_schedule_session_repeat_time, create_manual_schedule_session, update_schedule_session_notes, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
+            preview_auto_schedule, apply_auto_schedule, preview_schedule_horizon, apply_schedule_horizon, get_schedule_sessions, set_schedule_session_locked, set_schedule_session_done, set_schedule_session_reminder, create_manual_schedule_session, update_schedule_session_notes, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

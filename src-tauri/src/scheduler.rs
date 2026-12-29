@@ -1,6 +1,5 @@
 //! Deterministic, preview-only Auto Scheduler. No writes are performed here.
 use crate::{agent::{lock_db, Shared}, daily_events, planner, routines};
-use crate::recur;
 use chrono::{Datelike, Timelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -467,8 +466,20 @@ pub struct StoredSession {
     pub source:String, pub locked:bool, pub done:bool, pub outcome:String, pub notes:String,
     pub followup_task_id:Option<String>, pub reminder_time:String, pub repeat_time:bool, pub tasks:Vec<TaskAllocation>
 }
-pub fn create_manual_session(sh:&Shared,task_id:&str,day:&str,start_time:&str,end_time:&str,repeat_time:bool)->Result<String,String>{create_manual_session_with_id(sh,task_id,day,start_time,end_time,None,repeat_time)}
-fn create_manual_session_with_id(sh:&Shared,task_id:&str,day:&str,start_time:&str,end_time:&str,id_override:Option<&str>,repeat_time:bool)->Result<String,String>{
+pub fn create_manual_session(sh:&Shared,task_id:&str,day:&str,start_time:&str,end_time:&str,repeat:&str)->Result<Vec<String>,String>{
+    let first=NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
+    if !["none","daily","weekly","monthly"].contains(&repeat){return Err("Chế độ lặp không hợp lệ".into());}
+    let due:Option<String>={let conn=lock_db(sh);conn.query_row("SELECT due_date FROM tasks WHERE id=?1 AND deleted=0 AND done=0 AND section<>''",[task_id],|r|r.get(0)).map_err(|_|"Hãy chọn task còn mở trong một Project")?};
+    let last=if repeat=="none"{first}else{let raw=due.ok_or("Để lặp Daily, hãy đặt Hoàn thành trước trong Project")?;let d=NaiveDate::parse_from_str(&raw,"%Y-%m-%d").map_err(|_|"Task cần có ngày Hoàn thành trước để lặp")?;if d<first{return Err("Ngày Hoàn thành trước đã qua ngày đang chọn".into());}d};
+    let mut dates=Vec::new();let mut cursor=first;
+    loop { if cursor>last {break;} dates.push(cursor); if repeat=="none"{break;} cursor=match repeat {"daily"=>cursor+chrono::Duration::days(1),"weekly"=>cursor+chrono::Duration::days(7),"monthly"=>{let dom=cursor.day();let mut next=cursor.checked_add_months(chrono::Months::new(1)).ok_or("Không thể tính tháng lặp tiếp theo")?;if next.day()!=dom{while next.day()>dom{next=next.pred_opt().ok_or("Ngày tháng không hợp lệ")?;}}next},_=>cursor}; }
+    if dates.len()>370{return Err("Lịch lặp vượt quá 370 phiên; hãy rút ngắn khoảng ngày".into());}
+    let mut made=Vec::new();
+    for occurrence in dates {let occurrence=occurrence.format("%Y-%m-%d").to_string();match create_manual_session_with_id(sh,task_id,&occurrence,start_time,end_time,None){Ok(id)=>made.push(id),Err(e)=>{for id in &made{let _=lock_db(sh).execute("UPDATE schedule_sessions SET deleted=1,updated_at=?1 WHERE id=?2",rusqlite::params![crate::db::now_ms(),id]);}return Err(format!("Không tạo được chuỗi lặp: {e}"));}}}
+    lock_db(sh).execute("UPDATE tasks SET remind_time='',updated_at=?1 WHERE id=?2 AND remind_time<>''",rusqlite::params![crate::db::now_ms(),task_id]).map_err(|e|e.to_string())?;
+    Ok(made)
+}
+fn create_manual_session_with_id(sh:&Shared,task_id:&str,day:&str,start_time:&str,end_time:&str,id_override:Option<&str>)->Result<String,String>{
     let _date=NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
     let start=clock_minutes(start_time).ok_or("Giờ bắt đầu không hợp lệ")?;
     let end=clock_minutes(end_time).ok_or("Giờ kết thúc không hợp lệ")?;
@@ -476,8 +487,7 @@ fn create_manual_session_with_id(sh:&Shared,task_id:&str,day:&str,start_time:&st
     if duration<5||duration>720{return Err("Thời lượng phiên phải từ 5 đến 720 phút".into());}
     let today=planner::date_string(0);let now=chrono::Local::now().format("%H:%M").to_string();
     if day<today.as_str()||(day==today&&start_time<=now.as_str()){return Err("Giờ bắt đầu phải nằm trong tương lai".into());}
-    let (title,is_recurring):(String,bool)={let conn=lock_db(sh);conn.query_row("SELECT title,recur IS NOT NULL AND recur<>'' FROM tasks WHERE id=?1 AND deleted=0 AND done=0 AND section<>''",[task_id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Hãy chọn task còn mở trong một Project")?};
-    if repeat_time&&!is_recurring{return Err("Chỉ task có lặp lại trong Project mới có thể lặp giờ Daily".into());}
+    let title:String={let conn=lock_db(sh);conn.query_row("SELECT title FROM tasks WHERE id=?1 AND deleted=0 AND done=0 AND section<>''",[task_id],|r|r.get(0)).map_err(|_|"Hãy chọn task còn mở trong một Project")?};
     if is_locked_interval(sh,day,start,end)?{return Err("Khung giờ nằm trong vùng Locked".into());}
     for r in routines::list_day(sh,day)?{let a=clock_minutes(&r.start_time).unwrap_or(0);let b=a+r.duration_minutes;if start<b&&end>a{return Err(format!("Trùng Routine: {}",r.title));}}
     for e in daily_events::list_day(sh,day)?{if daily_events::is_availability_event(&e){continue;}let a=clock_minutes(&e.start_time).unwrap_or(0);let b=clock_minutes(&e.end_time).unwrap_or(0);if start<b&&end>a{return Err(format!("Trùng Daily Event: {}",e.title));}}
@@ -486,7 +496,7 @@ fn create_manual_session_with_id(sh:&Shared,task_id:&str,day:&str,start_time:&st
     if collision{return Err("Khung giờ bị trùng với một phiên lịch khác".into());}
     let id=id_override.map(str::to_string).unwrap_or_else(||uuid::Uuid::new_v4().to_string());let now=crate::db::now_ms();
     let tx=conn.unchecked_transaction().map_err(|e|e.to_string())?;
-    tx.execute("INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,reminder_time,repeat_time) VALUES(?1,?2,?3,?4,?5,?6,'manual',1,0,?7,?7,'',?8)",rusqlite::params![id,task_id,day,start_time,end_time,duration,now,repeat_time as i64]).map_err(|e|e.to_string())?;
+    tx.execute("INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,reminder_time,repeat_time) VALUES(?1,?2,?3,?4,?5,?6,'manual',1,0,?7,?7,'',0)",rusqlite::params![id,task_id,day,start_time,end_time,duration,now]).map_err(|e|e.to_string())?;
     tx.execute("INSERT INTO schedule_session_tasks(session_id,task_id,minutes) VALUES(?1,?2,?3)",rusqlite::params![id,task_id,duration]).map_err(|e|e.to_string())?;
     tx.commit().map_err(|e|e.to_string())?;
     let _=title;
@@ -535,22 +545,15 @@ pub fn set_session_done(sh:&Shared,id:&str,done:bool)->Result<(),String>{
         rusqlite::params![done as i64,crate::db::now_ms(),id]).map_err(|e|e.to_string())?;
     if changed==0{return Err("Không tìm thấy phiên lịch".into());}
     if done {
-        let (day,start_time,end_time,reminder_time,repeat_time):(String,String,String,String,bool)=conn.query_row("SELECT day,start_time,end_time,reminder_time,repeat_time FROM schedule_sessions WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get::<_,i64>(4)?!=0))).map_err(|e|e.to_string())?;
+        let (day,source):(String,String)=conn.query_row("SELECT day,source FROM schedule_sessions WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;
         let mut st=conn.prepare("SELECT DISTINCT task_id FROM schedule_session_tasks WHERE session_id=?1").map_err(|e|e.to_string())?;
         let ids=st.query_map([id],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;drop(st);
-        let ready:Vec<String>=ids.into_iter().filter(|task|{
-            let recur:Option<String>=conn.query_row("SELECT recur FROM tasks WHERE id=?1 AND deleted=0",[task],|r|r.get(0)).unwrap_or(None);
-            let is_recurring=recur.as_deref().and_then(recur::parse).is_some();
-            conn.query_row("SELECT EXISTS(SELECT 1 FROM schedule_session_tasks st JOIN schedule_sessions ss ON ss.id=st.session_id WHERE st.task_id=?1 AND ss.day=?2 AND ss.deleted=0) AND NOT EXISTS(SELECT 1 FROM schedule_session_tasks st JOIN schedule_sessions ss ON ss.id=st.session_id WHERE st.task_id=?1 AND ss.day=?2 AND ss.deleted=0 AND ss.done=0) AND (?3=0 OR NOT EXISTS(SELECT 1 FROM schedule_session_tasks st JOIN schedule_sessions ss ON ss.id=st.session_id WHERE st.task_id=?1 AND ss.day>?2 AND ss.deleted=0))",rusqlite::params![task,day,is_recurring as i64],|r|r.get::<_,bool>(0)).unwrap_or(false)
-        }).collect();
+        let ready:Vec<String>=if source!="scheduler"{Vec::new()}else{ids.into_iter().filter(|task|{
+            conn.query_row("SELECT EXISTS(SELECT 1 FROM schedule_session_tasks st JOIN schedule_sessions ss ON ss.id=st.session_id WHERE st.task_id=?1 AND ss.day=?2 AND ss.deleted=0) AND NOT EXISTS(SELECT 1 FROM schedule_session_tasks st JOIN schedule_sessions ss ON ss.id=st.session_id WHERE st.task_id=?1 AND ss.day=?2 AND ss.deleted=0 AND ss.done=0)",rusqlite::params![task,day],|r|r.get::<_,bool>(0)).unwrap_or(false)
+        }).collect()};
         drop(conn);
         for task in ready {
-            let series:Option<String>={let db=lock_db(sh);db.query_row("SELECT COALESCE(series_id,CASE WHEN recur IS NOT NULL THEN id END) FROM tasks WHERE id=?1 AND deleted=0",[&task],|r|r.get(0)).unwrap_or(None)};
             planner::set_task_done(sh,&task,true)?;
-            if let Some(series_id)=series {
-                let next:Option<(String,String)>= {let db=lock_db(sh);db.query_row("SELECT id,COALESCE(NULLIF(due_date,''),NULLIF(planned_date,''),start_date) FROM tasks WHERE series_id=?1 AND id<>?2 AND deleted=0 AND done=0 ORDER BY COALESCE(NULLIF(due_date,''),NULLIF(planned_date,''),start_date) LIMIT 1",rusqlite::params![series_id,task],|r|Ok((r.get(0)?,r.get(1)?))).ok()};
-                if repeat_time {if let Some((next_id,next_day))=next {if !next_day.is_empty(){let deterministic=format!("recurring:{next_id}:{start_time}");if let Ok(session_id)=create_manual_session_with_id(sh,&next_id,&next_day,&start_time,&end_time,Some(&deterministic),true){let _=set_session_reminder(sh,&session_id,&reminder_time);}}}}
-            }
         }
     }
     Ok(())
@@ -564,16 +567,6 @@ fn valid_session_reminder(time:&str)->bool{
     if clock_minutes(time).is_some(){return true;}
     time.strip_prefix("before:").and_then(|v|v.parse::<i64>().ok()).is_some_and(|v|(1..=720).contains(&v))
 }
-pub fn set_session_repeat_time(sh:&Shared,id:&str,repeat:bool)->Result<(),String>{
- let conn=lock_db(sh);
- let task:Option<String>=conn.query_row("SELECT task_id FROM schedule_sessions WHERE id=?1 AND deleted=0",[id],|r|r.get(0)).map_err(|_|"Không tìm thấy phiên lịch")?;
- let task=task.ok_or("Phiên lịch không liên kết task Project")?;
- let recurring:bool=conn.query_row("SELECT recur IS NOT NULL AND recur<>'' FROM tasks WHERE id=?1 AND deleted=0",[task],|r|r.get(0)).map_err(|e|e.to_string())?;
- if repeat&&!recurring{return Err("Chỉ task có lặp lại trong Project mới có thể lặp giờ Daily".into());}
- conn.execute("UPDATE schedule_sessions SET repeat_time=?1,updated_at=?2 WHERE id=?3 AND deleted=0",rusqlite::params![repeat as i64,crate::db::now_ms(),id]).map_err(|e|e.to_string())?;
- Ok(())
-}
-
 fn clock_minutes(value:&str)->Option<i64>{
  let mut parts=value.split(':');
  let h=parts.next()?.parse::<i64>().ok()?;
@@ -872,5 +865,34 @@ mod horizon_tests {
             rusqlite::params![planner::date_string(-1),id]).unwrap();
         lock_db(&sh).execute("UPDATE tasks SET done=0,status='todo' WHERE id='book'", []).unwrap();
         assert_eq!(apply_horizon(&sh,input()).unwrap().sessions_created,1);
+    }
+}
+
+#[cfg(test)]
+mod daily_repeat_tests {
+    use super::*;
+    use std::sync::{atomic::{AtomicBool,AtomicU8,AtomicU64},Arc,Mutex};
+
+    #[test]
+    fn daily_repeat_precreates_occurrences_through_project_due_date_and_logs_comments(){
+        let conn=crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        let first=(chrono::Local::now().date_naive()+chrono::Duration::days(2)).format("%Y-%m-%d").to_string();
+        let due=(chrono::Local::now().date_naive()+chrono::Duration::days(4)).format("%Y-%m-%d").to_string();
+        conn.execute("INSERT INTO tasks(id,device_id,title,planned_date,section,due_date,created_at,updated_at) VALUES('repeat-task','test','Study','', 'English',?1,1,1)",[&due]).unwrap();
+        let sh=Shared{state:AtomicU8::new(0),shutdown:AtomicBool::new(false),live:Mutex::new(Default::default()),db:Mutex::new(conn),device_id:"test".into(),settings:Default::default(),url_ok:Arc::new(AtomicU64::new(0)),url_fail:Arc::new(AtomicU64::new(0)),started_at_ms:0,data_dir:String::new(),config_dir:String::new(),handle:Mutex::new(None)};
+        let ids=create_manual_session(&sh,"repeat-task",&first,"10:00","10:30","daily").unwrap();
+        assert_eq!(ids.len(),3);
+        update_session_notes(&sh,&ids[0],"Completed chapter","Review examples",None).unwrap();
+        set_session_done(&sh,&ids[0],true).unwrap();
+        let conn=lock_db(&sh);
+        let done:i64=conn.query_row("SELECT done FROM tasks WHERE id='repeat-task'",[],|r|r.get(0)).unwrap();
+        assert_eq!(done,0,"a Daily occurrence must not close its Project task");
+        let (comment_day,comment_time,comment):(String,String,String)=conn.query_row("SELECT day,start_time,outcome FROM schedule_sessions WHERE id=?1",[&ids[0]],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(comment_day,first);
+        assert_eq!(comment_time,"10:00");
+        assert_eq!(comment,"Completed chapter");
+        assert!(comment.contains("Completed chapter"));
+        let open_sessions:i64=conn.query_row("SELECT COUNT(*) FROM schedule_sessions WHERE task_id='repeat-task' AND deleted=0 AND done=0",[],|r|r.get(0)).unwrap();
+        assert_eq!(open_sessions,2,"future occurrences exist before today's session is completed");
     }
 }

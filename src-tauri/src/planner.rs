@@ -270,10 +270,6 @@ fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(
     check_status(status)?;
     let status = status.trim();
     let done = status == "done";
-    let was_done: Option<i64> = conn
-        .query_row("SELECT done FROM tasks WHERE id=?1 AND deleted=0", [id], |r| r.get(0))
-        .optional()
-        .map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE tasks SET status=?1, done=?2,
            done_at = CASE WHEN ?2 = 1 THEN COALESCE(done_at, ?3) ELSE NULL END, updated_at=?3
@@ -281,64 +277,7 @@ fn apply_status(conn: &Connection, id: &str, status: &str, now: i64) -> Result<(
         params![status, done as i64, now, id],
     )
     .map_err(|e| e.to_string())?;
-    // Việc lặp lại vừa được hoàn thành: tạo lần lặp kế tiếp.
-    if done && was_done == Some(0) {
-        spawn_next(conn, id, now)?;
-    }
-    Ok(())
-}
-
-/// Tạo lần lặp kế tiếp của một việc lặp lại. Mã của việc mới được suy ra từ chuỗi lặp và ngày (`series:ngày`),
-/// nên nếu hai thiết bị cùng hoàn thành việc này thì cả hai tạo ra đúng cùng một bản ghi (không bị nhân đôi khi đồng bộ),
-/// và việc đã bị xóa thì không bị tạo lại.
-fn spawn_next(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
-    #[allow(clippy::type_complexity)]
-    let row: Option<(String, Option<String>, i64, String, String, String, String, Option<String>, Option<String>, Option<String>, String, i64, String, String, String, i64, String, i64, i64, String)> = conn
-        .query_row(
-            "SELECT title, category_id, est_minutes, planned_date, start_date, due_date, section, notes, recur, series_id, remind_time, sort_order, device_id, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, work_category
-             FROM tasks WHERE id=?1 AND deleted=0",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?, r.get(15)?, r.get(16)?, r.get(17)?, r.get(18)?, r.get(19)?)),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?;
-    let Some((title, cat, est, planned, start, due, section, notes, recur_s, series, remind, order, device, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, work_category)) = row else { return Ok(()) };
-    let Some(rule) = recur_s.as_deref().and_then(recur::parse) else { return Ok(()) };
-    let anchor_s = if !due.is_empty() { &due } else if !planned.is_empty() { &planned } else { &start };
-    let Ok(anchor) = NaiveDate::parse_from_str(anchor_s, "%Y-%m-%d") else { return Ok(()) };
-    let today = chrono::Local::now().date_naive();
-    let Some(next) = recur::next_on_or_after(&rule, anchor, today) else { return Ok(()) };
-    let shift = (next - anchor).num_days();
-    let shifted = |d: &str| -> String {
-        NaiveDate::parse_from_str(d, "%Y-%m-%d").map(|x| (x + chrono::Duration::days(shift)).format("%Y-%m-%d").to_string()).unwrap_or_default()
-    };
-    let series = series.unwrap_or_else(|| id.to_string());
-    let new_id = format!("{series}:{next}");
-    let taken: Option<i64> = conn.query_row("SELECT 1 FROM tasks WHERE id=?1", [&new_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-    if taken.is_some() {
-        return Ok(());
-    }
-    conn.execute(
-        "INSERT INTO tasks(id,device_id,title,category_id,est_minutes,planned_date,start_date,due_date,section,notes,recur,series_id,remind_time,sort_order,scheduling_type,priority,min_session_minutes,execution_mode,max_session_minutes,max_sessions_per_day,work_category,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?22)",
-        params![new_id, device, title, cat, est, shifted(&planned), shifted(&start), shifted(&due), section, notes, recur_s, series, remind, order, scheduling_type, priority, min_session_minutes, execution_mode, max_session_minutes, max_sessions_per_day, work_category, now],
-    )
-    .map_err(|e| e.to_string())?;
-    // Danh sách việc con được chép sang (chưa tick), với mã cũng suy ra được.
-    let items: Vec<(String, i64)> = {
-        let mut st = conn
-            .prepare("SELECT title, sort_order FROM task_items WHERE task_id=?1 AND deleted=0 ORDER BY sort_order ASC, created_at ASC")
-            .map_err(|e| e.to_string())?;
-        let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?;
-        rows.flatten().collect()
-    };
-    for (i, (t, o)) in items.iter().enumerate() {
-        conn.execute(
-            "INSERT OR IGNORE INTO task_items(id,device_id,task_id,title,done,sort_order,created_at,updated_at) VALUES(?1,?2,?3,?4,0,?5,?6,?6)",
-            params![format!("{new_id}:{i}"), device, new_id, t, o, now],
-        )
-        .map_err(|e| e.to_string())?;
-    }
+    // Lịch lặp của Project đã chuyển sang các lần Daily; hoàn tất task không nhân bản task Project.
     Ok(())
 }
 
@@ -419,9 +358,17 @@ pub struct TaskItem {
 }
 
 #[derive(Serialize)]
+pub struct TaskComment {
+    pub id: String,
+    pub comment: String,
+    pub created_at: i64,
+}
+
+#[derive(Serialize)]
 pub struct TaskDetail {
     pub card: TaskCard,
     pub items: Vec<TaskItem>,
+    pub comments: Vec<TaskComment>,
 }
 
 #[derive(Serialize)]
@@ -591,7 +538,15 @@ pub fn task_detail(sh: &Shared, id: &str) -> Result<TaskDetail, String> {
             items.extend(rows.flatten());
         }
     }
-    Ok(TaskDetail { card, items })
+    let mut comments=Vec::new();
+    if let Ok(mut st)=conn.prepare("SELECT ss.id,ss.day,ss.start_time,ss.outcome,ss.notes,ss.updated_at FROM schedule_sessions ss WHERE (ss.task_id=?1 OR EXISTS(SELECT 1 FROM schedule_session_tasks st WHERE st.session_id=ss.id AND st.task_id=?1)) AND ss.deleted=0 AND (ss.outcome<>'' OR ss.notes<>'') ORDER BY ss.day,ss.start_time,ss.id") {
+        if let Ok(rows)=st.query_map([id],|r|{
+            let day:String=r.get(1)?;let time:String=r.get(2)?;let outcome:String=r.get(3)?;let notes:String=r.get(4)?;
+            let body=match (outcome.trim().is_empty(),notes.trim().is_empty()){(true,true)=>String::new(),(false,true)=>format!("Kết quả: {}",outcome.trim()),(true,false)=>format!("Ghi chú: {}",notes.trim()),(false,false)=>format!("Kết quả: {}\nGhi chú: {}",outcome.trim(),notes.trim())};
+            Ok(TaskComment{id:r.get(0)?,comment:format!("[Daily {day} {time}]\n{body}"),created_at:r.get(5)?})
+        }) { comments.extend(rows.flatten()); }
+    }
+    Ok(TaskDetail { card, items, comments })
 }
 
 /// Kéo thả: đổi ngày (None = đưa về "chưa lên lịch").

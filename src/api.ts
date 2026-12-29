@@ -132,7 +132,7 @@ export type RoutineInput = {
   active_from?: string; active_until?: string; enabled?: boolean;
 };
 export type TaskItem = { id: string; title: string; done: boolean };
-export type TaskDetail = { card: TaskCard; items: TaskItem[] };
+export type TaskDetail = { card: TaskCard; items: TaskItem[]; comments: { id:string; comment:string; created_at:number }[] };
 export type AppliedSchedule = { run_id:string; day:string; sessions_created:number; task_links_created:number; preserved_sessions:number };
 export type ScheduleSession = { id:string; task_id:string|null; title:string; day:string; start_time:string; end_time:string; duration_minutes:number; source:string; locked:boolean; done:boolean; outcome:string; notes:string; followup_task_id:string|null; reminder_time:string; repeat_time:boolean; tasks:{task_id:string;title:string;minutes:number;section:string}[] };
 export type HorizonPreview = { day:string; days:number; context:"home"|"outside"|null; previews:SchedulerPreview[]; remaining:SchedulerPreview["unscheduled"] };
@@ -346,8 +346,7 @@ export const api = {
   scheduleSessions: (day:string) => invoke<ScheduleSession[]>("get_schedule_sessions",{day}),
   setScheduleSessionDone: (id:string,done:boolean) => invoke<void>("set_schedule_session_done",{id,done}),
   setScheduleSessionReminder: (id:string,time:string) => invoke<void>("set_schedule_session_reminder",{id,time}),
-  createManualScheduleSession: (taskId:string,day:string,startTime:string,endTime:string,repeatTime:boolean) => invoke<string>("create_manual_schedule_session",{taskId,day,startTime,endTime,repeatTime}),
-  setScheduleSessionRepeatTime: (id:string,repeat:boolean) => invoke<void>("set_schedule_session_repeat_time",{id,repeat}),
+  createManualScheduleSession: (taskId:string,day:string,startTime:string,endTime:string,repeat:"none"|"daily"|"weekly"|"monthly") => invoke<string[]>("create_manual_schedule_session",{taskId,day,startTime,endTime,repeat}),
   updateScheduleSessionNotes: (id:string,outcome:string,notes:string,followupTaskId:string|null) => invoke<void>("update_schedule_session_notes",{id,outcome,notes,followupTaskId}),
   setScheduleSessionLocked: (id:string,locked:boolean) => invoke<void>("set_schedule_session_locked",{id,locked}),
   updateScheduleSessionTime: (id:string,startTime:string,endTime:string) => invoke<void>("update_schedule_session_time",{id,startTime,endTime}),

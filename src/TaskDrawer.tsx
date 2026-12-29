@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { statusLabel } from "./flow";
 
-const WEEKDAYS: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
 import { api, errText, type TaskItem, type TaskStatus, type WorkCategory } from "./api";
 import { Modal } from "./widgets";
 
@@ -31,12 +30,9 @@ export default function TaskDrawer({
   const [section, setSection] = useState(defaultProject);
   const [start, setStart] = useState("");
   const [due, setDue] = useState("");
-  const [freq, setFreq] = useState<"none" | "daily" | "weekly" | "monthly">("none");
-  const [interval, setIntervalN] = useState(1);
-  const [days, setDays] = useState<number[]>([]);
-  const [remind, setRemind] = useState("");
   const [workCategory, setWorkCategory] = useState<WorkCategory>("reactive");
   const [items, setItems] = useState<TaskItem[]>([]);
+  const [comments, setComments] = useState<{id:string;comment:string;created_at:number}[]>([]);
   const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
   const [newItem, setNewItem] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
@@ -49,15 +45,9 @@ export default function TaskDrawer({
     setSection(d.card.section);
     setStart(d.card.start_date ?? "");
     setDue(d.card.due_date ?? "");
-    setRemind(d.card.remind_time);
     setWorkCategory(d.card.work_category ?? "reactive");
-    try {
-      const r = d.card.recur ? (JSON.parse(d.card.recur) as { freq: "daily" | "weekly" | "monthly"; interval?: number; days?: number[] }) : null;
-      setFreq(r ? r.freq : "none");
-      setIntervalN(r?.interval ?? 1);
-      setDays(r?.days ?? []);
-    } catch { setFreq("none"); }
     setItems(d.items);
+    setComments(d.comments);
   };
   useEffect(() => { if (id) load(id).catch((e) => notify(errText(e))); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -65,15 +55,8 @@ export default function TaskDrawer({
 
   const save = () =>
     run(async () => {
-      const anchor = due || start;
-      if (freq !== "none" && !anchor) throw new Error("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
-      const recur = freq === "none" ? "" : JSON.stringify({
-        freq, interval: Math.max(1, interval),
-        ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
-        ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
-      });
       const legacySchedulingType={proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const;
-      const tid = await api.saveTask({ id, title, category_id: null, est_minutes: 30, planned_date: "", notes, status, section, start_date: start, due_date: due, recur, remind_time: remind, scheduling_type: legacySchedulingType[workCategory], work_category:workCategory, priority:"medium", min_session_minutes:25, max_session_minutes:180, max_sessions_per_day:0, execution_mode:"scheduled" });
+      const tid = await api.saveTask({ id, title, category_id: null, est_minutes: 30, planned_date: "", notes, status, section, start_date: start, due_date: due, recur:"", remind_time:"", scheduling_type: legacySchedulingType[workCategory], work_category:workCategory, priority:"medium", min_session_minutes:25, max_session_minutes:180, max_sessions_per_day:0, execution_mode:"scheduled" });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -109,15 +92,6 @@ export default function TaskDrawer({
         <label className="fld">Hoàn thành trước<input type="date" value={due} min={start || undefined} onChange={(e) => setDue(e.target.value)} /></label>
       </div>
       <div className="row-inline">
-        <label className="fld">Lặp lại
-          <select value={freq} onChange={(e) => setFreq(e.target.value as typeof freq)}><option value="none">Không lặp</option><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option></select>
-        </label>
-      </div>
-      {freq !== "none" && <div className="row-inline"><label className="fld">Lặp mỗi<input type="number" min={1} max={365} value={interval} onChange={(e) => setIntervalN(Math.max(1, Math.min(365, Number(e.target.value) || 1)))}/></label>
-      {freq === "weekly" && <div className="seg-btns" role="group" aria-label="Các thứ trong tuần">{WEEKDAYS.map(([n,l])=><button key={n} type="button" className={days.includes(n)?"chipbtn on":"chipbtn"} aria-pressed={days.includes(n)} onClick={()=>setDays(d=>d.includes(n)?d.filter(x=>x!==n):[...d,n])}>{l}</button>)}</div>}</div>}
-      <label className="fld">Nhắc trên iPhone lúc<input type="time" value={remind} onChange={e=>setRemind(e.target.value)}/></label>
-      {freq !== "none" && <small className="hint">Khi hoàn thành, việc kế tiếp sẽ tự được tạo.</small>}
-      <div className="row-inline">
         <label className={`fld work-${workCategory}`}>Phân loại công việc
           <select className={`work-${workCategory}`} value={workCategory} onChange={e=>setWorkCategory(e.target.value as WorkCategory)}>
             <option value="proactive">Proactive — chủ động, cường độ cao, tác động cao</option><option value="reactive">Reactive — phản hồi, cường độ cao, tác động thấp</option><option value="active">Active — thực thi, cường độ thấp, tác động thấp</option><option value="preactive">Preactive — chuẩn bị, cường độ thấp, tác động cao</option>
@@ -128,6 +102,7 @@ export default function TaskDrawer({
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>
+      {comments.length>0&&<div className="fld"><span>Kết quả đã lưu từ Daily</span><div className="task-comments">{comments.map(c=><article key={c.id}><small>{new Date(c.created_at).toLocaleString("vi-VN")}</small><p>{c.comment}</p></article>)}</div></div>}
 
       <div className="fld">
         <span>Việc con {id ? (items.length ? `(${items.filter((i) => i.done).length}/${items.length})` : "") : pending.length ? `(${pending.length})` : ""}</span>

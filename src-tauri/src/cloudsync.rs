@@ -399,23 +399,23 @@ fn collect_pending(conn: &Connection) -> Result<Vec<Rec>, String> {
     // Schedule Sessions carry their task allocations in the same versioned record.
     // This keeps grouped Micro Task blocks atomic across devices.
     let mut st = conn.prepare(
-        "SELECT x.id,x.updated_at,x.deleted,x.task_id,x.day,x.start_time,x.end_time,x.duration_minutes,x.source,x.locked,x.created_at,x.done,x.outcome,x.notes,x.followup_task_id,x.reminder_time
+        "SELECT x.id,x.updated_at,x.deleted,x.task_id,x.day,x.start_time,x.end_time,x.duration_minutes,x.source,x.locked,x.created_at,x.done,x.outcome,x.notes,x.followup_task_id,x.reminder_time,x.repeat_time
          FROM schedule_sessions x LEFT JOIN sync_meta m ON m.kind='schedule_session' AND m.id=x.id
          WHERE m.id IS NULL OR x.updated_at>m.updated_at ORDER BY x.updated_at LIMIT ?1"
     ).map_err(es)?;
     let rows = st.query_map([PENDING_LIMIT], |r| Ok((
         r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,Option<String>>(3)?,
         r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?,r.get::<_,i64>(7)?,
-        r.get::<_,String>(8)?,r.get::<_,i64>(9)?,r.get::<_,i64>(10)?,r.get::<_,i64>(11)?,r.get::<_,String>(12)?,r.get::<_,String>(13)?,r.get::<_,Option<String>>(14)?,r.get::<_,String>(15)?
+        r.get::<_,String>(8)?,r.get::<_,i64>(9)?,r.get::<_,i64>(10)?,r.get::<_,i64>(11)?,r.get::<_,String>(12)?,r.get::<_,String>(13)?,r.get::<_,Option<String>>(14)?,r.get::<_,String>(15)?,r.get::<_,i64>(16)?
     ))).map_err(es)?;
     for row in rows {
-        let (id,updated_at,deleted,task_id,day,start_time,end_time,duration,source,locked,created_at,done,outcome,notes,followup_task_id,reminder_time)=row.map_err(es)?;
+        let (id,updated_at,deleted,task_id,day,start_time,end_time,duration,source,locked,created_at,done,outcome,notes,followup_task_id,reminder_time,repeat_time)=row.map_err(es)?;
         let mut links=conn.prepare("SELECT task_id,minutes FROM schedule_session_tasks WHERE session_id=?1 ORDER BY task_id").map_err(es)?;
         let allocations=links.query_map([&id],|r|Ok(json!({"task_id":r.get::<_,String>(0)?,"minutes":r.get::<_,i64>(1)?}))).map_err(es)?
             .collect::<Result<Vec<_>,_>>().map_err(es)?;
         out.push(Rec{kind:"schedule_session",id,updated_at,deleted,payload:json!({
             "task_id":task_id,"day":day,"start_time":start_time,"end_time":end_time,
-            "duration_minutes":duration,"source":source,"locked":locked,"created_at":created_at,"done":done,"outcome":outcome,"notes":notes,"followup_task_id":followup_task_id,"reminder_time":reminder_time,"allocations":allocations
+            "duration_minutes":duration,"source":source,"locked":locked,"created_at":created_at,"done":done,"outcome":outcome,"notes":notes,"followup_task_id":followup_task_id,"reminder_time":reminder_time,"repeat_time":repeat_time,"allocations":allocations
         })});
     }
 
@@ -613,14 +613,14 @@ fn apply_one(tx: &Connection, r: &Remote, ours: &str) -> Result<bool, String> {
             if clean.is_empty() || clean.iter().map(|x|x.1).sum::<i64>()!=duration { return Ok(false); }
             let primary=clean.first().map(|x|x.0.clone());
             tx.execute(
-                "INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,run_id,done,outcome,notes,followup_task_id,reminder_time)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12,?13,?14,?15,?16)
+                "INSERT INTO schedule_sessions(id,task_id,day,start_time,end_time,duration_minutes,source,locked,deleted,created_at,updated_at,run_id,done,outcome,notes,followup_task_id,reminder_time,repeat_time)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12,?13,?14,?15,?16,?17)
                  ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,day=excluded.day,start_time=excluded.start_time,
                    end_time=excluded.end_time,duration_minutes=excluded.duration_minutes,source=excluded.source,
                    locked=excluded.locked,deleted=excluded.deleted,updated_at=excluded.updated_at,done=excluded.done,
-                   outcome=excluded.outcome,notes=excluded.notes,followup_task_id=excluded.followup_task_id,reminder_time=excluded.reminder_time",
+                   outcome=excluded.outcome,notes=excluded.notes,followup_task_id=excluded.followup_task_id,reminder_time=excluded.reminder_time,repeat_time=excluded.repeat_time",
                 params![r.id,primary,day,start,end,duration,gs(p,"source").filter(|v|["scheduler","manual"].contains(&v.as_str())).unwrap_or_else(||"manual".into()),
-                    gi(p,"locked").unwrap_or(0).clamp(0,1),r.deleted,created,r.updated_at,gi(p,"done").unwrap_or(0).clamp(0,1),gs(p,"outcome").unwrap_or_default(),gs(p,"notes").unwrap_or_default(),gs(p,"followup_task_id"),gs(p,"reminder_time").unwrap_or_default()]
+                    gi(p,"locked").unwrap_or(0).clamp(0,1),r.deleted,created,r.updated_at,gi(p,"done").unwrap_or(0).clamp(0,1),gs(p,"outcome").unwrap_or_default(),gs(p,"notes").unwrap_or_default(),gs(p,"followup_task_id"),gs(p,"reminder_time").unwrap_or_default(),gi(p,"repeat_time").unwrap_or(0).clamp(0,1)]
             ).map_err(es)?;
             tx.execute("DELETE FROM schedule_session_tasks WHERE session_id=?1",[&r.id]).map_err(es)?;
             for (task_id,minutes) in clean {
@@ -868,7 +868,7 @@ mod schedule_session_sync_tests {
              CREATE TABLE schedule_sessions(
                id TEXT PRIMARY KEY,task_id TEXT,day TEXT,start_time TEXT,end_time TEXT,duration_minutes INTEGER,
                source TEXT,locked INTEGER,deleted INTEGER,created_at INTEGER,updated_at INTEGER,run_id TEXT,done INTEGER DEFAULT 0,
-               outcome TEXT DEFAULT '',notes TEXT DEFAULT '',followup_task_id TEXT,reminder_time TEXT NOT NULL DEFAULT ''
+               outcome TEXT DEFAULT '',notes TEXT DEFAULT '',followup_task_id TEXT,reminder_time TEXT NOT NULL DEFAULT '',repeat_time INTEGER NOT NULL DEFAULT 0
              );
              CREATE TABLE schedule_session_tasks(session_id TEXT,task_id TEXT,minutes INTEGER,PRIMARY KEY(session_id,task_id));
              CREATE TABLE sync_meta(kind TEXT,id TEXT,updated_at INTEGER,device_id TEXT,PRIMARY KEY(kind,id));
@@ -879,7 +879,7 @@ mod schedule_session_sync_tests {
             device_id:"phone-a".into(),payload:json!({
                 "origin_device":"pc-a","day":"2026-12-26","start_time":"09:00","end_time":"09:30",
                 "duration_minutes":30,"source":"scheduler","locked":0,"created_at":50,
-                "outcome":"Log lại 2 profile lỗi","notes":"Sửa buổi chiều","followup_task_id":"task-b","reminder_time":"09:25",
+                "outcome":"Log lại 2 profile lỗi","notes":"Sửa buổi chiều","followup_task_id":"task-b","reminder_time":"before:15","repeat_time":1,
                 "allocations":[{"task_id":"task-a","minutes":15},{"task_id":"task-b","minutes":15}]
             })
         };
@@ -892,7 +892,8 @@ mod schedule_session_sync_tests {
         assert_eq!(source,"scheduler");
         let notes:(String,String,Option<String>)=conn.query_row("SELECT outcome,notes,followup_task_id FROM schedule_sessions WHERE id='session-a'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
         assert_eq!(notes,("Log lại 2 profile lỗi".into(),"Sửa buổi chiều".into(),Some("task-b".into())));
-        let reminder:String=conn.query_row("SELECT reminder_time FROM schedule_sessions WHERE id='session-a'",[],|r|r.get(0)).unwrap();assert_eq!(reminder,"09:25");
+        let reminder:String=conn.query_row("SELECT reminder_time FROM schedule_sessions WHERE id='session-a'",[],|r|r.get(0)).unwrap();assert_eq!(reminder,"before:15");
+        let repeats:i64=conn.query_row("SELECT repeat_time FROM schedule_sessions WHERE id='session-a'",[],|r|r.get(0)).unwrap();assert_eq!(repeats,1);
     }
 
     #[test]
@@ -903,7 +904,7 @@ mod schedule_session_sync_tests {
              CREATE TABLE schedule_sessions(
                id TEXT PRIMARY KEY,task_id TEXT,day TEXT,start_time TEXT,end_time TEXT,duration_minutes INTEGER,
                source TEXT,locked INTEGER,deleted INTEGER,created_at INTEGER,updated_at INTEGER,run_id TEXT,done INTEGER DEFAULT 0,
-               outcome TEXT DEFAULT '',notes TEXT DEFAULT '',followup_task_id TEXT,reminder_time TEXT NOT NULL DEFAULT ''
+               outcome TEXT DEFAULT '',notes TEXT DEFAULT '',followup_task_id TEXT,reminder_time TEXT NOT NULL DEFAULT '',repeat_time INTEGER NOT NULL DEFAULT 0
              );
              CREATE TABLE schedule_session_tasks(session_id TEXT,task_id TEXT,minutes INTEGER,PRIMARY KEY(session_id,task_id));
              CREATE TABLE sync_meta(kind TEXT,id TEXT,updated_at INTEGER,device_id TEXT,PRIMARY KEY(kind,id));"

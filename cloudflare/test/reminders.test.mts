@@ -24,6 +24,9 @@ assert.equal(reminderFor(JSON.stringify({ ...payload, remind_time: "" }), 0, "As
 assert.equal(reminderFor(JSON.stringify({ ...payload, remind_time: "25:99" }), 0, "Asia/Ho_Chi_Minh", beforeReminder), null, "Giờ không hợp lệ thì không tạo reminder");
 const sessionReminder=scheduleReminderFor(JSON.stringify({day:"2026-12-26",reminder_time:"09:15",done:0}),0,"Asia/Ho_Chi_Minh",beforeReminder,"Học AI");
 assert.equal(sessionReminder?.title,"Học AI");assert.equal(sessionReminder?.fire_at,Date.parse("2026-12-26T02:15:00.000Z"));
+const sessionBefore=scheduleReminderFor(JSON.stringify({day:"2026-12-26",start_time:"09:00",reminder_time:"before:15",done:0}),0,"Asia/Ho_Chi_Minh",beforeReminder,"Học AI");
+assert.equal(sessionBefore?.fire_at,Date.parse("2026-12-26T01:45:00.000Z"),"Relative Daily reminder fires before its session start");
+assert.equal(scheduleReminderFor(JSON.stringify({day:"2026-12-26",start_time:"09:00",reminder_time:"before:999",done:0}),0,"Asia/Ho_Chi_Minh",beforeReminder),null,"Relative reminder is bounded");
 assert.equal(scheduleReminderFor(JSON.stringify({day:"2026-12-26",reminder_time:"09:15",done:1}),0,"Asia/Ho_Chi_Minh",beforeReminder),null);
 
 const stale = reminderFor(JSON.stringify(payload), 0, "Asia/Ho_Chi_Minh", Date.parse("2026-12-25T02:20:00.000Z"));

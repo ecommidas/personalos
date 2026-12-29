@@ -39,8 +39,15 @@ export function vapidOf(env: RemEnv, s: Settings): VapidKeys | null {
 interface Derived { fire_at: number; title: string; body: string; sent: number }
 export function scheduleReminderFor(payloadJson:string,deleted:number,tz:string,now:number,title="Task Daily"):Derived|null{
   if(deleted)return null;let p:Record<string,unknown>;try{p=JSON.parse(payloadJson) as Record<string,unknown>}catch{return null;}
-  if(p.done===1||p.done===true||!validTime(p.reminder_time)||typeof p.day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(p.day))return null;
-  const fire=zonedToUtc(p.day,p.reminder_time,tz);if(fire===null)return null;
+  if(p.done===1||p.done===true||typeof p.day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(p.day))return null;
+  let fire:number|null=null;
+  if(validTime(p.reminder_time))fire=zonedToUtc(p.day,p.reminder_time,tz);
+  else if(typeof p.reminder_time==="string"){
+    const relative=/^before:(\d{1,3})$/.exec(p.reminder_time);const minutes=relative?Number(relative[1]):0;
+    if(minutes<1||minutes>720||!validTime(p.start_time))return null;
+    const start=zonedToUtc(p.day,p.start_time,tz);if(start!==null)fire=start-minutes*60_000;
+  }
+  if(fire===null)return null;
   return {fire_at:fire,title,body:"Đến giờ làm việc trong Daily",sent:fire<now-STALE_MS?1:0};
 }
 

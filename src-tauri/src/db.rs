@@ -459,6 +459,13 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.execute_batch("ALTER TABLE schedule_sessions ADD COLUMN reminder_time TEXT NOT NULL DEFAULT ''; PRAGMA user_version=26;")?;
         tx.commit()?;
     }
+    if version < 27 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE schedule_sessions ADD COLUMN repeat_time INTEGER NOT NULL DEFAULT 0;
+             UPDATE schedule_sessions SET repeat_time=1 WHERE task_id IN (SELECT id FROM tasks WHERE recur IS NOT NULL AND recur<>'');
+             PRAGMA user_version=27;")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

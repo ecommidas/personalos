@@ -51,7 +51,7 @@ export default function Today({
   const done = day ? day.tasks.filter((t) => t.done).length : 0;
   const cmp = isToday ? "so với hôm qua (cùng giờ)" : "so với ngày trước";
 
-  const projectTimes = day ? projectActivity(day) : [];
+  const projectTimes = day ? projectActivity(day, projectRanks) : [];
   const toggleSession = async (id: string, v: boolean) => {
     try {
       await api.setScheduleSessionDone(id, v);

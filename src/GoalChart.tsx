@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { GoalRow } from "./api";
 import { fmtDuration } from "./format";
-import { sortProjectsByRank } from "./projectDashboard";
+import { projectRankColor, sortProjectsByRank } from "./projectDashboard";
 
 const KEY = "pos.goalchart.hidden";
 const loadHidden = (): string[] => {
@@ -46,7 +46,7 @@ export default function GoalChart({ goals, ranks, goGoals }: { goals: GoalRow[];
                 {all.map((g) => (
                   <label key={g.id}>
                     <input type="checkbox" checked={!hidden.includes(g.id)} onChange={() => toggle(g.id)} />
-                    <span className="catchip"><i style={{ background: g.color }} />{g.name}</span>
+                    <span className="catchip"><i style={{ background: projectRankColor(ranks[g.project_name || g.name] ?? 5) }} />{g.name}</span>
                   </label>
                 ))}
               </div>
@@ -65,6 +65,7 @@ export default function GoalChart({ goals, ranks, goGoals }: { goals: GoalRow[];
         <>
           <div className="gva" role="img" aria-label="Mục tiêu so với thực tế theo Project">
             {cols.map((g) => {
+              const color = projectRankColor(ranks[g.project_name || g.name] ?? 5);
               const th = (g.target_ms / scale) * H;
               const fill = (Math.min(g.actual_ms, g.target_ms) / scale) * H;
               const extra = (Math.max(0, g.actual_ms - g.target_ms) / scale) * H;
@@ -75,8 +76,8 @@ export default function GoalChart({ goals, ranks, goGoals }: { goals: GoalRow[];
                   <div className={`gva-pct${over ? " over" : ""}`}>{pct}%</div>
                   <div className="gva-plot" style={{ height: H }}>
                     {extra > 0 && <div className={`gva-extra ${over ? "over" : "ok"}`} style={{ height: extra, bottom: th }} />}
-                    <div className="gva-track" style={{ height: th, borderColor: g.color }}>
-                      <div className="gva-fill" style={{ height: fill, background: over ? "var(--danger)" : g.color }} />
+                    <div className="gva-track" style={{ height: th, borderColor: color }}>
+                      <div className="gva-fill" style={{ height: fill, background: over ? "var(--danger)" : color }} />
                     </div>
                   </div>
                   <div className="gva-name">{g.name}</div>

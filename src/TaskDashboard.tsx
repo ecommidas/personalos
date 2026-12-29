@@ -44,8 +44,8 @@ export default function TaskDashboard({ day, goto, ranks }: { day: Day | null; g
     };
   }, [day, tasks]);
 
-  const actual = day ? projectActivity(day) : [];
-  const plan = day ? projectPlan(sessions, actual).sort((a, b) => (ranks[a.name] ?? 5) - (ranks[b.name] ?? 5) || a.name.localeCompare(b.name, "vi")).slice(0, 6) : [];
+  const actual = day ? projectActivity(day, ranks) : [];
+  const plan = day ? projectPlan(sessions, actual, ranks).sort((a, b) => (ranks[a.name] ?? 5) - (ranks[b.name] ?? 5) || a.name.localeCompare(b.name, "vi")).slice(0, 6) : [];
   const w = stats?.week;
   const pct = (n: number) => (w && w.total > 0 ? (n / w.total) * 100 : 0);
 

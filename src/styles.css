@@ -637,6 +637,14 @@ button.link.left { text-align: left; padding: 0; }
 
 .daily-import-preview{display:grid;gap:5px;font-size:12px}.daily-import-preview>div{display:grid;grid-template-columns:100px minmax(120px,1fr) minmax(140px,2fr);gap:8px;padding:6px 8px;background:var(--panel);border-radius:6px}.daily-import-preview span{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.daily-import-preview strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .daily-event-links .danger{color:#b33}
+.daily-schedule-card .daily-event-main{grid-column:1 / -1;padding:16px 128px 0 18px}
+.daily-schedule-card .daily-session-actions{position:absolute;right:6px;top:5px;z-index:2;display:flex;gap:3px}
+.daily-session-actions button,.daily-session-followup{border:1px solid #34445b30;border-radius:6px;background:#ffffffb8;color:#34445b;padding:3px 6px;font-size:10px;cursor:pointer}
+.daily-schedule-card .daily-session-followup{margin-top:2px;text-decoration:none}
+.daily-session-details{min-width:min(440px,calc(100vw - 48px))}
+.daily-session-details textarea,.daily-session-details select{font:inherit}
+.daily-agenda .daily-color-legend,.daily-agenda .daily-category-columns,.daily-agenda .daily-category-grid{display:none}
+.daily-agenda .daily-timeline>.daily-routine-card,.daily-agenda .daily-timeline>.daily-oneoff-card{display:none}
 
 /* Mobile Today reuses the Daily calendar from Planner. */
 .planner-compact{margin:0;padding:0;border:0;background:transparent;box-shadow:none}

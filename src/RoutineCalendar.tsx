@@ -37,6 +37,8 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
   const [scheduleSessions,setScheduleSessions]=useState<ScheduleSession[]>([]);
   const [choices,setChoices]=useState<Record<string,string>>({});
   const [sessionDraft,setSessionDraft]=useState<{id:string;start_time:string;end_time:string}|null>(null);
+  const [sessionNotesDraft,setSessionNotesDraft]=useState<{id:string;outcome:string;notes:string;followup_task_id:string|null}|null>(null);
+  const [manualDraft,setManualDraft]=useState<{task_id:string;start_time:string;end_time:string}|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [content,setContent]=useState<Record<string,{title:string;url:string;notes:string;color:ActivityColor}>>({});
   const [expanded,setExpanded]=useState<string|null>(null);
@@ -120,14 +122,26 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
   const laneStyle=(key:string)=>{const x=laneByKey.get(key);if(!x)return {left:132,width:"calc(100% - 138px)"};return {left:"calc(132px + (100% - 138px) * "+(x.lane/x.lanes)+")",width:"calc((100% - 138px) / "+x.lanes+")"};};
   const categoryColumn=(color:ActivityColor)=>Math.max(1,COLORS.findIndex(x=>x.key===color)+1);
   const dayLabel=new Date(day+"T00:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
+  const scheduledTaskIds=new Set(scheduleSessions.flatMap(s=>s.tasks.map(t=>t.task_id)));
+  const projectOptions=tasks.filter(t=>t.section&&!t.done&&!scheduledTaskIds.has(t.id));
+  const addManualSession=async()=>{
+    if(!manualDraft?.task_id)return;
+    try{await api.createManualScheduleSession(manualDraft.task_id,day,manualDraft.start_time,manualDraft.end_time);setManualDraft(null);await load();onChanged();notify("Đã xếp task từ Project vào Daily");}
+    catch(e){notify(errText(e));}
+  };
   return <section className="daily-agenda">
     <header className="daily-agenda-head">
       <div><h3>{dayLabel}</h3><small>Daily · Lịch theo khung giờ</small></div>
       <div className="daily-actions">
-        <button onClick={()=>{setDraft(fresh());}}>+ Routine</button>
-        <button disabled={importing} onClick={doImport}>{importing?"Đang nhập…":"⇧ Import Daily"}</button>
+        <button onClick={()=>setManualDraft(manualDraft?null:{task_id:"",start_time:"07:00",end_time:"07:30"})}>＋ Task từ Project</button>
       </div>
     </header>
+    {manualDraft&&<div className="routine-editor daily-manual-session">
+      <b>Xếp task từ Project</b>
+      <div className="routine-fields"><label>Task<select value={manualDraft.task_id} onChange={e=>setManualDraft({...manualDraft,task_id:e.target.value})}><option value="">Chọn task còn mở…</option>{projectOptions.map(t=><option key={t.id} value={t.id}>{t.section} · {t.title}</option>)}</select></label><label>Bắt đầu<input type="time" value={manualDraft.start_time} onChange={e=>setManualDraft({...manualDraft,start_time:e.target.value})}/></label><label>Kết thúc<input type="time" value={manualDraft.end_time} onChange={e=>setManualDraft({...manualDraft,end_time:e.target.value})}/></label></div>
+      {projectOptions.length===0&&<small>Chưa có task Project còn mở để xếp.</small>}
+      <div className="daily-event-links"><button className="primary" disabled={!manualDraft.task_id||manualDraft.start_time>=manualDraft.end_time} onClick={addManualSession}>Xếp vào Daily</button><button onClick={()=>setManualDraft(null)}>Hủy</button></div>
+    </div>}
     <div className="daily-color-legend">{COLORS.map(c=><span key={c.key}><i style={{background:c.hex}}/>{c.label}</span>)}</div>
     <div className="daily-category-columns">{COLORS.map(c=><b key={c.key}>{c.label}</b>)}</div>
     {eventDraft&&<div className="routine-editor daily-event-editor">
@@ -165,7 +179,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
         {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);
-          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle(r.key)}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">
+          return <article key={r.id} className={"daily-event daily-routine-card "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle(r.key)}} onDoubleClick={()=>editTemplate(r)} title="Routine">
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
             <button className="daily-event-main" style={{gridColumnStart:categoryColumn(r.color)}} onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
               <b>{r.content_title||r.title}</b>
@@ -184,12 +198,16 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
             </div>}
           </article>;
         })}
-        {rawSchedules.map(session=><article key={session.id} className={"daily-event "+(sessionDraft?.id===session.id?"editing":"")} style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} title="Auto Scheduler session">
+        {rawSchedules.map(session=><article key={session.id} className={"daily-event daily-schedule-card "+(sessionDraft?.id===session.id||sessionNotesDraft?.id===session.id?"editing":"")} style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} title="Phiên công việc đã xếp">
           <label className="daily-event-check"><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
-          <div className="daily-event-main"><b>{session.tasks.length>1?"Micro Tasks":session.title}</b><small>{session.tasks.map(t=>t.title+" · "+t.minutes+"′").join(", ")}</small></div>
-          {session.tasks.length===1&&<button className="daily-event-edit" onClick={()=>onOpenTask(session.tasks[0].task_id)}>Project ↗</button>}
-          <button className="daily-event-edit" onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Sửa giờ</button>
-          <button className="daily-event-edit" onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa lịch"}</button>
+          <div className="daily-event-main"><b>{session.tasks.map(t=>t.title).join(" · ")||session.title}</b><small>{session.tasks[0]?.section||"Project chưa chọn"} · {session.duration_minutes} phút</small>{session.outcome&&<small><b>Kết quả:</b> {session.outcome}</small>}{session.notes&&<small><b>Ghi chú:</b> {session.notes}</small>}{session.followup_task_id&&<button className="daily-session-followup" onClick={()=>onOpenTask(session.followup_task_id!)}>↗ Việc tiếp theo cùng Project</button>}</div>
+          <div className="daily-session-actions"><button onClick={()=>setSessionNotesDraft(sessionNotesDraft?.id===session.id?null:{id:session.id,outcome:session.outcome,notes:session.notes,followup_task_id:session.followup_task_id})}>Kết quả / ghi chú</button><button onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Giờ</button><button onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa"}</button></div>
+          {sessionNotesDraft?.id===session.id&&<div className="daily-event-details daily-session-details">
+            <label>Kết quả mong muốn<textarea rows={2} value={sessionNotesDraft.outcome} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,outcome:e.target.value})} placeholder="Ví dụ: Danh sách profile bị lỗi"/></label>
+            <label>Ghi chú sau khi làm<textarea rows={2} value={sessionNotesDraft.notes} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,notes:e.target.value})} placeholder="Ghi lại điều cần xử lý hoặc nhớ…"/></label>
+            <label>Liên kết task tiếp theo<select value={sessionNotesDraft.followup_task_id??""} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,followup_task_id:e.target.value||null})}><option value="">Không liên kết</option>{tasks.filter(t=>t.section&&t.section===session.tasks[0]?.section&&!session.tasks.some(st=>st.task_id===t.id)).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
+            <div className="daily-event-links"><button className="primary" onClick={async()=>{try{await api.updateScheduleSessionNotes(session.id,sessionNotesDraft.outcome,sessionNotesDraft.notes,sessionNotesDraft.followup_task_id);setSessionNotesDraft(null);await load();onChanged();notify("Đã lưu kết quả và ghi chú");}catch(e){notify(errText(e));}}}>Lưu</button><button onClick={()=>setSessionNotesDraft(null)}>Hủy</button></div>
+          </div>}
           {sessionDraft?.id===session.id&&<div className="daily-event-details">
             <div className="routine-fields">
               <label>Bắt đầu<input type="time" value={sessionDraft.start_time} onChange={e=>setSessionDraft({...sessionDraft,start_time:e.target.value})}/></label>
@@ -207,7 +225,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
           const info=colorInfo(ev.color_key);
           const meta=isAvailabilityEvent(ev)?availabilityMeta(ev.details):null;
           const options=alternatives.get(ev.id);
-          return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
+          return <article key={ev.id} className={"daily-event daily-oneoff-card "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Daily Event">
             <label className="daily-event-check" onDoubleClick={e=>e.stopPropagation()}><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
             <div className="daily-event-main" style={{gridColumnStart:categoryColumn(ev.color_key),...(meta?{gridColumnEnd:6}:{})}}>
               <b>{ev.title}</b>

@@ -444,6 +444,16 @@ fn migrate(conn: &Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 25 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE schedule_sessions ADD COLUMN outcome TEXT NOT NULL DEFAULT '';
+             ALTER TABLE schedule_sessions ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+             ALTER TABLE schedule_sessions ADD COLUMN followup_task_id TEXT;
+             PRAGMA user_version=25;",
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

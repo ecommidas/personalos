@@ -467,13 +467,13 @@ pub struct StoredSession {
     pub followup_task_id:Option<String>, pub tasks:Vec<TaskAllocation>
 }
 pub fn create_manual_session(sh:&Shared,task_id:&str,day:&str,start_time:&str,end_time:&str)->Result<String,String>{
-    NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
+    let _date=NaiveDate::parse_from_str(day,"%Y-%m-%d").map_err(|_|"Ngày không hợp lệ")?;
     let start=clock_minutes(start_time).ok_or("Giờ bắt đầu không hợp lệ")?;
     let end=clock_minutes(end_time).ok_or("Giờ kết thúc không hợp lệ")?;
     let duration=end-start;
     if duration<5||duration>720{return Err("Thời lượng phiên phải từ 5 đến 720 phút".into());}
     let today=planner::date_string(0);let now=chrono::Local::now().format("%H:%M").to_string();
-    if day<today||(day==today&&start_time<=now.as_str()){return Err("Giờ bắt đầu phải nằm trong tương lai".into());}
+    if day<today.as_str()||(day==today&&start_time<=now.as_str()){return Err("Giờ bắt đầu phải nằm trong tương lai".into());}
     let title:String={let conn=lock_db(sh);conn.query_row("SELECT title FROM tasks WHERE id=?1 AND deleted=0 AND done=0 AND section<>''",[task_id],|r|r.get(0)).map_err(|_|"Hãy chọn task còn mở trong một Project")?};
     if is_locked_interval(sh,day,start,end)?{return Err("Khung giờ nằm trong vùng Locked".into());}
     for r in routines::list_day(sh,day)?{let a=clock_minutes(&r.start_time).unwrap_or(0);let b=a+r.duration_minutes;if start<b&&end>a{return Err(format!("Trùng Routine: {}",r.title));}}

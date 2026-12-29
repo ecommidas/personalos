@@ -52,6 +52,7 @@ export default function Today({
   const cmp = isToday ? "so với hôm qua (cùng giờ)" : "so với ngày trước";
 
   const projectTimes = day ? projectActivity(day, projectRanks) : [];
+  const projectTimesByProject = projectTimes.filter((a) => a.name !== "Giải trí");
   const toggleSession = async (id: string, v: boolean) => {
     try {
       await api.setScheduleSessionDone(id, v);
@@ -98,7 +99,7 @@ export default function Today({
         </div>
         <div className="panel">
           <h2>Thời gian theo Project</h2>
-          {projectTimes.length ? <ul className="tasklist">{projectTimes.map((a)=><li key={a.name}><span className="pv-name"><i style={{ background: a.color }} />{a.name}</span><small>{fmtDuration(a.ms)}</small></li>)}</ul> : <p className="empty">Chưa có dữ liệu.</p>}
+          {projectTimesByProject.length ? <ul className="tasklist">{projectTimesByProject.map((a)=><li key={a.name}><span className="pv-name"><i style={{ background: a.color }} />{a.name}</span><small>{fmtDuration(a.ms)}</small></li>)}</ul> : <p className="empty">Chưa có dữ liệu Project.</p>}
         </div>
       </section>
 

@@ -34,8 +34,8 @@ export function projectPlan(sessions: ScheduleSession[], actual: ProjectTime[], 
       if (name) totals.set(name, (totals.get(name) ?? 0) + Math.max(0, task.minutes) * 60_000);
     }
   }
-  for (const row of actual) if (!totals.has(row.name)) totals.set(row.name, 0);
-  const colors = new Map(actual.map((row) => [row.name, row.color]));
+  for (const row of actual) if (row.name !== "Giải trí" && !totals.has(row.name)) totals.set(row.name, 0);
+  const colors = new Map(actual.filter((row) => row.name !== "Giải trí").map((row) => [row.name, row.color]));
   const rows = [...totals.entries()]
     .map(([name, ms]) => ({ name, ms, color: colors.get(name) ?? projectRankColor(ranks[name] ?? 5) }))
     .sort((a, b) => b.ms - a.ms || a.name.localeCompare(b.name, "vi"));

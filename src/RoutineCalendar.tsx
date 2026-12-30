@@ -4,6 +4,7 @@ import { api, errText, type ActivityColor, type Routine, type TaskCard, type Dai
 import { type AvailabilityConfig } from "./availabilityDaily";
 import { availabilityInputs, availabilityMeta, availabilityOptionLabel, groupAvailabilityEvents, isAvailabilityEvent } from "./availabilityEvents";
 import { activityColors } from "./availabilityImport";
+import { getPalette } from "../shared/palette";
 
 const DAYS: [number,string][] = [[1,"T2"],[2,"T3"],[3,"T4"],[4,"T5"],[5,"T6"],[6,"T7"],[7,"CN"]];
 const COLORS = activityColors;
@@ -93,7 +94,7 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
   const rawSchedules=scheduleSessions.map(session=>{
     const [h,m]=session.start_time.split(":").map(Number),[eh,em]=session.end_time.split(":").map(Number);
     const linked=session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)).filter(Boolean);
-    const color=({proactive:"#f5d6d6",reactive:"#fae2ce",active:"#f5edc9",preactive:"#d8eee2"} as const)[linked[0]?.work_category??"reactive"];
+    const color=getPalette().colors[linked[0]?.work_category??"reactive"];
     return {...session,top:(h*60+m-startHour*60)*pxPerMinute,height:Math.max(session.duration_minutes*pxPerMinute,42),color,key:"s:"+session.id,kind:"schedule" as const};
   }).filter(s=>s.top+s.height>0&&s.top<(endHour-startHour)*60*pxPerMinute+120);
   const groups=groupAvailabilityEvents(events);
@@ -207,8 +208,8 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
               setSessionDraft(null);await load();onChanged();notify("Đã lưu phiên Daily");
             }catch(e){notify(errText(e));await load();}finally{setSavingSession(false);}
           };
-          const color=({proactive:"#d64545",reactive:"#ee8b2d",active:"#e6bb29",preactive:"#2fa879"} as const)[session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive"];
-          return <article key={session.id} className={"daily-event daily-schedule-card "+(session.done?"done ":"")+(editing?"expanded":"")} style={{order:agendaOrder(session.top),borderLeftColor:color}}>
+          const color=getPalette().colors[session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive"];
+          return <article key={session.id} className={"daily-event daily-schedule-card work-"+(session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive")+" "+(session.done?"done ":"")+(editing?"expanded":"")} style={{order:agendaOrder(session.top),borderLeftColor:color}}>
             <div className="daily-agenda-row">
               <label className="daily-event-check"><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
               <button className="daily-agenda-toggle" aria-expanded={editing} onClick={open}>

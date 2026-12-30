@@ -1,9 +1,11 @@
 import SyncSettings from "./SyncSettings";
 import AvailabilityPage from "./AvailabilityPage";
+import PaletteSettings from "../shared/PaletteSettings";
+import { desktopPaletteSource } from "./paletteSource";
 import { useEffect, useState } from "react";
 import { api, errText, type Settings } from "./api";
 
-type Tab = "general" | "ai" | "availability";
+type Tab = "general" | "ai" | "availability" | "colors";
 const lines = (s: string) => s.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
 
 export default function SettingsPage({ notify }: { notify: (m: string) => void }) {
@@ -52,6 +54,7 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
           AI phân loại{s.ai_enabled ? " (đang bật)" : ""}
         </button>
         <button role="tab" aria-selected={tab === "availability"} className={tab === "availability" ? "tab on" : "tab"} onClick={() => setTab("availability")}>Lịch sinh hoạt</button>
+        <button role="tab" aria-selected={tab === "colors"} className={tab === "colors" ? "tab on" : "tab"} onClick={() => setTab("colors")}>Bảng màu</button>
       </div>
       {tab === "general" && (<>
       <p className="hint">Các thay đổi áp dụng sau khi thoát (Exit ở khay hệ thống) và mở lại PersonalOS.</p>
@@ -109,6 +112,7 @@ export default function SettingsPage({ notify }: { notify: (m: string) => void }
       </>)}
 
       {tab === "availability" && <AvailabilityPage notify={notify} />}
+      {tab === "colors" && <PaletteSettings source={desktopPaletteSource} notify={notify} />}
 
       {tab === "ai" && (<>
       <h2 className="sec">AI phân loại (tùy chọn)</h2>

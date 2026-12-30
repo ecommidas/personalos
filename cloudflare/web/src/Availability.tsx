@@ -61,7 +61,7 @@ export default function Availability({store,onClose}:{store:Store;onClose:()=>vo
     <div className="availability">
       <p className="hint">Thiết lập khung sinh hoạt để tham chiếu khi xếp việc thủ công trong Daily. Khung Locked không nhận thêm phiên công việc.</p>
       <h3>Lịch tuần</h3>
-      {sorted.length===0?<p className="hint">Chưa có khoảng thời gian nào. Thêm lịch bên dưới.</p>:sorted.map(t=><div className="availability-row" key={t.id}>
+      {sorted.length===0?<p className="hint">Chưa có khoảng thời gian nào. Thêm lịch bên dưới.</p>:sorted.map(t=><div className={`availability-row availability-color-${t.availability_type}`} key={t.id}>
         <div className="availability-row-main"><b>{t.start_time}–{t.end_time} · {labelType(t.availability_type)}</b>
           <small>{t.title||"Không có ghi chú"} · {t.weekdays.map(d=>DAYS[d-1]).join(", ")}{t.condition!=="any"?" · "+(t.condition==="home"?"Ở nhà":"Ở ngoài"):""}</small>
           <small>Cho phép: {t.allowed_task_types.map(x=>TASKS.find(y=>y.value===x)?.label??x).join(", ")||"Không có"}</small></div>

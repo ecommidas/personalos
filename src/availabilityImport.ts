@@ -1,12 +1,13 @@
+import { getPalette } from "../shared/palette";
 export type TaskType = "proactive" | "reactive" | "active" | "preactive";
 export type AvailabilityType = "deep_work" | "micro" | "passive" | "locked";
 export type Condition = "any" | "home" | "outside";
 export const activityColors = [
- {key:"blue",label:"Học tập",hex:"#dcecff"},
- {key:"red",label:"Công việc",hex:"#f8dfe1"},
- {key:"green",label:"Đời sống",hex:"#dff1e4"},
- {key:"white",label:"Giá trị",hex:"#f2f3f4"},
- {key:"yellow",label:"Gia đình",hex:"#fff0c9"},
+ {key:"blue",label:"Học tập",get hex(){return getPalette().colors.blue}},
+ {key:"red",label:"Công việc",get hex(){return getPalette().colors.red}},
+ {key:"green",label:"Đời sống",get hex(){return getPalette().colors.green}},
+ {key:"white",label:"Giá trị",get hex(){return getPalette().colors.white}},
+ {key:"yellow",label:"Gia đình",get hex(){return getPalette().colors.yellow}},
 ] as const;
 export type AvailabilityColor = typeof activityColors[number]["key"];
 export type Template = {id:string; title:string; start_time:string; end_time:string; weekdays:number[]; availability_type:AvailabilityType; capacity_minutes:number|null; allowed_task_types:TaskType[]; condition:Condition; enabled:boolean; active_from:string; active_until:string; sort_order:number; color_key?:AvailabilityColor};

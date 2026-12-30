@@ -5,5 +5,6 @@ import { defineConfig } from "vite";
 export default defineConfig({
   root: __dirname,
   plugins: [react()],
+  resolve: { dedupe: ["react", "react-dom"] },
   build: { outDir: "../public", emptyOutDir: true, target: "es2020" },
 });

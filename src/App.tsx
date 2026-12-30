@@ -5,6 +5,8 @@ import Today from "./Today";
 import Timeline from "./Timeline";
 import RulesPage from "./RulesPage";
 import SettingsPage from "./SettingsPage";
+import { usePalette } from "../shared/PaletteSettings";
+import { desktopPaletteSource } from "./paletteSource";
 import PlannerPage from "./PlannerPage";
 import ReportsPage from "./ReportsPage";
 import IosImportPage from "./IosImportPage";
@@ -67,6 +69,13 @@ function loadDevice(): Device {
 }
 
 export default function App() {
+  usePalette(desktopPaletteSource);
+  const [, setPaletteVersion] = useState(0);
+  useEffect(() => {
+    const changed = () => setPaletteVersion(v => v + 1);
+    window.addEventListener("personalos-palette", changed);
+    return () => window.removeEventListener("personalos-palette", changed);
+  }, []);
   const [device, setDeviceState] = useState<Device>(loadDevice);
   const [page, setPage] = useState<Page>("today");
   const [logTab, setLogTab] = useState<LogTab>("log");

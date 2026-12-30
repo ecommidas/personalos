@@ -380,6 +380,13 @@ export class Store {
     const row=this.recs.get(key("setting","project_ranks.v1"));
     try { const value=JSON.parse(String(row?.payload.value??"{}")); return value&&typeof value==="object"?value as Record<string,number>:{}; } catch { return {}; }
   }
+  colorPalette(): unknown {
+    const row=this.recs.get(key("setting","color_palette.v1"));
+    try { return row && !row.deleted ? JSON.parse(String(row.payload.value)) : null; } catch { return null; }
+  }
+  saveColorPalette(value: unknown): void {
+    this.save("setting","color_palette.v1",{key:"color_palette.v1",value:JSON.stringify(value),created_at:this.now()});
+  }
   setProjectRank(project:string,rank:number):void {
     if(!project.trim())return;
     const ranks={...this.projectRanks(),[project]:Math.max(1,Math.min(10,Math.round(rank)))};

@@ -373,6 +373,27 @@ fn delete_schedule_session(sh: State<'_, Arc<Shared>>, id: String) -> Result<(),
     scheduler::delete_session(&sh, &id)
 }
 #[tauri::command]
+fn get_color_palette(sh: State<'_, Arc<Shared>>) -> Option<String> {
+    let conn = agent::lock_db(sh.inner());
+    conn.query_row("SELECT value FROM synced_settings WHERE key='color_palette.v1'", [], |r| r.get(0)).ok()
+}
+
+#[tauri::command]
+fn save_color_palette(sh: State<'_, Arc<Shared>>, palette_json: String) -> Result<(), String> {
+    let value: serde_json::Value = serde_json::from_str(&palette_json).map_err(|e| e.to_string())?;
+    if !value.get("colors").map_or(false, |v| v.is_object()) || palette_json.len() > 16000 {
+        return Err("Bảng màu không hợp lệ".into());
+    }
+    let conn = agent::lock_db(&sh);
+    conn.execute(
+        "INSERT INTO synced_settings(key,value,updated_at) VALUES('color_palette.v1',?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        rusqlite::params![palette_json, db::now_ms()],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn get_availability_config(sh: State<'_, Arc<Shared>>) -> String {
     let conn = agent::lock_db(sh.inner());
     conn.query_row("SELECT value FROM synced_settings WHERE key='availability.v1'", [], |r| r.get::<_, String>(0))
@@ -547,7 +568,7 @@ pub fn run() {
             get_board_columns, set_board_columns, backup_database,
             get_routines_for_day, save_routine, save_routine_occurrence, delete_routine,
             get_daily_events, import_daily_events, sync_availability_daily, set_daily_event_done, delete_daily_event,
-            preview_auto_schedule, apply_auto_schedule, preview_schedule_horizon, apply_schedule_horizon, get_schedule_sessions, set_schedule_session_locked, set_schedule_session_done, set_schedule_session_reminder, create_manual_schedule_session, update_schedule_session_notes, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config
+            preview_auto_schedule, apply_auto_schedule, preview_schedule_horizon, apply_schedule_horizon, get_schedule_sessions, set_schedule_session_locked, set_schedule_session_done, set_schedule_session_reminder, create_manual_schedule_session, update_schedule_session_notes, update_schedule_session_time, delete_schedule_session, get_sync_status, save_sync_config, sync_now, get_availability_config, save_availability_config, get_color_palette, save_color_palette
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

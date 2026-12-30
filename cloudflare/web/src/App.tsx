@@ -1,4 +1,5 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import PaletteSettings, { usePalette, type PaletteSource } from "../../../shared/PaletteSettings";
 import Editor from "./Editor";
 import Notify from "./Notify";
 import { longDate } from "./fmt";
@@ -77,9 +78,20 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
   const [editing, setEditing] = useState<{ id: string | null; section?: string } | null>(null);
   const [menu, setMenu] = useState(false);
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteSource = useMemo<PaletteSource>(() => ({
+    load: async () => store.colorPalette(),
+    save: async p => { store.saveColorPalette(p); },
+  }), [store]);
+  usePalette(paletteSource);
   const busy = useRef(false);
 
   useEffect(() => store.subscribe(tick), [store]);
+  useEffect(() => {
+    const changed = () => tick();
+    window.addEventListener("personalos-palette", changed);
+    return () => window.removeEventListener("personalos-palette", changed);
+  }, []);
 
   useEffect(() => {
     const refresh = () => {
@@ -128,12 +140,14 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
       </nav>
       {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "daily" ? today() : "", status: "todo", section: editing.section }} />}
       {availabilityOpen && <Availability store={store} onClose={() => setAvailabilityOpen(false)} />}
+      {paletteOpen && <Sheet title="Bảng màu" onClose={() => setPaletteOpen(false)}><PaletteSettings source={paletteSource} notify={() => undefined} /></Sheet>}
       {menu && (
         <Sheet title="Menu" onClose={() => setMenu(false)}>
           <p className="hint">{state}{store.lastOk ? ` · lần cuối ${new Date(store.lastOk).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
           <Notify store={store} />
           <div className="opts">
             <button className="opt" onClick={() => { setMenu(false); setAvailabilityOpen(true); }}><span>Lịch sinh hoạt & thời gian khả dụng</span></button>
+            <button className="opt" onClick={() => { setMenu(false); setPaletteOpen(true); }}><span>Cài đặt · Bảng màu</span></button>
           </div>
           <div className="opts">
             <button className="opt" onClick={() => { setMenu(false); void store.pull(); }}><span>Đồng bộ ngay</span></button>

@@ -1,17 +1,18 @@
 import type { Day, ScheduleSession } from "./api";
+import { getPalette } from "../shared/palette";
 
 export type ProjectTime = { name: string; ms: number; color: string };
 
-const RANK_COLORS = { red: "#d64545", orange: "#ee8b2d", yellow: "#e6bb29", green: "#2fa879" } as const;
 const UNASSIGNED_COLOR = "#9aa7a3";
 
 /** Rank 1–2 đỏ, 3–5 cam, 6–7 vàng, 8–10 xanh lá. */
 export function projectRankColor(rank: number): string {
   const value = Math.max(1, Math.min(10, Math.round(rank)));
-  if (value <= 2) return RANK_COLORS.red;
-  if (value <= 5) return RANK_COLORS.orange;
-  if (value <= 7) return RANK_COLORS.yellow;
-  return RANK_COLORS.green;
+  const colors = getPalette().colors;
+  if (value <= 2) return colors.rankRed;
+  if (value <= 5) return colors.rankOrange;
+  if (value <= 7) return colors.rankYellow;
+  return colors.rankGreen;
 }
 
 /** Gộp thời gian log theo Project; hoạt động ngoài Project được gom vào Giải trí. */

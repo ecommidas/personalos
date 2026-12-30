@@ -1,3 +1,4 @@
+import { rankColor } from "../../../shared/palette";
 import { useMemo, useState } from "react";
 import type { Store, Task } from "./store";
 
@@ -58,7 +59,7 @@ export default function ProjectTimeline({store,onOpen,onCreateTask}:{store:Store
       {projects.map(({name,tasks:list})=>{
         const done=list.filter(t=>t.done).length,total=list.length,remaining=list.filter(t=>!t.done).reduce((n,t)=>n+t.est_minutes,0);
         return <section key={name} className="web-project-card">
-          <header><div className="web-project-card-heading"><span className="web-project-rank-badge">#{ranks[name]??5}</span><h2>{name}</h2></div>{rankControl(name)}</header>
+          <header><div className="web-project-card-heading"><span className="web-project-rank-badge" style={{background:"color-mix(in srgb, "+rankColor(ranks[name]??5)+" 18%, var(--panel))",border:"1px solid "+rankColor(ranks[name]??5),color:"var(--ink)"}}>#{ranks[name]??5}</span><h2>{name}</h2></div>{rankControl(name)}</header>
           <div className="web-project-summary"><b>{done}/{total} việc xong</b><span>{remaining} phút còn ước lượng</span></div>
           <div className="web-project-progress" role="progressbar" aria-label={`Tiến độ ${name}`} aria-valuemin={0} aria-valuemax={total||1} aria-valuenow={done}><i style={{width:`${total?Math.round(done/total*100):0}%`}}/></div>
           {list.length? <div className="web-project-tasks">{taskList(list)}</div>:<p className="web-project-empty">Chưa có task trong Project này.</p>}
@@ -76,7 +77,7 @@ export default function ProjectTimeline({store,onOpen,onCreateTask}:{store:Store
       <div className="web-project-scroll"><div className="web-project-inner" style={{width:250+days*px}}>
         <div className="web-project-head"><b>Project / Task</b><div>{months.map(m=><span key={m.i} style={{width:px}}>{px>=18?(zoom==="day"?m.date.getDate():m.label):m.label}</span>)}</div></div>
         <div className="web-project-today" style={{left:250+todayIndex*px}}/>
-        {projects.map(({name,tasks:list})=><section key={name} className="web-project-group"><h3><span className="web-project-rank-badge">#{ranks[name]??5}</span>{name}</h3>{list.map(t=>{
+        {projects.map(({name,tasks:list})=><section key={name} className="web-project-group"><h3><span className="web-project-rank-badge" style={{background:rankColor(ranks[name]??5),color:"#14201d"}}>#{ranks[name]??5}</span>{name}</h3>{list.map(t=>{
           const r=rangeOf(t);const start=r?Math.round((new Date(r[0]+"T12:00:00").getTime()-origin.getTime())/DAY):0;const end=r?Math.round((new Date(r[1]+"T12:00:00").getTime()-origin.getTime())/DAY):0;
           return <div className="web-project-row" key={t.id}><button className="web-project-name" onClick={()=>onOpen(t.id)} title={t.title}>{t.done?"✓ ":""}{t.title}</button><div className="web-project-track">{r&&<button className={`web-project-bar${t.done?" done":""}`} style={{left:start*px,width:Math.max(px,(end-start+1)*px)}} onClick={()=>onOpen(t.id)} title={`${t.title}: ${r[0]} – ${r[1]}`}/>}</div></div>;
         })}</section>)}

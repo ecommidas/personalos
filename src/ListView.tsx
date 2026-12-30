@@ -1,3 +1,4 @@
+import { getPalette } from "../shared/palette";
 import { useMemo, useState } from "react";
 import { api, type TaskCard, type TaskStatus, type TaskItem } from "./api";
 import { dragId, dropHighlight, insertBefore, isOverdue, recurLabel, statusLabel, type FlowProps } from "./flow";
@@ -110,7 +111,7 @@ function Row({ t, today, onOpen, onToggle, run, statuses, onDropOn }: Pick<FlowP
   return (
     <div
       className={`lrow work-${t.work_category}${t.done ? " done" : ""}${overdue ? " overdue" : ""}`}
-      style={{ borderLeftColor: ({proactive:"#d64545",reactive:"#ee8b2d",active:"#e6bb29",preactive:"#2fa879"} as const)[t.work_category] }}
+      style={{ borderLeftColor: getPalette().colors[t.work_category] }}
       draggable
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", t.id); e.dataTransfer.effectAllowed = "move"; }}
       onDragOver={dropHighlight.over}

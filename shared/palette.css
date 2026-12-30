@@ -1,0 +1,25 @@
+.palette-settings{display:grid;gap:16px;max-width:850px}
+.palette-settings h3{margin:0 0 8px}
+.palette-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:8px}
+.palette-field{display:grid;grid-template-columns:1fr 36px 75px;align-items:center;gap:6px;padding:6px;border:1px solid var(--line);border-radius:9px}
+.palette-field input{min-width:0;width:100%;padding:4px;min-height:32px;font-size:12px}
+.palette-field input[type=color]{height:32px;padding:2px;cursor:pointer}
+.palette-options{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.palette-options button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.palette-preview{border:1px solid var(--line);border-left:5px solid;border-radius:9px;padding:9px 12px;margin-top:6px}
+.work-proactive{--work-color:var(--pal-proactive);--work-ink:var(--pal-proactive-ink)}
+.work-reactive{--work-color:var(--pal-reactive);--work-ink:var(--pal-reactive-ink)}
+.work-active{--work-color:var(--pal-active);--work-ink:var(--pal-active-ink)}
+.work-preactive{--work-color:var(--pal-preactive);--work-ink:var(--pal-preactive-ink)}
+html[data-card-style=tint] .daily-agenda-list .daily-schedule-card,
+html[data-card-style=tint] .web-agenda-card{background:color-mix(in srgb,var(--work-color) var(--pal-tint),var(--panel))}
+html[data-card-style=full] .daily-agenda-list .daily-schedule-card,
+html[data-card-style=full] .web-agenda-card{background:var(--work-color);color:var(--work-ink)}
+html[data-card-style=full] .daily-agenda-list .daily-schedule-card :is(.daily-agenda-toggle,.daily-agenda-time),
+html[data-card-style=full] .web-agenda-card :is(.web-agenda-toggle,.web-agenda-time){color:var(--work-ink)}
+.availability-color-deep_work{border-left:4px solid var(--pal-deep_work)!important}
+.availability-color-micro{border-left:4px solid var(--pal-micro)!important}
+.availability-color-passive{border-left:4px solid var(--pal-passive)!important}
+.availability-color-locked{border-left:4px solid var(--pal-locked)!important}
+.prog i,.web-project-progress i{background:var(--pal-success)}
+html{--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--panel));--soft:color-mix(in srgb,var(--accent) 12%,var(--panel))}

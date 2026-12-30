@@ -102,7 +102,7 @@ export default function AvailabilityPage({notify}:{notify:(message:string)=>void
    <div className="actions"><button className="primary" disabled={saving||!imported.rows.length||!!imported.errors.length||!!importConflicts.length} onClick={saveImport}>Lưu các khoảng nhập</button><button onClick={()=>setImportOpen(false)}>Hủy</button></div>
   </div>}
   <h2 className="sec">Lịch tuần</h2>
-  {sorted.length===0?<p className="empty">Chưa có lịch tuần. Hãy thêm các khoảng sinh hoạt.</p>:sorted.map(t=><article className="panel sub" key={t.id}>
+  {sorted.length===0?<p className="empty">Chưa có lịch tuần. Hãy thêm các khoảng sinh hoạt.</p>:sorted.map(t=><article className={`panel sub availability-color-${t.availability_type}`} key={t.id}>
    {editingId===t.id?templateEditor():<>
     <div className="row-between"><b>{t.start_time}–{t.end_time} · {TYPES.find(x=>x.value===t.availability_type)?.label??t.availability_type}</b><span className="muted">{t.enabled?"Đang bật":"Đã tắt"}</span></div>
     <p className="hint">{(t.title||"Không có ghi chú")+" · "+t.weekdays.map(d=>DAYS[d-1]).join(", ")+" · "+(t.condition==="any"?"Mọi ngữ cảnh":t.condition==="home"?"Ở nhà":"Ở ngoài")+(t.capacity_minutes!==null?" · tối đa "+t.capacity_minutes+" phút":"")}</p>

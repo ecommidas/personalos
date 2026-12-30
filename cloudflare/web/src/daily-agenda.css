@@ -1,10 +1,10 @@
 .web-daily .web-daily-head{flex-wrap:wrap}
 .web-agenda-list{display:flex;flex-direction:column;gap:10px}
-.web-agenda-card{border:1px solid var(--line);border-left:6px solid var(--work-color,#ee8b2d);border-radius:12px;background:var(--panel);padding:12px 14px;color:var(--ink)}
-.web-agenda-card.work-proactive{--work-color:#d64545}
-.web-agenda-card.work-reactive{--work-color:#ee8b2d}
-.web-agenda-card.work-active{--work-color:#e6bb29}
-.web-agenda-card.work-preactive{--work-color:#2fa879}
+.web-agenda-card{border:1px solid var(--line);border-left:6px solid var(--work-color,var(--pal-reactive));border-radius:12px;background:var(--panel);padding:12px 14px;color:var(--ink)}
+.web-agenda-card.work-proactive{--work-color:var(--pal-proactive)}
+.web-agenda-card.work-reactive{--work-color:var(--pal-reactive)}
+.web-agenda-card.work-active{--work-color:var(--pal-active)}
+.web-agenda-card.work-preactive{--work-color:var(--pal-preactive)}
 .web-agenda-card.done .web-agenda-toggle b{text-decoration:line-through;color:var(--ink2)}
 .web-agenda-row{display:flex;align-items:center;gap:10px;min-width:0}
 .web-agenda-row input[type=checkbox]{width:19px;height:19px;min-height:19px;margin:0;flex:none;accent-color:var(--accent)}

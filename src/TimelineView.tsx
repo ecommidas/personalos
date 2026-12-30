@@ -1,3 +1,4 @@
+import { rankColor } from "../shared/palette";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errText, type TaskCard, type ProjectPeriodSummary, type ProjectMilestone } from "./api";
 import { addDays, fromYmd, startOfWeek, toYmd } from "./dates";
@@ -210,7 +211,7 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
         </div>
         {projectSummary.length===0?<p>Chưa có Project.</p>:<div className="project-overview-grid">
           {projectSummary.map(p=><article className="project-summary-card" key={p.name}>
-            <div className="project-summary-title"><b>{p.name}</b><label>Rank <select aria-label={`Rank Project ${p.name}`} value={projectRanks[p.name]??5} onChange={e=>changeRank(p.name,Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}{i===0?" · cao nhất":""}</option>)}</select></label></div>
+            <div className="project-summary-title"><b style={{borderLeft:"4px solid "+rankColor(projectRanks[p.name]??5),paddingLeft:8}}>{p.name}</b><label>Rank <select aria-label={`Rank Project ${p.name}`} value={projectRanks[p.name]??5} onChange={e=>changeRank(p.name,Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}{i===0?" · cao nhất":""}</option>)}</select></label></div>
             <div className="project-summary-stats">
               <span><b>{p.finished}/{p.tasks}</b><small>Task xong</small></span>
               <span><b>{p.finished}/{p.tasks}</b><small>Task hoàn thành</small></span>
@@ -285,7 +286,7 @@ export default function TimelineView({ cards, allTasks, today, onOpen, onToggle,
                   onChange={e=>setRenaming({from:name,to:e.target.value})} onBlur={renameProject}
                   onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setRenaming(null);}}/>:
                   <span title={name?"Nhấp đúp để đổi tên Project":undefined} onDoubleClick={name?()=>setRenaming({from:name,to:name}):undefined}>{name || "Chưa phân Project"}</span>}
-                {name&&<small className="tl-project-rank">Rank {projectRanks[name]??5}</small>}
+                {name&&<small className="tl-project-rank" style={{borderLeft:"3px solid "+rankColor(projectRanks[name]??5),paddingLeft:5}}>Rank {projectRanks[name]??5}</small>}
                 <button className="chipbtn" onClick={()=>onAddTask(name)}>+ Thêm Task</button>
               </div>
               {milestones.filter(m=>m.project===name).map(m=>{

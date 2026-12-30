@@ -39,10 +39,10 @@ function assignOverlapLanes<T extends TimedBlock>(items:T[]):(T & {lane:number;l
 }
 type Draft = { id?: string; title: string; start_time: string; duration_minutes: number; weekdays: number[]; project_task_id: string; color_key: ActivityColor };
 const fresh = (): Draft => ({ title:"",start_time:"07:00",duration_minutes:30,weekdays:[1,2,3,4,5,6,7],project_task_id:"",color_key:"blue" });
-export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availabilityContext, onOpenTask, onToggleTask, onChanged, onAvailabilityChoiceChanged, notify }: {
-  day:string; tasks:TaskCard[]; dayTasks:TaskCard[]; backlog:TaskCard[];
+export default function RoutineCalendar({ day, tasks, availabilityContext, onOpenTask, onChanged, onAvailabilityChoiceChanged, notify }: {
+  day:string; tasks:TaskCard[];
   availabilityContext:"home"|"outside"|"";
-  onOpenTask:(id:string)=>void; onToggleTask:(id:string,done:boolean)=>void;
+  onOpenTask:(id:string)=>void;
   onChanged:()=>void; notify:(message:string)=>void;
   onAvailabilityChoiceChanged?:()=>void;
 }) {
@@ -147,11 +147,11 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
     <header className="daily-agenda-head">
       <div><h3>{dayLabel}</h3><small>Daily · Lịch theo khung giờ</small></div>
       <div className="daily-actions">
-        <button onClick={()=>setManualDraft(manualDraft?null:{task_id:"",start_time:"07:00",end_time:"07:30",reminder_time:"",repeat:"none"})}>＋ Task từ Project</button>
+        <button onClick={()=>setManualDraft(manualDraft?null:{task_id:"",start_time:"07:00",end_time:"07:30",reminder_time:"",repeat:"none"})}>＋ Import Task</button>
       </div>
     </header>
     {manualDraft&&<div className="routine-editor daily-manual-session">
-      <b>Xếp task từ Project</b>
+      <b>Import Task từ Project</b>
       <div className="daily-manual-fields"><label>Task<select value={manualDraft.task_id} onChange={e=>{const task=projectOptions.find(t=>t.id===e.target.value);setManualDraft({...manualDraft,task_id:e.target.value,reminder_time:task?.remind_time??"",repeat:"none"});}}><option value="">Chọn task còn mở…</option>{projectOptions.map(t=><option key={t.id} value={t.id}>{t.section} · {t.title}</option>)}</select></label><label>Bắt đầu<Time24 value={manualDraft.start_time} onChange={value=>setManualDraft({...manualDraft,start_time:value})}/></label><label>Kết thúc<Time24 value={manualDraft.end_time} onChange={value=>setManualDraft({...manualDraft,end_time:value})}/></label><label>Nhắc trên iPhone<ReminderInput value={manualDraft.reminder_time} onChange={value=>setManualDraft({...manualDraft,reminder_time:value})}/></label>{projectOptions.find(t=>t.id===manualDraft.task_id)?.due_date&&<label>Lặp lại<select value={manualDraft.repeat} onChange={e=>setManualDraft({...manualDraft,repeat:e.target.value as typeof manualDraft.repeat})}><option value="none">Không lặp</option><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option></select></label>}</div>
       {manualDraft.repeat!=="none"&&<small>Daily sẽ tạo trước các phiên cùng giờ đến hết ngày Hoàn thành trước của task Project.</small>}
       {projectOptions.length===0&&<small>Chưa có task Project còn mở để xếp.</small>}
@@ -213,10 +213,10 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
             </div>}
           </article>;
         })}
-        {rawSchedules.map(session=><article key={session.id} className={"daily-event daily-schedule-card "+(sessionDraft?.id===session.id||sessionNotesDraft?.id===session.id?"editing":"")} style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} title="Phiên công việc đã xếp">
-          <label className="daily-event-check"><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
+        {rawSchedules.map(session=><article key={session.id} className={"daily-event daily-schedule-card "+(sessionDraft?.id===session.id||sessionNotesDraft?.id===session.id?"editing":"")} style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} onDoubleClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})} title="Nhấp đúp để sửa phiên Daily">
+          <label className="daily-event-check" onDoubleClick={e=>e.stopPropagation()}><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
           <div className="daily-event-main"><b>{session.tasks.map(t=>t.title).join(" · ")||session.title}</b>{session.outcome&&<small><b>Kết quả:</b> {session.outcome}</small>}{session.notes&&<small><b>Ghi chú:</b> {session.notes}</small>}{session.followup_task_id&&<button className="daily-session-followup" onClick={()=>onOpenTask(session.followup_task_id!)}>↗ Việc tiếp theo cùng Project</button>}</div>
-          <div className="daily-session-actions"><ReminderInput compact value={reminderDrafts[session.id]??session.reminder_time} onChange={value=>setReminderDrafts(d=>({...d,[session.id]:value}))} onCommit={async value=>{if(value!==""&&!value.startsWith("before:")&&!validClock(value))return;try{await api.setScheduleSessionReminder(session.id,value);onChanged();}catch(err){notify(errText(err));}}}/><button onClick={()=>setSessionNotesDraft(sessionNotesDraft?.id===session.id?null:{id:session.id,outcome:session.outcome,notes:session.notes,followup_task_id:session.followup_task_id})}>Kết quả / ghi chú</button><button onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Giờ</button><button onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa"}</button></div>
+          <div className="daily-session-actions" onDoubleClick={e=>e.stopPropagation()}><ReminderInput compact value={reminderDrafts[session.id]??session.reminder_time} onChange={value=>setReminderDrafts(d=>({...d,[session.id]:value}))} onCommit={async value=>{if(value!==""&&!value.startsWith("before:")&&!validClock(value))return;try{await api.setScheduleSessionReminder(session.id,value);onChanged();}catch(err){notify(errText(err));}}}/><button onClick={()=>setSessionNotesDraft(sessionNotesDraft?.id===session.id?null:{id:session.id,outcome:session.outcome,notes:session.notes,followup_task_id:session.followup_task_id})}>Kết quả / ghi chú</button><button onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Giờ</button><button onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa"}</button></div>
           {sessionNotesDraft?.id===session.id&&<div className="daily-event-details daily-session-details">
             <label>Kết quả mong muốn<textarea rows={2} value={sessionNotesDraft.outcome} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,outcome:e.target.value})} placeholder="Ví dụ: Danh sách profile bị lỗi"/></label>
             <label>Ghi chú sau khi làm<textarea rows={2} value={sessionNotesDraft.notes} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,notes:e.target.value})} placeholder="Ghi lại điều cần xử lý hoặc nhớ…"/></label>
@@ -256,14 +256,5 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, availab
 
       </div>
     </div>
-    <section className="daily-unscheduled">
-      <h4>Việc trong ngày chưa xếp giờ ({dayTasks.length})</h4>
-      {dayTasks.length===0?<small>Chưa có Task lên lịch ngày này.</small>:dayTasks.map(t=><article key={t.id} className={`daily-task-card work-${t.work_category}`} onClick={()=>onOpenTask(t.id)}>
-        <input type="checkbox" checked={t.done} onClick={e=>e.stopPropagation()} onChange={e=>onToggleTask(t.id,e.target.checked)}/>
-        <span>{t.title}</span><small>{t.recur?"↻ Lặp":""}</small>
-      </article>)}
-      <h4>Backlog ({backlog.length})</h4>
-      {backlog.slice(0,20).map(t=><article key={t.id} className={`daily-task-card work-${t.work_category}`} onClick={()=>onOpenTask(t.id)}><span>{t.title}</span><small>{t.recur?"↻ Lặp":""}</small></article>)}
-    </section>
   </section>;
 }

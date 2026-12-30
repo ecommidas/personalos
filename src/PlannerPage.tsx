@@ -254,9 +254,6 @@ export default function PlannerPage({ onChanged, notify, compact = false, onActu
   const base = isCal ? scheduled : shown;
   const total = base.length;
   const done = base.filter((c) => c.done).length;
-  const selectedYmd=toYmd(anchor);
-  const dayCards = scheduled.filter((c) => (c.planned_date === selectedYmd||(c.start_date&&c.start_date<=selectedYmd&&(!c.due_date||c.due_date>=selectedYmd))||c.due_date===selectedYmd)&&!c.done);
-
   return (
     <section className={compact ? "planner asana planner-compact" : "planner asana"}>
       {!compact && <div className="ptabs" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
@@ -267,7 +264,7 @@ export default function PlannerPage({ onChanged, notify, compact = false, onActu
 
       <div className={compact ? "ptools compact-tools" : "ptools"}>
         <div className="ptools-l">
-          {!compact && <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>}
+          {!compact && mode !== "daily" && <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>}
           {isCal && !compact && (
             <>
               <div className="seg-btns" role="tablist" aria-label="Chế độ xem lịch">
@@ -378,8 +375,8 @@ export default function PlannerPage({ onChanged, notify, compact = false, onActu
           <p style={{opacity:.7,marginBottom:0}}>Đây chỉ là Preview. Chưa ghi vào Daily và chưa thay đổi Project Task.</p>
         </div>
       )}
-      {isCal && view === "day" && <section className="daily-plan-only"><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog} availabilityContext={schedulerContext}
-        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} /></section>}
+      {isCal && view === "day" && <section className="daily-plan-only"><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} availabilityContext={schedulerContext}
+        onOpenTask={h.onOpen} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} /></section>}
       {mode === "all" && <ListView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
       {mode === "projects" && <TimelineView cards={shown} allTasks={projectTasks} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} notify={notify} onAddTask={project=>setDrawer({id:null,project})}/>}
       

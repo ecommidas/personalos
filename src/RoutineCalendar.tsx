@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import "./daily-agenda.css";
 import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEvent, type ScheduleSession } from "./api";
 import { type AvailabilityConfig } from "./availabilityDaily";
 import { availabilityInputs, availabilityMeta, availabilityOptionLabel, groupAvailabilityEvents, isAvailabilityEvent } from "./availabilityEvents";
@@ -21,22 +22,6 @@ function ReminderInput({value,onChange,onCommit,compact=false}:{value:string;onC
     {mode==="at"&&<Time24 aria-label="Nhắc trên iPhone lúc (24 giờ)" value={value} onChange={onChange} onBlur={()=>onCommit?.(value)}/>}
   </span>;
 }
-type TimedBlock = { key:string; top:number; height:number };
-function assignOverlapLanes<T extends TimedBlock>(items:T[]):(T & {lane:number;lanes:number})[]{
-  const sorted=[...items].sort((a,b)=>a.top-b.top||a.key.localeCompare(b.key));
-  const result=new Map<string,T & {lane:number;lanes:number}>();
-  let cluster:T[]=[];let clusterEnd=-Infinity;
-  const flush=()=>{
-    if(!cluster.length)return;
-    const ends:number[]=[];const assigned:{item:T;lane:number}[]=[];
-    for(const item of cluster){let lane=ends.findIndex(end=>end<=item.top);if(lane<0)lane=ends.length;ends[lane]=item.top+Math.max(1,item.height);assigned.push({item,lane});}
-    const lanes=Math.max(1,ends.length);
-    for(const x of assigned)result.set(x.item.key,{...x.item,lane:x.lane,lanes});
-    cluster=[];clusterEnd=-Infinity;
-  };
-  for(const item of sorted){if(cluster.length&&item.top>=clusterEnd)flush();cluster.push(item);clusterEnd=Math.max(clusterEnd,item.top+Math.max(1,item.height));}
-  flush();return sorted.map(x=>result.get(x.key)!);
-}
 type Draft = { id?: string; title: string; start_time: string; duration_minutes: number; weekdays: number[]; project_task_id: string; color_key: ActivityColor };
 const fresh = (): Draft => ({ title:"",start_time:"07:00",duration_minutes:30,weekdays:[1,2,3,4,5,6,7],project_task_id:"",color_key:"blue" });
 export default function RoutineCalendar({ day, tasks, availabilityContext, onOpenTask, onChanged, onAvailabilityChoiceChanged, notify }: {
@@ -57,6 +42,7 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
   const [draft,setDraft]=useState<Draft|null>(null);
   const [content,setContent]=useState<Record<string,{title:string;url:string;notes:string;color:ActivityColor}>>({});
   const [expanded,setExpanded]=useState<string|null>(null);
+  const [expandedSession,setExpandedSession]=useState<string|null>(null);
   const [importing,setImporting]=useState(false);
   const [eventDraft,setEventDraft]=useState<DailyEvent|null>(null);
   const load=async()=>{
@@ -100,10 +86,6 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
     }catch(e){notify("Import thất bại: "+errText(e));}finally{setImporting(false);}
   };
   const startHour=0,endHour=24,pxPerMinute=1.6;
-  const today=new Date();
-  const isToday=day===today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
-  const nowTop=(today.getHours()*60+today.getMinutes()-startHour*60)*pxPerMinute;
-  const ticks=useMemo(()=>Array.from({length:(endHour-startHour)*2+1},(_,i)=>({minute:i*30,label:String(startHour+Math.floor(i/2)).padStart(2,"0")+":"+(i%2?"30":"00")})),[]);
   const rawTimed=rows.map(r=>{
     const [h,m]=r.start_time.split(":").map(Number);
     const top=(h*60+m-startHour*60)*pxPerMinute;
@@ -132,9 +114,7 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);
     return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:(eh*60+em-h*60-m)*pxPerMinute,key:"e:"+ev.id,kind:"event" as const};
   }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);
-  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents,...rawSchedules]);
-  const laneByKey=new Map(laneItems.map(x=>[x.key,x]));
-  const laneStyle=(key:string)=>{const x=laneByKey.get(key);if(!x)return {left:132,width:"calc(100% - 138px)"};return {left:"calc(132px + (100% - 138px) * "+(x.lane/x.lanes)+")",width:"calc((100% - 138px) / "+x.lanes+")"};};
+  const agendaOrder=(top:number)=>Math.round(top/pxPerMinute);
   const categoryColumn=(color:ActivityColor)=>Math.max(1,COLORS.findIndex(x=>x.key===color)+1);
   const dayLabel=new Date(day+"T00:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
   const projectOptions=tasks.filter(t=>t.section&&!t.done&&(!t.start_date||t.start_date<=day)&&(!t.due_date||t.due_date>=day));
@@ -187,14 +167,11 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
       <div className="routine-actions"><button className="primary" disabled={!draft.title.trim()||!draft.weekdays.length} onClick={saveTemplate}>Lưu lịch</button><button onClick={()=>setDraft(null)}>Hủy</button></div>
     </div>}
     <div className="daily-timeline-scroll">
-      <div className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>
-        <div className="daily-hour-labels">{ticks.map(t=><div key={t.minute} style={{top:t.minute*pxPerMinute}}>{t.label}</div>)}</div>
-        <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
-        <div className="daily-category-grid" aria-hidden="true"><i/><i/><i/><i/><i/></div>
-        {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
+      <div className="daily-agenda-list">
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);
-          return <article key={r.id} className={"daily-event daily-routine-card "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle(r.key)}} onDoubleClick={()=>editTemplate(r)} title="Routine">
+          return <article key={r.id} className={"daily-event daily-routine-card "+(r.done?"done":"")} style={{order:agendaOrder(r.top),borderLeftColor:info?.hex??"#879b91"}} onDoubleClick={()=>editTemplate(r)} title="Routine">
+            <span className="daily-agenda-time">{r.start_time}</span>
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
             <button className="daily-event-main" style={{gridColumnStart:categoryColumn(r.color)}} onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
               <b>{r.content_title||r.title}</b>
@@ -213,10 +190,13 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
             </div>}
           </article>;
         })}
-        {rawSchedules.map(session=><article key={session.id} className={"daily-event daily-schedule-card "+(sessionDraft?.id===session.id||sessionNotesDraft?.id===session.id?"editing":"")} style={{top:session.top,height:session.height,background:session.color,...laneStyle(session.key)}} onDoubleClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})} title="Nhấp đúp để sửa phiên Daily">
+        {rawSchedules.map(session=><article key={session.id} className={"daily-event daily-schedule-card "+(session.done?"done ":"")+(expandedSession===session.id?"expanded":"")} style={{order:agendaOrder(session.top),borderLeftColor:({proactive:"#d64545",reactive:"#ee8b2d",active:"#e6bb29",preactive:"#2fa879"} as const)[session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive"]}} onDoubleClick={()=>{setExpandedSession(session.id);setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time});}}>
           <label className="daily-event-check" onDoubleClick={e=>e.stopPropagation()}><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
-          <div className="daily-event-main"><b>{session.tasks.map(t=>t.title).join(" · ")||session.title}</b>{session.outcome&&<small><b>Kết quả:</b> {session.outcome}</small>}{session.notes&&<small><b>Ghi chú:</b> {session.notes}</small>}{session.followup_task_id&&<button className="daily-session-followup" onClick={()=>onOpenTask(session.followup_task_id!)}>↗ Việc tiếp theo cùng Project</button>}</div>
-          <div className="daily-session-actions" onDoubleClick={e=>e.stopPropagation()}><ReminderInput compact value={reminderDrafts[session.id]??session.reminder_time} onChange={value=>setReminderDrafts(d=>({...d,[session.id]:value}))} onCommit={async value=>{if(value!==""&&!value.startsWith("before:")&&!validClock(value))return;try{await api.setScheduleSessionReminder(session.id,value);onChanged();}catch(err){notify(errText(err));}}}/><button onClick={()=>setSessionNotesDraft(sessionNotesDraft?.id===session.id?null:{id:session.id,outcome:session.outcome,notes:session.notes,followup_task_id:session.followup_task_id})}>Kết quả / ghi chú</button><button onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Giờ</button><button onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa"}</button></div>
+          <span className="daily-agenda-time">{session.start_time}–{session.end_time}</span>
+          <button className="daily-event-main" aria-expanded={expandedSession===session.id} onClick={()=>{setExpandedSession(expandedSession===session.id?null:session.id);setSessionDraft(null);setSessionNotesDraft(null);}}><b>{session.tasks.map(t=>t.title).join(" · ")||session.title}</b></button>
+          <span className="daily-agenda-meta">{[...new Set(session.tasks.map(t=>t.section).filter(Boolean))].join(" · ")}{session.reminder_time&&<small>{session.reminder_time.startsWith("before:")?`Nhắc trước ${session.reminder_time.slice(7)} phút`:`Nhắc ${session.reminder_time}`}</small>}</span>
+          {expandedSession===session.id&&<div className="daily-expanded-content">{session.outcome&&<small>Kết quả: {session.outcome}</small>}{session.notes&&<small>Ghi chú: {session.notes}</small>}{session.followup_task_id&&<button className="daily-session-followup" onClick={()=>onOpenTask(session.followup_task_id!)}>↗ Việc tiếp theo cùng Project</button>}</div>}
+          {expandedSession===session.id&&<div className="daily-session-actions" onDoubleClick={e=>e.stopPropagation()}><ReminderInput compact value={reminderDrafts[session.id]??session.reminder_time} onChange={value=>setReminderDrafts(d=>({...d,[session.id]:value}))} onCommit={async value=>{if(value!==""&&!value.startsWith("before:")&&!validClock(value))return;try{await api.setScheduleSessionReminder(session.id,value);onChanged();}catch(err){notify(errText(err));}}}/><button onClick={()=>setSessionNotesDraft(sessionNotesDraft?.id===session.id?null:{id:session.id,outcome:session.outcome,notes:session.notes,followup_task_id:session.followup_task_id})}>Kết quả / ghi chú</button><button onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Giờ</button><button onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa"}</button></div>}
           {sessionNotesDraft?.id===session.id&&<div className="daily-event-details daily-session-details">
             <label>Kết quả mong muốn<textarea rows={2} value={sessionNotesDraft.outcome} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,outcome:e.target.value})} placeholder="Ví dụ: Danh sách profile bị lỗi"/></label>
             <label>Ghi chú sau khi làm<textarea rows={2} value={sessionNotesDraft.notes} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,notes:e.target.value})} placeholder="Ghi lại điều cần xử lý hoặc nhớ…"/></label>
@@ -240,7 +220,8 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
           const info=colorInfo(ev.color_key);
           const meta=isAvailabilityEvent(ev)?availabilityMeta(ev.details):null;
           const options=alternatives.get(ev.id);
-          return <article key={ev.id} className={"daily-event daily-oneoff-card "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Daily Event">
+          return <article key={ev.id} className={"daily-event daily-oneoff-card "+(ev.done?"done":"")} style={{order:agendaOrder(ev.top),borderLeftColor:info?.hex??"#879b91"}} onDoubleClick={()=>setEventDraft(ev)} title="Daily Event">
+            <span className="daily-agenda-time">{ev.start_time}–{ev.end_time}</span>
             <label className="daily-event-check" onDoubleClick={e=>e.stopPropagation()}><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
             <div className="daily-event-main" style={{gridColumnStart:categoryColumn(ev.color_key),...(meta?{gridColumnEnd:6}:{})}}>
               <b>{ev.title}</b>

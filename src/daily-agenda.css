@@ -1,0 +1,17 @@
+.daily-agenda-list{display:flex;flex-direction:column;gap:10px}
+.daily-agenda-list>.daily-routine-card,.daily-agenda-list>.daily-oneoff-card{display:none}
+.daily-agenda-list .daily-event{position:relative;inset:auto;width:100%;height:auto;min-height:64px;display:grid;grid-template-columns:22px minmax(92px,125px) minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:12px 16px;border:1px solid var(--line);border-left:6px solid #879b91;border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #15221b0a}
+.daily-agenda-list .daily-event.done{opacity:.72}
+.daily-agenda-list .daily-event-check{position:static;grid-column:1;grid-row:1;padding:0;display:flex;align-items:center}
+.daily-agenda-list .daily-event-check input{width:18px;height:18px;accent-color:var(--accent)}
+.daily-agenda-time{grid-column:2;grid-row:1;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.daily-agenda-list .daily-event-main{grid-column:3;grid-row:1;padding:0;gap:4px;cursor:pointer;border:0;background:transparent;color:var(--ink);text-align:left}
+.daily-agenda-list .daily-event-main b{font-size:15px;line-height:1.4}
+.daily-agenda-meta{grid-column:4;grid-row:1;text-align:right;color:var(--ink2);font-size:12px;display:flex;flex-direction:column;gap:3px}
+.daily-agenda-meta small,.daily-expanded-content small{font-size:12px;color:var(--ink2)}
+.daily-expanded-content,.daily-agenda-list .daily-session-actions,.daily-agenda-list .daily-event-details{grid-column:1/-1}
+.daily-agenda-list .daily-session-actions{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding-top:8px;border-top:1px solid var(--line)}
+.daily-agenda-list .daily-event-details{position:static;min-width:0;box-shadow:none;z-index:auto}
+.daily-expanded-content{display:flex;flex-direction:column;align-items:flex-start;gap:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.daily-agenda-list .daily-event-edit{position:static;grid-column:4;grid-row:1}
+@media(max-width:680px){.daily-agenda-list .daily-event{grid-template-columns:22px minmax(0,1fr) auto;gap:4px 9px;padding:10px}.daily-agenda-time{grid-column:2;grid-row:1}.daily-agenda-list .daily-event-main{grid-column:2;grid-row:2}.daily-agenda-meta{grid-column:3;grid-row:1/3;max-width:100px;overflow-wrap:anywhere}.daily-agenda-list .daily-event-check{grid-row:1/3}}

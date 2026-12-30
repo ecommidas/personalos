@@ -1,25 +1,24 @@
 import { useState } from "react";
-import { addDays, minutesText } from "./fmt";
+import { addDays } from "./fmt";
 import { parseRule } from "./recur";
 import { type Store, statusLabel, today } from "./store";
 import { Icon, Progress } from "./ui";
 
-const EST = [15, 30, 45, 60, 90, 120];
 const REMIND = ["08:00", "09:00", "12:00", "17:00", "20:00"];
 const WEEKDAYS: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
 const FREQS: [string, string][] = [["none", "Không lặp"], ["daily", "Hằng ngày"], ["weekly", "Hằng tuần"], ["monthly", "Hằng tháng"]];
 
 /** Khung sửa việc (hiện từ dưới lên). `id = null` là tạo việc mới. */
 export default function Editor({ store, id, defaults, onClose }: {
-  store: Store; id: string | null; defaults: { planned_date: string; status: string }; onClose: () => void;
+  store: Store; id: string | null; defaults: { planned_date: string; status: string; section?: string }; onClose: () => void;
 }) {
   const t = id ? store.task(id) : undefined;
   const rule = parseRule(t?.recur);
   const init = {
     freq: (rule?.freq ?? "none") as string, interval: String(rule?.interval ?? 1), days: rule?.days ?? ([] as number[]), remind: t?.remind_time ?? "",
-    title: t?.title ?? "", status: t?.status ?? defaults.status, cat: t?.category_id ?? "", section: t?.section ?? "",
-    planned: t?.planned_date ?? defaults.planned_date, start: t?.start_date ?? "", due: t?.due_date ?? "",
-    est: String(t?.est_minutes ?? 30), notes: t?.notes ?? "",
+    title: t?.title ?? "", status: t?.status ?? defaults.status, section: t?.section ?? defaults.section ?? "",
+    start: t?.start_date ?? "", due: t?.due_date ?? "", notes: t?.notes ?? "",
+    workCategory:t?.work_category??"reactive",
   };
   const [f, setF] = useState(init);
   const set = <K extends keyof typeof init>(k: K, v: (typeof init)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -28,7 +27,6 @@ export default function Editor({ store, id, defaults, onClose }: {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [newItem, setNewItem] = useState("");
   const statuses = store.statuses();
-  const cats = store.categories();
   const items = id ? store.items(id) : [];
   const dirty = JSON.stringify(f) !== JSON.stringify(init);
   const day = today();
@@ -38,8 +36,7 @@ export default function Editor({ store, id, defaults, onClose }: {
   const save = () => {
     if (!f.title.trim()) return setErr("Cần nhập tên việc");
     if (f.start && f.due && f.start > f.due) return setErr("Ngày bắt đầu không được sau hạn hoàn thành");
-    const minutes = Math.min(1440, Math.max(1, Math.round(Number(f.est) || 30)));
-    const anchor = f.due || f.planned;
+    const anchor = f.due || f.start;
     if (f.freq !== "none" && !anchor) return setErr("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
     const recur = f.freq === "none" ? "" : JSON.stringify({
       freq: f.freq, interval: Math.min(365, Math.max(1, Math.round(Number(f.interval) || 1))),
@@ -48,8 +45,10 @@ export default function Editor({ store, id, defaults, onClose }: {
     });
     const patch = {
       recur, remind_time: f.remind,
-      title: f.title, status: f.status, category_id: f.cat || null, section: f.section.trim().slice(0, 60), planned_date: f.planned,
-      start_date: f.start, due_date: f.due, est_minutes: minutes, notes: f.notes.trim() === "" ? null : f.notes,
+      title: f.title, status: f.status, category_id: t?.category_id ?? null, section: f.section.trim().slice(0, 60), planned_date: "",
+      start_date: f.start, due_date: f.due, est_minutes: 30, notes: f.notes.trim() === "" ? null : f.notes,
+      scheduling_type: ({proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const)[f.workCategory as "proactive"|"reactive"|"active"|"preactive"], priority: "medium" as const, work_category:f.workCategory as "proactive"|"reactive"|"active"|"preactive",
+      min_session_minutes: 25, max_session_minutes:180, max_sessions_per_day:0,
     };
     if (id) store.updateTask(id, patch); else store.createTask(patch);
     onClose();
@@ -57,14 +56,14 @@ export default function Editor({ store, id, defaults, onClose }: {
 
   if (id && !t) return null; // việc đã bị xóa ở nơi khác
 
-  const quick = (k: "planned" | "due") => (
+  const quick = (k: "start" | "due") => (
     <div className="chips tight" aria-label="Chọn nhanh">
       {([["Hôm nay", 0], ["Ngày mai", 1], ["+7 ngày", 7]] as const).map(([l, n]) => (
         <button type="button" key={l} className={`chip sm${f[k] === addDays(day, n) ? " on" : ""}`} onClick={() => set(k, addDays(day, n))}>{l}</button>
       ))}
     </div>
   );
-  const date = (label: string, k: "planned" | "start" | "due") => (
+  const date = (label: string, k: "start" | "due") => (
     <div className="drow">
       <span className="dl">{label}</span>
       <span className="dt">
@@ -101,26 +100,15 @@ export default function Editor({ store, id, defaults, onClose }: {
           </div>
 
           <div className="fgroup">
-            <div className="flabel">Chủ đề</div>
-            <div className="chips wrap" role="radiogroup" aria-label="Chủ đề">
-              <button type="button" role="radio" aria-checked={f.cat === ""} className={`chip${f.cat === "" ? " on" : ""}`} onClick={() => set("cat", "")}>Không có</button>
-              {cats.map((c) => (
-                <button type="button" key={c.id} role="radio" aria-checked={f.cat === c.id} className={`chip${f.cat === c.id ? " on" : ""}`} onClick={() => set("cat", c.id)}>
-                  <i className="dot" style={{ background: c.color ?? "#9aa7a3" }} />{c.name}
-                </button>
-              ))}
-            </div>
+            <div className="flabel">Project</div>
+            <input value={f.section} maxLength={60} placeholder="Ngoài Project" aria-label="Project" list="web-project-options" onChange={(e) => set("section", e.target.value)} />
+            <datalist id="web-project-options">{store.sections().map((s) => <option key={s} value={s} />)}</datalist>
+            <small className="hint">Chọn Project để gắn công việc vào dự án đang triển khai; để trống nếu là việc cá nhân hoặc ngoài Project.</small>
           </div>
 
           <div className="fgroup">
             <div className="flabel">Ngày</div>
-            <div className="dates">
-              {date("Lên lịch làm", "planned")}
-              {quick("planned")}
-              {date("Hạn hoàn thành", "due")}
-              {quick("due")}
-              {date("Bắt đầu", "start")}
-            </div>
+            <div className="dates">{date("Bắt đầu", "start")}{quick("start")}{date("Hoàn thành trước", "due")}{quick("due")}</div>
           </div>
 
           <div className="fgroup">
@@ -156,21 +144,12 @@ export default function Editor({ store, id, defaults, onClose }: {
           </div>
 
           <div className="fgroup">
-            <div className="flabel">Ước lượng thời gian</div>
+            <div className="flabel">Phân loại công việc</div>
             <div className="chips wrap">
-              {EST.map((m) => <button type="button" key={m} className={`chip${Number(f.est) === m ? " on" : ""}`} onClick={() => set("est", String(m))}>{minutesText(m)}</button>)}
-              <label className="custom">khác <input type="number" inputMode="numeric" min={1} max={1440} value={f.est} aria-label="Ước lượng (phút)" onChange={(e) => set("est", e.target.value)} /> phút</label>
+              {([["proactive","Proactive · chủ động · cao/cao"],["reactive","Reactive · phản hồi · cao/thấp"],["active","Active · thực thi · thấp/thấp"],["preactive","Preactive · chuẩn bị · thấp/cao"]] as const).map(([v,l]) =>
+                <button type="button" key={v} className={`chip work-${v}${f.workCategory===v?" on":""}`} onClick={()=>set("workCategory",v)}>{l}</button>)}
             </div>
-          </div>
-
-          <div className="fgroup">
-            <div className="flabel">Section</div>
-            <input value={f.section} maxLength={60} placeholder="Không có" aria-label="Section" onChange={(e) => set("section", e.target.value)} />
-            {store.sections().length > 0 && (
-              <div className="chips tight">
-                {store.sections().map((s) => <button type="button" key={s} className={`chip sm${f.section === s ? " on" : ""}`} onClick={() => set("section", f.section === s ? "" : s)}>{s}</button>)}
-              </div>
-            )}
+            <small className="hint">Proactive: giải quyết vấn đề, quyết định quan trọng. Reactive: họp, hỗ trợ. Active: thủ tục, email. Preactive: lập kế hoạch, nhìn lại.</small>
           </div>
 
           <div className="fgroup">

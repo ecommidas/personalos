@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errText, type Category, type TaskCard, type TaskStatus } from "./api";
+import { api, errText, type Category, type Day, type TaskCard, type TaskStatus, type SchedulerPreview } from "./api";
 import { addDays, fmtDM, fmtLongDay, startOfWeek, toYmd, monthGrid } from "./dates";
-import { fmtDuration } from "./format";
 import { MonthView, WeekView, type Handlers } from "./PlannerViews";
 import ListView from "./ListView";
 import TaskDrawer from "./TaskDrawer";
@@ -9,10 +8,20 @@ import RoutineCalendar from "./RoutineCalendar";
 import TimelineView from "./TimelineView";
 import { Icon, Popover } from "./ui";
 import { allStatuses, clearLegacyColumns, isBuiltinStatus, loadLegacyColumns, statusLabel } from "./flow";
+import { schedulerSlotChoices } from "./availabilityEvents";
 
 type View = "day" | "week" | "month";
 type Mode = "daily" | "projects" | "all";
 type StatusFilter = "all" | TaskStatus;
+const schedulerReasonLabel = (reason: string) => ({
+  missing_estimate: "Chưa có thời lượng ước tính",
+  starts_later: "Chưa đến ngày bắt đầu",
+  no_compatible_window: "Không có khung giờ cho phép nhóm công việc này",
+  capacity_or_min_session: "Không đủ sức chứa hoặc phiên tối thiểu",
+  below_minimum_session: "Thời lượng còn lại thấp hơn thời lượng phiên tối thiểu",
+  capacity_or_no_micro_window: "Không đủ thời lượng trong khung phù hợp",
+}[reason] ?? reason);
+const schedulerKindLabel=(kind:string)=>({deep_work:"Deep Work",flexible:"Micro",micro:"Micro",low_focus:"Micro",passive:"Passive",locked:"Khóa",proactive:"Proactive",preactive:"Preactive",reactive:"Reactive",active:"Active"}[kind]??kind);
 
 const MODES: [Mode, string][] = [["daily", "Daily"], ["projects", "Project"], ["all", "All"]];
 type Sort = "manual" | "due" | "name";
@@ -44,11 +53,11 @@ async function loadCalendar(r: { from: string; to: string; backlog: boolean }): 
   const rows = await api.queryTasks({ from: r.from, to: r.to, include_undated: r.backlog, sort: "manual" });
   return rows
     .map((c) => (c.planned_date || !c.due_date ? c : { ...c, planned_date: c.due_date }))
-    .filter((c) => !c.planned_date || (c.planned_date >= r.from && c.planned_date <= r.to))
+    .filter((c) => (!!c.planned_date && c.planned_date >= r.from && c.planned_date <= r.to) || (c.start_date && c.start_date <= r.to && (!c.due_date || c.due_date >= r.from)) || (!c.planned_date && !c.due_date && !c.start_date && r.backlog))
     .sort((a, b) => Number(a.done) - Number(b.done) || a.sort_order - b.sort_order);
 }
 
-export default function PlannerPage({ onChanged, notify, compact = false }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean }) {
+export default function PlannerPage({ onChanged, notify, compact = false, onActualDayOffset }: { onChanged: () => void; notify: (m: string) => void; compact?: boolean; actualDay:Day|null; onActualDayOffset:(offset:number)=>void }) {
   const [modeState, setModeState] = useState<Mode>(loadMode);
   const mode: Mode = compact ? "daily" : modeState;
   const [view, setView] = useState<View>("day");
@@ -66,8 +75,23 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const [hideDone, setHideDone] = useState<boolean>(loadHideDone);
   const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [drawer, setDrawer] = useState<{ id: string | null } | null>(null);
+  const [drawer, setDrawer] = useState<{ id: string | null; project?:string } | null>(null);
+  const [schedulerPreview, setSchedulerPreview] = useState<SchedulerPreview | null>(null);
+  const [schedulerContext, setSchedulerContext] = useState<"home" | "outside" | "">("");
+  const [schedulerBusy, setSchedulerBusy] = useState(false);
+  const [schedulerRefresh, setSchedulerRefresh] = useState(0);
+  const [schedulerError, setSchedulerError] = useState("");
   const today = toYmd(new Date());
+  const selectedDay=toYmd(anchor);
+  useEffect(()=>{setSchedulerPreview(null);setSchedulerError("");},[selectedDay]);
+  useEffect(()=>{
+    if(mode!=="daily"||view!=="day")return;
+    const now=new Date();
+    const selected=new Date(anchor.getFullYear(),anchor.getMonth(),anchor.getDate());
+    const todayLocal=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    const offset=Math.round((selected.getTime()-todayLocal.getTime())/86400000);
+    onActualDayOffset(offset);
+  },[mode,view,selectedDay,onActualDayOffset]);
   const isCal = mode === "daily";
   const setMode = (m: Mode) => {
     setModeState(m);
@@ -83,12 +107,13 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
 
   const load = useCallback(async () => {
     try {
-      const [c, o, sec, dbCols, projectRows] = await Promise.all([
+      const [c, o, sec, dbCols, projectRows, categories] = await Promise.all([
         mode === "daily" ? loadCalendar(range) : api.queryTasks({ sort: "manual" }),
         api.overdueTasks(),
         api.taskSections(),
         api.boardColumns(),
         api.queryTasks({ limit: 5000, sort: "manual" }),
+        api.categories(),
       ]);
       let cols = dbCols;
       if (cols.length === 0) {
@@ -105,13 +130,13 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
       setProjectTasks(projectRows);
       setOverdue(o);
       setSections(sec);
+      setCats(categories);
       setFSection((cur) => (cur && !sec.includes(cur) ? "" : cur));
     } catch (e) {
       notify(errText(e));
     }
   }, [mode, isCal, range, notify]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { api.categories().then(setCats); }, []);
 
   const refresh = useCallback(() => { load(); onChanged(); }, [load, onChanged]);
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); refresh(); } catch (e) { notify(errText(e)); } };
@@ -195,6 +220,27 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
     onOpenDay: (date) => { setAnchor(new Date(date + "T00:00:00")); setView("day"); },
   };
 
+  const applyScheduler = async () => {
+    if (!schedulerPreview || schedulerBusy) return;
+    if (!confirm("Áp dụng lịch đề xuất cho "+schedulerPreview.day+"? Các phiên đã qua, phiên thủ công và phiên đã khóa sẽ được giữ nguyên.")) return;
+    setSchedulerBusy(true); setSchedulerError("");
+    try { const result=await api.applyAutoSchedule(schedulerPreview.day,schedulerPreview.context,schedulerPreview.choices); setSchedulerPreview(null); setSchedulerRefresh(v=>v+1); refresh(); notify("Đã áp dụng "+result.sessions_created+" phiên; giữ nguyên "+result.preserved_sessions+" phiên hiện có."); }
+    catch(e){setSchedulerError(errText(e));}
+    finally{setSchedulerBusy(false);}
+  };
+
+  const runSchedulerPreview = async () => {
+    setSchedulerBusy(true); setSchedulerError(""); setSchedulerPreview(null);
+    try {
+      const day=toYmd(anchor);
+      const events=await api.dailyEventsForDay(day);
+      const choices=schedulerSlotChoices(events,key=>localStorage.getItem("daily-choice:"+key),schedulerContext);
+      setSchedulerPreview(await api.previewAutoSchedule(day,schedulerContext||null,choices));
+    }
+    catch (e) { setSchedulerError(errText(e)); }
+    finally { setSchedulerBusy(false); }
+  };
+
   const step = (dir: number) => {
     if (view === "day") setAnchor(addDays(anchor, dir));
     else if (view === "week") setAnchor(addDays(anchor, 7 * dir));
@@ -208,10 +254,6 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
   const base = isCal ? scheduled : shown;
   const total = base.length;
   const done = base.filter((c) => c.done).length;
-  const est = base.reduce((s, c) => s + c.est_minutes, 0);
-  const estDone = base.filter((c) => c.done).reduce((s, c) => s + c.est_minutes, 0);
-  const dayCards = scheduled.filter((c) => c.planned_date === toYmd(anchor));
-
   return (
     <section className={compact ? "planner asana planner-compact" : "planner asana"}>
       {!compact && <div className="ptabs" role="tablist" aria-label="Kiểu hiển thị kế hoạch">
@@ -222,7 +264,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
 
       <div className={compact ? "ptools compact-tools" : "ptools"}>
         <div className="ptools-l">
-          {!compact && <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>}
+          {!compact && mode !== "daily" && <button className="tbtn add" onClick={() => setDrawer({ id: null })}><b>+</b> Thêm việc</button>}
           {isCal && !compact && (
             <>
               <div className="seg-btns" role="tablist" aria-label="Chế độ xem lịch">
@@ -241,7 +283,7 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         </div>
         <div className="ptools-r">
           <span className="psum">
-            {total > 0 ? <><b>{done}/{total}</b> xong · ≈ {fmtDuration(estDone * 60000)} / {fmtDuration(est * 60000)}</> : (isCal ? "Chưa có việc trong kỳ này" : "Không có việc nào khớp")}
+            {total > 0 ? <><b>{done}/{total}</b> task xong</> : (isCal ? "Chưa có việc trong kỳ này" : "Không có việc nào khớp")}
           </span>
           <Popover label="Lọc" align="right" active={filterCount > 0} trigger={<><Icon name="filter" /> Lọc{filterCount > 0 && <span className="cnt">{filterCount}</span>}</>}>
             <div className="pf">
@@ -297,10 +339,46 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         </div>
       )}
 
-      {isCal && view === "day" && <RoutineCalendar day={toYmd(anchor)} tasks={projectTasks} dayTasks={dayCards} backlog={backlog}
-        onOpenTask={h.onOpen} onToggleTask={h.onToggle} onChanged={refresh} notify={notify} />}
-      {mode === "all" && <ListView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
-      {mode === "projects" && <TimelineView cards={shown} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {schedulerError && <div className="overdue-banner" role="alert">{schedulerError}</div>}
+      {schedulerPreview && (
+        <div className="overdue-banner" style={{display:"block",margin:"12px 0",padding:16}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+            <b>Auto Schedule Preview · {schedulerPreview.day}</b>
+            <div style={{display:"flex",gap:8}}><button className="tbtn" disabled={schedulerBusy||!schedulerPreview.sessions.length} onClick={applyScheduler}>{schedulerBusy?"Đang lưu…":"Apply lịch"}</button><button className="tbtn" onClick={()=>setSchedulerPreview(null)}>Đóng</button></div>
+          </div>
+          <div style={{display:"flex",gap:16,flexWrap:"wrap",margin:"10px 0"}}>
+            <span>Khả dụng: <b>{schedulerPreview.summary.available_minutes}′</b></span>
+            <span>Đã phân bổ: <b>{schedulerPreview.summary.allocated_minutes}′</b></span>
+            <span>Bị chiếm bởi Routine / Event: <b>{schedulerPreview.summary.fixed_minutes}′</b></span>
+            <span>Còn trống: <b>{schedulerPreview.summary.remaining_minutes}′</b></span>
+            <span>Việc được xếp: <b>{schedulerPreview.summary.scheduled_tasks}</b></span>
+            <span>Chưa xếp: <b>{schedulerPreview.summary.unscheduled_tasks}</b></span>
+          </div>
+          {schedulerPreview.warnings.map((w,i)=><p key={i} role="alert">{w}</p>)}
+          <p className="hint">Sức chứa theo nhóm công việc · Proactive {schedulerPreview.capacity_by_type.proactive}′ · Preactive {schedulerPreview.capacity_by_type.preactive}′ · Reactive {schedulerPreview.capacity_by_type.reactive}′ · Active {schedulerPreview.capacity_by_type.active}′. Một khung có thể được tính cho nhiều nhóm nếu được cho phép.</p>
+          {!!schedulerPreview.choices.length&&<p className="hint">Ngữ cảnh theo khung giờ · {schedulerPreview.choices.map(c=>c.start_time+"–"+c.end_time+" "+(c.context==="home"?"Ở nhà":"Ở ngoài")).join(" · ")}</p>}
+          <details><summary>Khung giờ khả dụng và giới hạn</summary>
+            {schedulerPreview.windows.length===0?<p>Không có khung giờ phù hợp.</p>:schedulerPreview.windows.map((w,i)=><p key={i}>{w.start_time}–{w.end_time} · {schedulerKindLabel(w.kind)} · còn {w.available_minutes}′ / giới hạn {w.capacity_minutes}′ · Cho phép {w.allowed_task_types.map(schedulerKindLabel).join(", ")||"Không có"}</p>)}
+            <small>Phút khả dụng đã trừ thời gian qua, lịch cố định và giới hạn của từng khung. Sức chứa theo loại chưa xét độ dài phiên tối thiểu.</small>
+          </details>
+          {schedulerPreview.sessions.length===0 ? <p>Chưa có phiên phù hợp với Availability và Routine của ngày này.</p> : schedulerPreview.sessions.map((s,i)=>(
+            <div key={i} style={{display:"flex",gap:12,justifyContent:"space-between",padding:"8px 0",borderTop:"1px solid var(--line,#ddd)"}}>
+              <b style={{minWidth:105}}>{s.start_time}–{s.end_time}</b>
+              <span style={{flex:1}}>{s.title}<small style={{display:"block",opacity:.7}}>{schedulerKindLabel(s.work_category)} · {schedulerKindLabel(s.availability_type)} · {s.tasks.map(t=>(t.section||"Chưa phân Project")+" · "+t.title+" ("+t.minutes+"′)").join(", ")}</small></span>
+              <b>{s.duration_minutes}′</b>
+            </div>
+          ))}
+          {schedulerPreview.unscheduled.length>0 && <div style={{marginTop:10,borderTop:"1px solid var(--line,#ddd)",paddingTop:8}}>
+            <b>Phần chưa được xếp</b>
+            {schedulerPreview.unscheduled.map(t=><p key={t.task_id} style={{margin:"6px 0"}}>{t.title}: còn {t.remaining_minutes}′ · {schedulerReasonLabel(t.reason)}</p>)}
+          </div>}
+          <p style={{opacity:.7,marginBottom:0}}>Đây chỉ là Preview. Chưa ghi vào Daily và chưa thay đổi Project Task.</p>
+        </div>
+      )}
+      {isCal && view === "day" && <section className="daily-plan-only"><h2>Lịch trình mong muốn</h2><RoutineCalendar key={toYmd(anchor)+":"+schedulerRefresh} day={toYmd(anchor)} tasks={projectTasks} availabilityContext={schedulerContext}
+        onOpenTask={h.onOpen} onChanged={()=>{setSchedulerPreview(null);refresh();}} onAvailabilityChoiceChanged={()=>setSchedulerPreview(null)} notify={notify} /></section>}
+      {mode === "all" && <ListView cards={shown} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} />}
+      {mode === "projects" && <TimelineView cards={shown} allTasks={projectTasks} sections={sections} today={today} onOpen={h.onOpen} onToggle={h.onToggle} run={run} statuses={statuses} notify={notify} onAddTask={project=>setDrawer({id:null,project})}/>}
       
       {isCal && view === "week" && <WeekView anchor={anchor} cards={scheduled} backlog={backlog} h={h} />}
       {isCal && view === "month" && <MonthView anchor={anchor} cards={scheduled} h={h} />}
@@ -309,8 +387,8 @@ export default function PlannerPage({ onChanged, notify, compact = false }: { on
         <TaskDrawer
           key={drawer.id ?? "new"}
           id={drawer.id}
+          defaultProject={drawer.project}
           defaultDate={isCal ? (view === "day" ? toYmd(anchor) : today) : ""}
-          cats={cats}
           sections={sections}
           statuses={statuses}
           onClose={() => setDrawer(null)}

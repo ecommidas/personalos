@@ -1,10 +1,12 @@
+import { useEffect, useState } from "react";
 import type { Day, Status } from "./api";
-import { fmtDuration, fmtTime } from "./format";
-import { api, errText } from "./api";
+import { fmtDuration } from "./format";
+import { api, errText, type ScheduleSession } from "./api";
 import { dailyInsights } from "./insights";
 import GoalChart from "./GoalChart";
 import TaskDashboard from "./TaskDashboard";
-import { ActivityBar, Donut, FocusWindows, TopSites } from "./widgets";
+import { ActivityBar, Donut, TopSites } from "./widgets";
+import { projectActivity } from "./projectDashboard";
 
 const STATE_LABEL = { running: "Đang theo dõi", paused: "Đã tạm dừng", stopped: "Đã dừng" } as const;
 
@@ -31,21 +33,39 @@ export default function Today({
   day: Day | null;
   isToday: boolean;
   onChanged: () => void;
-  goto: (p: "planner" | "rules") => void;
+  goto: (p: "planner" | "log") => void;
   notify: (m: string) => void;
 }) {
+  const [projectRanks, setProjectRanks] = useState<Record<string, number>>({});
+  const [dailySessions, setDailySessions] = useState<ScheduleSession[]|null>(null);
+  useEffect(() => { api.projectRanks().then(setProjectRanks).catch(() => setProjectRanks({})); }, []);
+  useEffect(() => {
+    let off = false;
+    setDailySessions(null);
+    if (!day) return;
+    api.scheduleSessions(day.date).then((rows) => { if (!off) setDailySessions(rows); }).catch(() => { if (!off) setDailySessions([]); });
+    return () => { off = true; };
+  }, [day?.date]);
   const state = status?.state ?? "running";
   const m = day?.metrics;
   const ins = day ? dailyInsights(day, isToday) : null;
-  const done = day ? day.tasks.filter((t) => t.done).length : 0;
+  const done = dailySessions?.filter(s=>s.done).length??0;
   const cmp = isToday ? "so với hôm qua (cùng giờ)" : "so với ngày trước";
 
-  const toggle = async (id: string, v: boolean) => {
-    try { await api.setTaskDone(id, v); onChanged(); } catch (e) { notify(errText(e)); }
+  const projectTimes = day ? projectActivity(day, projectRanks) : [];
+  const projectTimesByProject = projectTimes.filter((a) => a.name !== "Giải trí");
+  const toggleSession = async (id: string, v: boolean) => {
+    try {
+      await api.setScheduleSessionDone(id, v);
+      setDailySessions((current) => current?.map((s) => s.id === id ? { ...s, done: v } : s)??null);
+      onChanged();
+    } catch (e) { notify(errText(e)); }
   };
 
   return (
     <>
+      <TaskDashboard day={day} goto={goto} ranks={projectRanks} sessions={dailySessions} />
+
       <section className="cards">
         <div className="card">
           <span className="label">Thời gian hoạt động</span>
@@ -60,67 +80,34 @@ export default function Today({
         <div className="card">
           <span className="label">Kế hoạch</span>
           <span className="big">{day ? fmtDuration(day.planned_ms) : "…"}</span>
-          <span className="sub">{day && day.tasks.length > 0 ? `${done}/${day.tasks.length} việc đã xong` : "Chưa có việc nào"}</span>
+          <span className="sub">{dailySessions?.length ? `${done}/${dailySessions.length} việc đã xong` : "Chưa có việc nào"}</span>
         </div>
         <div className="card">
           <span className="label">Tiến độ mục tiêu</span>
           <span className="big">{day?.goal_percent != null ? `${Math.round(day.goal_percent)}%` : "—"}</span>
-          {day?.goal_percent != null ? (
-            <span className="progress" aria-hidden><i style={{ width: `${Math.min(100, day.goal_percent)}%` }} /></span>
-          ) : (
-            <button className="link left" onClick={() => goto("rules")}>Đặt thời gian cho từng chủ đề</button>
-          )}
+          {day?.goal_percent != null ? <span className="progress" aria-hidden><i style={{ width: `${Math.min(100, day.goal_percent)}%` }} /></span> : <button className="link left" onClick={() => goto("log")}>Mở phân loại hoạt động</button>}
         </div>
       </section>
 
-      <TaskDashboard day={day} goto={goto} />
-
-      <section className="panel">
-        <h2>Chỉ số hiệu quả</h2>
-        <div className="tiles">
-          <div className="tile" title="Phần thời gian tập trung nằm trong các phiên liên tục từ 25 phút trở lên (chen ngang dưới 1 phút được bỏ qua)">
-            <span className="label">Deep Work</span>
-            <b>{m ? fmtDuration(m.deep_ms) : "…"}</b>
-            <span className="sub">{m ? `${m.deep_sessions.length} phiên` : ""}</span>
-          </div>
-          <div className="tile" title="Tổng thời gian ở các nhóm loại “Xao nhãng”">
-            <span className="label">Xao nhãng</span>
-            <b>{m ? fmtDuration(m.distraction_ms) : "…"}</b>
-            <span className="sub">{m && m.total_ms > 0 ? `${Math.round((m.distraction_ms / m.total_ms) * 100)}% thời gian hoạt động` : ""}</span>
-          </div>
-          <div className="tile" title="Số lần chuyển sang nhóm việc khác giữa hai lần ghi nhận liên tiếp">
-            <span className="label">Đổi nhóm việc</span>
-            <b>{m ? `${m.switches} lần` : "…"}</b>
-            <span className="sub">{m?.switches_per_hour != null ? `${m.switches_per_hour.toFixed(1)} lần/giờ` : "Chưa đủ dữ liệu"}</span>
-          </div>
-          <div className="tile" title="Số đoạn liên tục ở nhóm loại “Có giá trị”; phiên đủ dài được tính là Deep Work">
-            <span className="label">Khung giờ tập trung</span>
-            <b>{m ? `${m.focus_runs.length} khung` : "…"}</b>
-            <span className="sub">{m ? `${m.focus_runs.filter((r) => r.deep).length} Deep Work` : ""}</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="panel">
-        <h2>Khung giờ tập trung trong ngày</h2>
-        {day ? <FocusWindows runs={day.metrics.focus_runs} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
-      </section>
-
-      <section className="row2">
+      <section className="row3">
         <div className="panel">
           <h2>Hoạt động trong ngày</h2>
-          {day ? <ActivityBar blocks={day.blocks} cats={day.by_category} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
+          {day ? <ActivityBar blocks={day.blocks} projects={projectTimes} dayStart={day.day_start_ms} dayEnd={day.day_end_ms} /> : <p className="empty">…</p>}
         </div>
         <div className="panel">
           <h2>Phân bổ thời gian</h2>
-          {day && day.total_ms > 0 ? <Donut items={day.by_category} total={day.total_ms} /> : <p className="empty">Chưa có dữ liệu.</p>}
+          {day && day.total_ms > 0 ? <Donut items={projectTimes.map((p) => ({ category_id: p.name, name: p.name, color: p.color, kind: "neutral", ms: p.ms }))} total={day.total_ms} /> : <p className="empty">Chưa có dữ liệu.</p>}
+        </div>
+        <div className="panel">
+          <h2>Thời gian theo Project</h2>
+          {projectTimesByProject.length ? <ul className="tasklist">{projectTimesByProject.map((a)=><li key={a.name}><span className="pv-name"><i style={{ background: a.color }} />{a.name}</span><small>{fmtDuration(a.ms)}</small></li>)}</ul> : <p className="empty">Chưa có dữ liệu Project.</p>}
         </div>
       </section>
 
       <section className="row3">
         <div className="panel">
           <h2>Progress</h2>
-          {day ? <GoalChart goals={day.goals} goGoals={() => goto("rules")} /> : <p className="empty">…</p>}
+          {day ? <GoalChart goals={day.goals} ranks={projectRanks} goGoals={() => goto("log")} /> : <p className="empty">…</p>}
         </div>
         <div className="panel insight">
           <h2>Nhận xét trong ngày</h2>
@@ -137,18 +124,18 @@ export default function Today({
         </div>
         <div className="panel">
           <div className="panel-head">
-            <h2>Ưu tiên trong ngày</h2>
+          <h2>Checklist</h2>
             <button className="link" onClick={() => goto("planner")}>Xem tất cả →</button>
           </div>
-          {day && day.tasks.length === 0 && <p className="empty">Chưa có việc nào. Thêm ở mục Kế hoạch.</p>}
+          {dailySessions?.length === 0 && <p className="empty">Chưa có phiên nào trong Daily.</p>}
           <ul className="tasklist">
-            {day?.tasks.slice(0, 5).map((t) => (
-              <li key={t.id} className={t.done ? "done" : ""}>
+            {dailySessions?.map((session) => (
+              <li key={session.id} className={session.done ? "done" : ""}>
                 <label>
-                  <input type="checkbox" checked={t.done} onChange={(e) => toggle(t.id, e.target.checked)} />
-                  <span className="ttl">{t.title}</span>
+                  <input type="checkbox" checked={session.done} onChange={(e) => toggleSession(session.id, e.target.checked)} />
+                  <span className="ttl">{session.tasks.map((task) => task.title).join(" · ") || session.title}</span>
                 </label>
-                <small>≈ {fmtDuration(t.est_minutes * 60000)}</small>
+                <small>{session.start_time}–{session.end_time}</small>
               </li>
             ))}
           </ul>

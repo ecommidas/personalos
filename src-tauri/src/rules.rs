@@ -24,6 +24,8 @@ pub struct RuleInput {
     pub mtype2: Option<String>,
     pub pattern2: Option<String>,
     pub category_id: String,
+    #[serde(default)]
+    pub project_name: Option<String>,
     pub enabled: Option<bool>,
 }
 
@@ -42,6 +44,7 @@ pub struct RuleDto {
     pub category_name: String,
     pub category_color: String,
     pub category_kind: String,
+    pub project_name: Option<String>,
     pub source: String,
     pub enabled: bool,
 }
@@ -66,6 +69,11 @@ fn validate(conn: &Connection, r: &RuleInput) -> Result<(), String> {
     if exists.is_none() {
         return Err("Nhóm công việc không tồn tại".into());
     }
+    if let Some(project) = r.project_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !crate::planner::list_sections_conn(conn)?.iter().any(|name| name == project) {
+            return Err("Project không tồn tại".into());
+        }
+    }
     Ok(())
 }
 
@@ -74,7 +82,7 @@ pub fn list_rules(sh: &Shared) -> Vec<RuleDto> {
     let mut out = Vec::new();
     let Ok(mut stmt) = conn.prepare(
         "SELECT r.id, r.name, r.priority, r.match_field, r.match_type, r.pattern, r.match_field2, r.match_type2, r.pattern2,
-                r.category_id, COALESCE(c.name,'(đã xóa)'), COALESCE(c.color,'#9aa7a3'), COALESCE(c.kind,'neutral'), r.source, r.enabled
+                r.category_id, COALESCE(c.name,'(đã xóa)'), COALESCE(c.color,'#9aa7a3'), COALESCE(c.kind,'neutral'), r.source, r.enabled, r.project_name
          FROM classification_rules r LEFT JOIN work_categories c ON c.id = r.category_id
          WHERE r.deleted=0 ORDER BY r.priority ASC, r.updated_at DESC, r.id ASC",
     ) else {
@@ -97,6 +105,7 @@ pub fn list_rules(sh: &Shared) -> Vec<RuleDto> {
             category_kind: r.get(12)?,
             source: r.get(13)?,
             enabled: r.get::<_, i64>(14)? != 0,
+            project_name: r.get(15)?,
         })
     });
     if let Ok(rows) = rows {
@@ -125,9 +134,9 @@ pub fn save_rule(sh: &Shared, input: RuleInput) -> Result<String, String> {
             let n = conn
                 .execute(
                     "UPDATE classification_rules SET name=?1, priority=?2, match_field=?3, match_type=?4, pattern=?5,
-                     match_field2=?6, match_type2=?7, pattern2=?8, category_id=?9, enabled=?10, updated_at=?11
-                     WHERE id=?12 AND deleted=0",
-                    params![name, r.priority, r.field, r.mtype, r.pattern, r.field2, r.mtype2, r.pattern2, r.category_id, enabled, now, id],
+                     match_field2=?6, match_type2=?7, pattern2=?8, category_id=?9, project_name=?10, enabled=?11, updated_at=?12
+                     WHERE id=?13 AND deleted=0",
+                    params![name, r.priority, r.field, r.mtype, r.pattern, r.field2, r.mtype2, r.pattern2, r.category_id, r.project_name, enabled, now, id],
                 )
                 .map_err(|e| e.to_string())?;
             if n == 0 {
@@ -138,9 +147,9 @@ pub fn save_rule(sh: &Shared, input: RuleInput) -> Result<String, String> {
         None => {
             let id = uuid::Uuid::new_v4().to_string();
             conn.execute(
-                "INSERT INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,match_field2,match_type2,pattern2,category_id,source,enabled,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'user',?12,?13,?13)",
-                params![id, sh.device_id, name, r.priority, r.field, r.mtype, r.pattern, r.field2, r.mtype2, r.pattern2, r.category_id, enabled, now],
+                "INSERT INTO classification_rules(id,device_id,name,priority,match_field,match_type,pattern,match_field2,match_type2,pattern2,category_id,project_name,source,enabled,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'user',?13,?14,?14)",
+                params![id, sh.device_id, name, r.priority, r.field, r.mtype, r.pattern, r.field2, r.mtype2, r.pattern2, r.category_id, r.project_name, enabled, now],
             )
             .map_err(|e| e.to_string())?;
             Ok(id)
@@ -169,6 +178,7 @@ pub fn set_rule_enabled(sh: &Shared, id: &str, enabled: bool) -> Result<(), Stri
 pub struct BulkInput {
     pub ids: Vec<String>,
     pub category_id: Option<String>,
+    pub project_name: Option<String>,
     pub priority: Option<i64>,
     pub enabled: Option<bool>,
     pub delete: Option<bool>,
@@ -197,9 +207,9 @@ pub fn bulk_update_rules(sh: &Shared, b: BulkInput) -> Result<String, String> {
             tx.execute("UPDATE classification_rules SET deleted=1, updated_at=?1 WHERE id=?2 AND deleted=0", params![now, id])
         } else {
             tx.execute(
-                "UPDATE classification_rules SET category_id=COALESCE(?1,category_id), priority=COALESCE(?2,priority),
-                 enabled=COALESCE(?3,enabled), updated_at=?4 WHERE id=?5 AND deleted=0",
-                params![b.category_id, b.priority, b.enabled.map(|e| e as i64), now, id],
+                "UPDATE classification_rules SET category_id=COALESCE(?1,category_id), project_name=COALESCE(?2,project_name), priority=COALESCE(?3,priority),
+                 enabled=COALESCE(?4,enabled), updated_at=?5 WHERE id=?6 AND deleted=0",
+                params![b.category_id, b.project_name, b.priority, b.enabled.map(|e| e as i64), now, id],
             )
         }
         .map_err(|e| e.to_string())?;
@@ -406,11 +416,15 @@ pub fn delete_category(sh: &Shared, id: &str, reassign_to: Option<String>) -> Re
         if to == id {
             return Err("Nhóm nhận không được trùng nhóm bị xóa".into());
         }
+        let exists:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM work_categories WHERE id=?1 AND deleted=0)",[to],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if !exists{return Err("Chủ đề nhận không tồn tại".into());}
+        crate::planner::replace_project_topic(&conn,id,Some(to),now)?;
         conn.execute("UPDATE classification_rules SET category_id=?1, updated_at=?2 WHERE category_id=?3 AND deleted=0", params![to, now, id])
             .map_err(|e| e.to_string())?;
         conn.execute("UPDATE activity_classifications SET category_id=?1, updated_at=?2 WHERE category_id=?3", params![to, now, id])
             .map_err(|e| e.to_string())?;
     } else {
+        crate::planner::replace_project_topic(&conn,id,None,now)?;
         conn.execute("UPDATE classification_rules SET deleted=1, updated_at=?1 WHERE category_id=?2", params![now, id])
             .map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM activity_classifications WHERE category_id=?1", params![id])
@@ -457,6 +471,7 @@ pub fn export_rules(sh: &Shared) -> String {
             mtype2: r.mtype2,
             pattern2: r.pattern2,
             category_id: r.category_id,
+            project_name: r.project_name,
             enabled: Some(r.enabled),
         })
         .collect();

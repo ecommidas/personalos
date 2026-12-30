@@ -12,7 +12,7 @@
  * Cron mỗi phút: gửi thông báo cho việc đến giờ nhắc (xem reminders.ts).
  */
 
-import { applyReminders, getSettings, notifyAll, putSettings, rebuildReminders, runScheduled, validTime, validTimeZone } from "./reminders";
+import { applyReminders, applyScheduleReminders, getSettings, notifyAll, putSettings, rebuildReminders, runScheduled, validTime, validTimeZone } from "./reminders";
 import { b64u } from "./webpush";
 
 export interface Env {
@@ -26,7 +26,7 @@ export interface Env {
   ALLOW_LOCAL_PUSH?: string;
 }
 
-const KINDS = new Set(["task", "task_item", "category", "goal", "routine_template", "routine_occurrence", "daily_event", "setting"]);
+const KINDS = new Set(["task", "task_item", "category", "goal", "routine_template", "routine_occurrence", "daily_event", "schedule_session", "setting"]);
 const MAX_PUSH = 100;
 const MAX_PULL = 200;
 const MAX_BODY = 1_000_000; // byte
@@ -131,6 +131,7 @@ async function handlePush(req: Request, env: Env): Promise<Response> {
     // Cập nhật giờ nhắc cho các việc vừa nhận; lỗi ở đây không được làm hỏng việc đồng bộ.
     try {
       await applyReminders(env, valid.filter((v, i) => v.rec.kind === "task" && (out[i].meta.changes ?? 0) > 0).map((v) => ({ id: v.rec.id, deleted: v.rec.deleted, payload: v.rec.payload })));
+      await applyScheduleReminders(env, valid.filter((v, i) => v.rec.kind === "schedule_session" && (out[i].meta.changes ?? 0) > 0).map((v) => ({ id: v.rec.id, deleted: v.rec.deleted, payload: v.rec.payload })));
     } catch (e) { console.error("applyReminders", e); }
   }
   return json({ results, rev: await currentRev(env), server_time: now });

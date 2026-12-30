@@ -1,56 +1,52 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEventInput, type DailyEvent } from "./api";
+import { useEffect, useState } from "react";
+import "./daily-agenda.css";
+import { api, errText, type ActivityColor, type Routine, type TaskCard, type DailyEvent, type ScheduleSession } from "./api";
+import { type AvailabilityConfig } from "./availabilityDaily";
+import { availabilityInputs, availabilityMeta, availabilityOptionLabel, groupAvailabilityEvents, isAvailabilityEvent } from "./availabilityEvents";
+import { activityColors } from "./availabilityImport";
+import { getPalette } from "../shared/palette";
 
 const DAYS: [number,string][] = [[1,"T2"],[2,"T3"],[3,"T4"],[4,"T5"],[5,"T6"],[6,"T7"],[7,"CN"]];
-const COLORS: {key: Exclude<ActivityColor,"">; label:string; hex:string}[] = [
-  {key:"blue",label:"Học tập",hex:"#dcecff"},
-  {key:"red",label:"Công việc",hex:"#f8dfe1"},
-  {key:"green",label:"Đời sống",hex:"#dff1e4"},
-  {key:"white",label:"Giá trị",hex:"#f2f3f4"},
-  {key:"yellow",label:"Gia đình",hex:"#fff0c9"},
-];
+const COLORS = activityColors;
 const colorInfo = (key: ActivityColor) => COLORS.find(c=>c.key===key);
-type TimedBlock = { key:string; top:number; height:number };
-function assignOverlapLanes<T extends TimedBlock>(items:T[]):(T & {lane:number;lanes:number})[]{
-  const sorted=[...items].sort((a,b)=>a.top-b.top||a.key.localeCompare(b.key));
-  const result=new Map<string,T & {lane:number;lanes:number}>();
-  let cluster:T[]=[];let clusterEnd=-Infinity;
-  const flush=()=>{
-    if(!cluster.length)return;
-    const ends:number[]=[];const assigned:{item:T;lane:number}[]=[];
-    for(const item of cluster){let lane=ends.findIndex(end=>end<=item.top);if(lane<0)lane=ends.length;ends[lane]=item.top+Math.max(1,item.height);assigned.push({item,lane});}
-    const lanes=Math.max(1,ends.length);
-    for(const x of assigned)result.set(x.item.key,{...x.item,lane:x.lane,lanes});
-    cluster=[];clusterEnd=-Infinity;
-  };
-  for(const item of sorted){if(cluster.length&&item.top>=clusterEnd)flush();cluster.push(item);clusterEnd=Math.max(clusterEnd,item.top+Math.max(1,item.height));}
-  flush();return sorted.map(x=>result.get(x.key)!);
+const validClock=(value:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+function Time24({value,onChange,...rest}:{value:string;onChange:(value:string)=>void;"aria-label"?:string;className?:string;onBlur?:()=>void}){
+  return <input type="text" inputMode="numeric" autoComplete="off" maxLength={5} placeholder="HH:MM" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" value={value} onChange={e=>onChange(e.target.value)} {...rest}/>;
+}
+function ReminderInput({value,onChange,onCommit,compact=false}:{value:string;onChange:(value:string)=>void;onCommit?:(value:string)=>void;compact?:boolean}){
+  const mode=value===""?"":value.startsWith("before:")?value:"at";
+  return <span className={compact?"daily-reminder-control compact":"daily-reminder-control"}>
+    <select aria-label="Loại nhắc trên iPhone" value={mode} onChange={e=>{const next=e.target.value==="at"?"09:00":e.target.value;onChange(next);onCommit?.(next);}}>
+      <option value="">Không nhắc</option><option value="at">Giờ cụ thể</option>
+      <option value="before:60">1 giờ trước</option><option value="before:15">15 phút trước</option><option value="before:5">5 phút trước</option>
+    </select>
+    {mode==="at"&&<Time24 aria-label="Nhắc trên iPhone lúc (24 giờ)" value={value} onChange={onChange} onBlur={()=>onCommit?.(value)}/>}
+  </span>;
 }
 type Draft = { id?: string; title: string; start_time: string; duration_minutes: number; weekdays: number[]; project_task_id: string; color_key: ActivityColor };
 const fresh = (): Draft => ({ title:"",start_time:"07:00",duration_minutes:30,weekdays:[1,2,3,4,5,6,7],project_task_id:"",color_key:"blue" });
-type ImportRow = {start_time:string;end_time:string;title:string;details:string;line:number};
-const parseClock=(s:string):string|null=>{const m=s.trim().match(/^(\d{1,2})(?::|h)(\d{1,2})?$/i);if(!m)return null;const h=Number(m[1]),n=Number(m[2]??0);if(h>23||n>59)return null;return String(h).padStart(2,"0")+":"+String(n).padStart(2,"0");};
-const splitCsv=(line:string,sep:string)=>{const out:string[]=[];let cur="",q=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'&&line[i+1]==='"'&&q){cur+='"';i++;}else if(ch==='"'){q=!q;}else if(ch===sep&&!q){out.push(cur.trim());cur="";}else cur+=ch;}out.push(cur.trim());return out;};
-const parseImport=(raw:string):ImportRow[]=>raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).flatMap((line,i)=>{const cols=splitCsv(line,line.includes("\t")?"\t":",");if(i===0&&/^(thời gian|time)$/i.test(cols[0]??""))return [];const range=(cols[0]??"").match(/^(.+?)\s*-\s*(.+)$/);if(cols.length>=3&&range){const a=parseClock(range[1]),b=parseClock(range[2]);if(a&&b)return [{start_time:a,end_time:b,title:cols[1]??"",details:cols.slice(2).join(", "),line:i+1}];}const m=line.match(/^(\d{1,2}(?::|h)\d{0,2})\s*-\s*(\d{1,2}(?::|h)\d{0,2})\s*:\s*(.+?)\s*:\s*(.+)$/i);if(m){const a=parseClock(m[1]),b=parseClock(m[2]);if(a&&b)return [{start_time:a,end_time:b,title:m[3].trim(),details:m[4].trim(),line:i+1}];}return [];});
-export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenTask, onToggleTask, onChanged, notify }: {
-  day:string; tasks:TaskCard[]; dayTasks:TaskCard[]; backlog:TaskCard[];
-  onOpenTask:(id:string)=>void; onToggleTask:(id:string,done:boolean)=>void;
+export default function RoutineCalendar({ day, tasks, availabilityContext, onOpenTask, onChanged, onAvailabilityChoiceChanged, notify }: {
+  day:string; tasks:TaskCard[];
+  availabilityContext:"home"|"outside"|"";
+  onOpenTask:(id:string)=>void;
   onChanged:()=>void; notify:(message:string)=>void;
+  onAvailabilityChoiceChanged?:()=>void;
 }) {
   const [rows,setRows]=useState<Routine[]>([]);
   const [events,setEvents]=useState<DailyEvent[]>([]);
-  const [importProject,setImportProject]=useState("");
-  const [importColor,setImportColor]=useState<Exclude<ActivityColor,"">>("blue");
+  const [scheduleSessions,setScheduleSessions]=useState<ScheduleSession[]>([]);
+  const [choices,setChoices]=useState<Record<string,string>>({});
+  const [sessionDraft,setSessionDraft]=useState<{id:string;start_time:string;end_time:string;reminder_time:string;outcome:string}|null>(null);
+  const [savingSession,setSavingSession]=useState(false);
+  const [manualDraft,setManualDraft]=useState<{task_id:string;start_time:string;end_time:string;reminder_time:string;repeat:"none"|"daily"|"weekly"|"monthly"}|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [content,setContent]=useState<Record<string,{title:string;url:string;notes:string;color:ActivityColor}>>({});
   const [expanded,setExpanded]=useState<string|null>(null);
-  const [importOpen,setImportOpen]=useState(false);
-  const [importText,setImportText]=useState("");
   const [importing,setImporting]=useState(false);
   const [eventDraft,setEventDraft]=useState<DailyEvent|null>(null);
   const load=async()=>{
     try{
-      const [next,oneOff]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day)]);setRows(next);setEvents(oneOff);
+      const [next,oneOff,scheduled]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day),api.scheduleSessions(day)]);setRows(next);setEvents(oneOff);setScheduleSessions(scheduled);
       setContent(Object.fromEntries(next.map(r=>[r.id,{title:r.content_title,url:r.content_url,notes:r.notes,color:r.color_override}])));
     }catch(e){notify(errText(e));}
   };
@@ -80,51 +76,76 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
     catch(e){notify(errText(e));}
   };
   const doImport=async()=>{
-    const parsed=parseImport(importText);
-    if(!parsed.length){notify("Không đọc được dòng nào. Dùng: Thời gian, Công việc, Chi tiết.");return;}
-    const invalid=parsed.filter(x=>!x.title.trim()||x.start_time>=x.end_time);
-    if(invalid.length){notify("Dòng không hợp lệ: "+invalid.map(x=>x.line).join(", "));return;}
-    const payload:DailyEventInput[]=parsed.map(x=>({day,start_time:x.start_time,end_time:x.end_time,title:x.title,details:x.details,project_task_id:importProject||null,color_key:importColor,done:false}));
-    setImporting(true);try{const count=await api.importDailyEvents(payload);setImportText("");setImportOpen(false);await load();onChanged();notify("Đã nhập "+count+" Daily Event");}
-    catch(e){notify("Import thất bại; không lưu dở dữ liệu: "+errText(e));}finally{setImporting(false);}
+    setImporting(true);try{
+      const config=JSON.parse(await api.availabilityConfig()) as AvailabilityConfig;
+      const inputs=await availabilityInputs(config,day);
+      if(!inputs.length){notify("Chưa có lịch sinh hoạt áp dụng cho ngày này.");return;}
+      const count=await api.syncAvailabilityDaily(day,inputs);
+      await load();onChanged();notify("Đã cập nhật "+count+" khoảng lịch sinh hoạt vào Daily.");
+    }catch(e){notify("Import thất bại: "+errText(e));}finally{setImporting(false);}
   };
-  const startHour=6,endHour=23,pxPerMinute=1.6;
-  const today=new Date();
-  const isToday=day===today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
-  const nowTop=(today.getHours()*60+today.getMinutes()-startHour*60)*pxPerMinute;
-  const ticks=useMemo(()=>Array.from({length:(endHour-startHour)*2+1},(_,i)=>({minute:i*30,label:String(startHour+Math.floor(i/2)).padStart(2,"0")+":"+(i%2?"30":"00")})),[]);
+  const startHour=0,endHour=24,pxPerMinute=1.6;
   const rawTimed=rows.map(r=>{
     const [h,m]=r.start_time.split(":").map(Number);
     const top=(h*60+m-startHour*60)*pxPerMinute;
     const color=content[r.id]?.color||r.color_key;
     return {...r,top,height:r.duration_minutes*pxPerMinute,color,key:"r:"+r.id,kind:"routine" as const};
   }).filter(r=>r.top+r.height>0&&r.top<(endHour-startHour)*60*pxPerMinute+120);
-  const rawEvents=events.map(ev=>{
+  const rawSchedules=scheduleSessions.map(session=>{
+    const [h,m]=session.start_time.split(":").map(Number),[eh,em]=session.end_time.split(":").map(Number);
+    const linked=session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)).filter(Boolean);
+    const color=getPalette().colors[linked[0]?.work_category??"reactive"];
+    return {...session,top:(h*60+m-startHour*60)*pxPerMinute,height:Math.max(session.duration_minutes*pxPerMinute,42),color,key:"s:"+session.id,kind:"schedule" as const};
+  }).filter(s=>s.top+s.height>0&&s.top<(endHour-startHour)*60*pxPerMinute+120);
+  const groups=groupAvailabilityEvents(events);
+  const groupKey=(e:DailyEvent)=>e.day+":"+e.start_time+":"+e.end_time;
+  const alternatives=new Map<string,DailyEvent[]>();
+  const visible=groups.map(group=>{
+    if(group.length<2)return group[0];
+    const key=groupKey(group[0]); const selected=choices[key]??localStorage.getItem("daily-choice:"+key);
+    const current=group.find(e=>e.id===selected)??group.find(e=>availabilityMeta(e.details)?.condition===(availabilityContext||"home"))??group[0];
+    alternatives.set(current.id,group);return current;
+  });
+  const selectAlternative=(e:DailyEvent,id:string)=>{
+    const key=groupKey(e);localStorage.setItem("daily-choice:"+key,id);setChoices(c=>({...c,[key]:id}));onAvailabilityChoiceChanged?.();
+  };
+  const rawEvents=visible.map(ev=>{
     const [h,m]=ev.start_time.split(":").map(Number),[eh,em]=ev.end_time.split(":").map(Number);
     return {...ev,top:(h*60+m-startHour*60)*pxPerMinute,height:(eh*60+em-h*60-m)*pxPerMinute,key:"e:"+ev.id,kind:"event" as const};
-  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);  const laneItems=assignOverlapLanes([...rawTimed,...rawEvents]);
-  const laneByKey=new Map(laneItems.map(x=>[x.key,x]));
-  const laneStyle=(key:string)=>{const x=laneByKey.get(key);if(!x)return {left:132,width:"calc(100% - 138px)"};return {left:"calc(132px + (100% - 138px) * "+(x.lane/x.lanes)+")",width:"calc((100% - 138px) / "+x.lanes+")"};};
+  }).filter(e=>e.top+e.height>0&&e.top<(endHour-startHour)*60*pxPerMinute+120);
+  const agendaOrder=(top:number)=>Math.round(top/pxPerMinute);
   const categoryColumn=(color:ActivityColor)=>Math.max(1,COLORS.findIndex(x=>x.key===color)+1);
   const dayLabel=new Date(day+"T00:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
+  const projectOptions=tasks.filter(t=>t.section&&!t.done&&(!t.start_date||t.start_date<=day)&&(!t.due_date||t.due_date>=day));
+  const addManualSession=async()=>{
+    if(!manualDraft?.task_id)return;
+    try{const ids=await api.createManualScheduleSession(manualDraft.task_id,day,manualDraft.start_time,manualDraft.end_time,manualDraft.repeat);if(manualDraft.reminder_time)for(const id of ids)await api.setScheduleSessionReminder(id,manualDraft.reminder_time);setManualDraft(null);await load();onChanged();notify(ids.length>1?`Đã xếp ${ids.length} phiên Daily`:"Đã xếp task từ Project vào Daily");}
+    catch(e){notify(errText(e));}
+  };
   return <section className="daily-agenda">
     <header className="daily-agenda-head">
       <div><h3>{dayLabel}</h3><small>Daily · Lịch theo khung giờ</small></div>
       <div className="daily-actions">
-        <button onClick={()=>{setDraft(fresh());}}>+ Routine</button>
-        <button onClick={()=>setImportOpen(v=>!v)}>⇧ Import Daily</button>
+        <button onClick={()=>setManualDraft(manualDraft?null:{task_id:"",start_time:"07:00",end_time:"07:30",reminder_time:"",repeat:"none"})}>＋ Import Task</button>
       </div>
     </header>
+    {manualDraft&&<div className="routine-editor daily-manual-session">
+      <b>Import Task từ Project</b>
+      <div className="daily-manual-fields"><label>Task<select value={manualDraft.task_id} onChange={e=>{const task=projectOptions.find(t=>t.id===e.target.value);setManualDraft({...manualDraft,task_id:e.target.value,reminder_time:task?.remind_time??"",repeat:"none"});}}><option value="">Chọn task còn mở…</option>{projectOptions.map(t=><option key={t.id} value={t.id}>{t.section} · {t.title}</option>)}</select></label><label>Bắt đầu<Time24 value={manualDraft.start_time} onChange={value=>setManualDraft({...manualDraft,start_time:value})}/></label><label>Kết thúc<Time24 value={manualDraft.end_time} onChange={value=>setManualDraft({...manualDraft,end_time:value})}/></label><label>Nhắc trên iPhone<ReminderInput value={manualDraft.reminder_time} onChange={value=>setManualDraft({...manualDraft,reminder_time:value})}/></label>{projectOptions.find(t=>t.id===manualDraft.task_id)?.due_date&&<label>Lặp lại<select value={manualDraft.repeat} onChange={e=>setManualDraft({...manualDraft,repeat:e.target.value as typeof manualDraft.repeat})}><option value="none">Không lặp</option><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option></select></label>}</div>
+      {manualDraft.repeat!=="none"&&<small>Daily sẽ tạo trước các phiên cùng giờ đến hết ngày Hoàn thành trước của task Project.</small>}
+      {projectOptions.length===0&&<small>Chưa có task Project còn mở để xếp.</small>}
+      <div className="daily-event-links"><button className="primary" disabled={!manualDraft.task_id||!validClock(manualDraft.start_time)||!validClock(manualDraft.end_time)||manualDraft.start_time>=manualDraft.end_time||(manualDraft.reminder_time!==""&&!manualDraft.reminder_time.startsWith("before:")&&!validClock(manualDraft.reminder_time))} onClick={addManualSession}>Xếp vào Daily</button><button onClick={()=>setManualDraft(null)}>Hủy</button></div>
+    </div>}
     <div className="daily-color-legend">{COLORS.map(c=><span key={c.key}><i style={{background:c.hex}}/>{c.label}</span>)}</div>
     <div className="daily-category-columns">{COLORS.map(c=><b key={c.key}>{c.label}</b>)}</div>
     {eventDraft&&<div className="routine-editor daily-event-editor">
       <b>Chỉnh sửa hoạt động</b>
       <div className="routine-fields">
         <label>Công việc<input value={eventDraft.title} onChange={e=>setEventDraft({...eventDraft,title:e.target.value})}/></label>
-        <label>Bắt đầu<input type="time" value={eventDraft.start_time} onChange={e=>setEventDraft({...eventDraft,start_time:e.target.value})}/></label>
-        <label>Kết thúc<input type="time" value={eventDraft.end_time} onChange={e=>setEventDraft({...eventDraft,end_time:e.target.value})}/></label>
+        <label>Bắt đầu<Time24 value={eventDraft.start_time} onChange={value=>setEventDraft({...eventDraft,start_time:value})}/></label>
+        <label>Kết thúc<input type="text" inputMode="numeric" maxLength={5} placeholder="HH:MM" value={eventDraft.end_time} onChange={e=>setEventDraft({...eventDraft,end_time:e.target.value})}/></label>
       </div>
-      <label>Chi tiết<textarea rows={2} value={eventDraft.details} onChange={e=>setEventDraft({...eventDraft,details:e.target.value})}/></label>
+      {!isAvailabilityEvent(eventDraft)&&<label>Chi tiết<textarea rows={2} value={eventDraft.details} onChange={e=>setEventDraft({...eventDraft,details:e.target.value})}/></label>}
       <div className="routine-fields">
         <label>Nhóm màu<select value={eventDraft.color_key} onChange={e=>setEventDraft({...eventDraft,color_key:e.target.value as ActivityColor})}>{COLORS.map(x=><option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
         <label>Project Task<select value={eventDraft.project_task_id??""} onChange={e=>setEventDraft({...eventDraft,project_task_id:e.target.value||null})}><option value="">Không liên kết</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.section?t.section+" · ":""}{t.title}</option>)}</select></label>
@@ -135,7 +156,7 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
       <small>Áp dụng từ ngày đang xem: <b>{day}</b>. Khi sửa Routine cũ, hệ thống tạo phiên bản mới từ ngày này và giữ nguyên lịch sử trước đó.</small>
       <label>Tên hoạt động<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})} placeholder="Ví dụ: IELTS – Shadowing"/></label>
       <div className="routine-fields">
-        <label>Giờ bắt đầu<input type="time" value={draft.start_time} onChange={e=>setDraft({...draft,start_time:e.target.value})}/></label>
+        <label>Giờ bắt đầu<Time24 value={draft.start_time} onChange={value=>setDraft({...draft,start_time:value})}/></label>
         <label>Thời lượng (phút)<input type="number" min={1} max={1440} value={draft.duration_minutes} onChange={e=>setDraft({...draft,duration_minutes:Math.max(1,Number(e.target.value)||1)})}/></label>
         <label>Project Task<select value={draft.project_task_id} onChange={e=>setDraft({...draft,project_task_id:e.target.value})}><option value="">Không liên kết</option>
           {tasks.map(t=><option key={t.id} value={t.id}>{t.section?t.section+" · ":""}{t.title}</option>)}</select></label>
@@ -144,27 +165,12 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
       <div className="routine-days">{DAYS.map(([n,l])=><button type="button" key={n} className={draft.weekdays.includes(n)?"chipbtn on":"chipbtn"} onClick={()=>setDraft({...draft,weekdays:draft.weekdays.includes(n)?draft.weekdays.filter(x=>x!==n):[...draft.weekdays,n]})}>{l}</button>)}</div>
       <div className="routine-actions"><button className="primary" disabled={!draft.title.trim()||!draft.weekdays.length} onClick={saveTemplate}>Lưu lịch</button><button onClick={()=>setDraft(null)}>Hủy</button></div>
     </div>}
-    {importOpen&&<div className="daily-import">
-      <b>Import Daily – lịch một lần cho ngày {day}</b>
-      <small>CSV/TXT: Thời gian, Công việc, Chi tiết. Ví dụ: 07:20-08:00, Nghe IELTS, BBC 6 Minute English: https://...</small>
-      <label className="daily-file-import">Chọn file CSV/TXT<input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={async e=>{const file=e.target.files?.[0];if(file){try{setImportText(await file.text());}catch{notify("Không đọc được file");}}}}/></label>
-      <textarea rows={6} value={importText} onChange={e=>setImportText(e.target.value)} placeholder={"Thời gian,Công việc,Chi tiết\n07:20-08:00,Nghe IELTS,BBC 6 Minute English: https://example.com/audio\n09:00-10:00,Story Factory,Viết chương 1"}/>
-      <div className="routine-fields">
-        <label>Nhóm màu<select value={importColor} onChange={e=>setImportColor(e.target.value as Exclude<ActivityColor,"">)}>{COLORS.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
-        <label>Project Task (tùy chọn)<select value={importProject} onChange={e=>setImportProject(e.target.value)}><option value="">Không liên kết</option>{tasks.map(x=><option key={x.id} value={x.id}>{x.section?x.section+" · ":""}{x.title}</option>)}</select></label>
-      </div>
-      <div className="daily-import-preview"><b>Xem trước</b>{parseImport(importText).slice(0,10).map((x,i)=><div key={i}><span>{x.start_time}–{x.end_time}</span><strong>{x.title}</strong><span>{x.details}</span></div>)}</div>
-      <div className="daily-import-actions"><span>{parseImport(importText).length} dòng · {day}</span><button disabled={importing||!importText.trim()} className="primary" onClick={doImport}>{importing?"Đang nhập…":"Xác nhận import"}</button><button onClick={()=>setImportOpen(false)}>Đóng</button></div>
-    </div>}
     <div className="daily-timeline-scroll">
-      <div className="daily-timeline" style={{height:(endHour-startHour)*60*pxPerMinute}}>
-        <div className="daily-hour-labels">{ticks.map(t=><div key={t.minute} style={{top:t.minute*pxPerMinute}}>{t.label}</div>)}</div>
-        <div className="daily-hour-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*pxPerMinute}}/>)}</div>
-        <div className="daily-category-grid" aria-hidden="true"><i/><i/><i/><i/><i/></div>
-        {isToday&&nowTop>=0&&nowTop<((endHour-startHour)*60*pxPerMinute)&&<div className="daily-now-line" style={{top:nowTop}}/>}
+      <div className="daily-agenda-list">
         {rawTimed.map(r=>{
           const info=colorInfo(r.color);
-          return <article key={r.id} className={"daily-event "+(r.done?"done":"")} style={{top:r.top,height:r.height,background:info?.hex??"#edf0ef",...laneStyle(r.key)}} onDoubleClick={()=>editTemplate(r)} title="Nhấp đúp để sửa Routine">
+          return <article key={r.id} className={"daily-event daily-routine-card "+(r.done?"done":"")} style={{order:agendaOrder(r.top),borderLeftColor:info?.hex??"#879b91"}} onDoubleClick={()=>editTemplate(r)} title="Routine">
+            <span className="daily-agenda-time">{r.start_time}</span>
             <label className="daily-event-check"><input type="checkbox" checked={r.done} onChange={e=>toggleDone(r,e.target.checked)}/></label>
             <button className="daily-event-main" style={{gridColumnStart:categoryColumn(r.color)}} onClick={()=>setExpanded(expanded===r.id?null:r.id)}>
               <b>{r.content_title||r.title}</b>
@@ -183,11 +189,62 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
             </div>}
           </article>;
         })}
+        {rawSchedules.map(session=>{
+          const editing=sessionDraft?.id===session.id;
+          const open=()=>setSessionDraft(editing?null:{id:session.id,start_time:session.start_time,end_time:session.end_time,reminder_time:session.reminder_time,outcome:session.outcome});
+          const save=async()=>{
+            if(!sessionDraft||sessionDraft.id!==session.id)return;
+            const d=sessionDraft;
+            if(!validClock(d.start_time)||!validClock(d.end_time)||d.start_time>=d.end_time||
+              (d.reminder_time!==""&&!["before:60","before:15","before:5"].includes(d.reminder_time)&&!validClock(d.reminder_time)))return;
+            setSavingSession(true);
+            try{
+              if(d.start_time!==session.start_time||d.end_time!==session.end_time)
+                await api.updateScheduleSessionTime(session.id,d.start_time,d.end_time);
+              if(d.reminder_time!==session.reminder_time)
+                await api.setScheduleSessionReminder(session.id,d.reminder_time);
+              if(d.outcome!==session.outcome)
+                await api.updateScheduleSessionNotes(session.id,d.outcome,session.notes,session.followup_task_id);
+              setSessionDraft(null);await load();onChanged();notify("Đã lưu phiên Daily");
+            }catch(e){notify(errText(e));await load();}finally{setSavingSession(false);}
+          };
+          const color=getPalette().colors[session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive"];
+          return <article key={session.id} className={"daily-event daily-schedule-card work-"+(session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive")+" "+(session.done?"done ":"")+(editing?"expanded":"")} style={{order:agendaOrder(session.top),borderLeftColor:color}}>
+            <div className="daily-agenda-row">
+              <label className="daily-event-check"><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
+              <button className="daily-agenda-toggle" aria-expanded={editing} onClick={open}>
+                <span className="daily-agenda-time">{session.start_time}–{session.end_time}</span>
+                <b>{session.tasks.map(t=>t.title).join(" · ")||session.title}</b><span aria-hidden="true">{editing?"⌃":"⌄"}</span>
+              </button>
+            </div>
+            {editing&&sessionDraft&&<div className="daily-agenda-detail">
+              <div className="daily-agenda-fields">
+                <label>Bắt đầu<Time24 value={sessionDraft.start_time} onChange={value=>setSessionDraft({...sessionDraft,start_time:value})}/></label>
+                <label>Kết thúc<Time24 value={sessionDraft.end_time} onChange={value=>setSessionDraft({...sessionDraft,end_time:value})}/></label>
+                <label>Nhắc trên iPhone<ReminderInput value={sessionDraft.reminder_time} onChange={value=>setSessionDraft({...sessionDraft,reminder_time:value})}/></label>
+              </div>
+              <label>Kết quả<textarea rows={3} value={sessionDraft.outcome} onChange={e=>setSessionDraft({...sessionDraft,outcome:e.target.value})} placeholder="Nhập kết quả của phiên làm việc…"/></label>
+              <div className="daily-event-links">
+                <button className="primary" disabled={savingSession||!validClock(sessionDraft.start_time)||!validClock(sessionDraft.end_time)||sessionDraft.start_time>=sessionDraft.end_time||(sessionDraft.reminder_time!==""&&!["before:60","before:15","before:5"].includes(sessionDraft.reminder_time)&&!validClock(sessionDraft.reminder_time))} onClick={save}>Lưu</button>
+                <button disabled={savingSession} onClick={()=>setSessionDraft(null)}>Hủy</button>
+              </div>
+            </div>}
+          </article>;
+        })}
         {rawEvents.map(ev=>{
           const info=colorInfo(ev.color_key);
-          return <article key={ev.id} className={"daily-event "+(ev.done?"done":"")} style={{top:ev.top,height:ev.height,background:info?.hex??"#edf0ef",...laneStyle("e:"+ev.id)}} onDoubleClick={()=>setEventDraft(ev)} title="Nhấp đúp để sửa hoạt động">
-            <label className="daily-event-check"><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
-            <div className="daily-event-main" style={{gridColumnStart:categoryColumn(ev.color_key)}}><b>{ev.title}</b><small>{ev.details}</small>{ev.details.match(/https?:\/\/[^\s]+/)&&<a href={ev.details.match(/https?:\/\/[^\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</div>
+          const meta=isAvailabilityEvent(ev)?availabilityMeta(ev.details):null;
+          const options=alternatives.get(ev.id);
+          return <article key={ev.id} className={"daily-event daily-oneoff-card "+(ev.done?"done":"")} style={{order:agendaOrder(ev.top),borderLeftColor:info?.hex??"#879b91"}} onDoubleClick={()=>setEventDraft(ev)} title="Daily Event">
+            <span className="daily-agenda-time">{ev.start_time}–{ev.end_time}</span>
+            <label className="daily-event-check" onDoubleClick={e=>e.stopPropagation()}><input type="checkbox" checked={ev.done} onChange={async e=>{try{await api.setDailyEventDone(ev.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
+            <div className="daily-event-main" style={{gridColumnStart:categoryColumn(ev.color_key),...(meta?{gridColumnEnd:6}:{})}}>
+              <b>{ev.title}</b>
+              {!meta&&<><small>{ev.details}</small>{ev.details.match(/https?:\/\/[^\s]+/)&&<a href={ev.details.match(/https?:\/\/[^\s]+/)![0].replace(/[),.;]+$/,"")} target="_blank" rel="noreferrer">Mở tài liệu / audio ↗</a>}</>}
+              {options&&<select aria-label="Chọn ngữ cảnh cho khung giờ" value={ev.id} onDoubleClick={e=>e.stopPropagation()} onChange={e=>selectAlternative(ev,e.target.value)}>
+                {options.map(o=><option key={o.id} value={o.id}>{availabilityOptionLabel(availabilityMeta(o.details)!)}</option>)}
+              </select>}
+            </div>
             {ev.project_task_id&&<button className="daily-event-edit" onClick={()=>onOpenTask(ev.project_task_id!)}>Project ↗</button>}
             <button className="daily-event-edit" onClick={async()=>{if(!confirm("Xóa hoạt động này khỏi Daily?"))return;try{await api.deleteDailyEvent(ev.id);await load();onChanged();}catch(err){notify(errText(err));}}}>×</button>
           </article>;
@@ -195,14 +252,5 @@ export default function RoutineCalendar({ day, tasks, dayTasks, backlog, onOpenT
 
       </div>
     </div>
-    <section className="daily-unscheduled">
-      <h4>Việc trong ngày chưa xếp giờ ({dayTasks.length})</h4>
-      {dayTasks.length===0?<small>Chưa có Task lên lịch ngày này.</small>:dayTasks.map(t=><article key={t.id} className="daily-task-card" onClick={()=>onOpenTask(t.id)}>
-        <input type="checkbox" checked={t.done} onClick={e=>e.stopPropagation()} onChange={e=>onToggleTask(t.id,e.target.checked)}/>
-        <span>{t.title}</span><small>{t.est_minutes} phút</small>
-      </article>)}
-      <h4>Backlog ({backlog.length})</h4>
-      {backlog.slice(0,20).map(t=><article key={t.id} className="daily-task-card" onClick={()=>onOpenTask(t.id)}><span>{t.title}</span><small>{t.est_minutes} phút</small></article>)}
-    </section>
   </section>;
 }

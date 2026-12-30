@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Day, type TaskCard } from "./api";
+import { api, type Day, type ScheduleSession, type TaskCard } from "./api";
 import { addDays, fromYmd, startOfWeek, toYmd } from "./dates";
 import { deadlineOf, STATUS_LABEL } from "./flow";
 import { fmtDuration } from "./format";
+import { projectActivity, projectPlan } from "./projectDashboard";
 
-/** Bảng công việc trong trang Hôm nay: việc trong ngày, quá hạn, tiến độ tuần, kế hoạch so với thực tế. */
-export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p: "planner") => void }) {
+/** Bảng công việc trên Dashboard: việc trong ngày, quá hạn, tiến độ tuần, kế hoạch so với thực tế. */
+export default function TaskDashboard({ day, goto, ranks, sessions }: { day: Day | null; goto: (p: "planner") => void; ranks: Record<string, number>; sessions: ScheduleSession[] | null }) {
   const [tasks, setTasks] = useState<TaskCard[] | null>(null);
 
   // Tải lại mỗi khi dữ liệu ngày được làm mới (tick việc, đổi ngày xem...).
@@ -35,44 +36,16 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
     };
   }, [day, tasks]);
 
-  const plan = (day?.plan_vs_actual ?? []).filter((r) => r.planned_ms > 0 || r.actual_ms > 0).sort((a, b) => b.planned_ms - a.planned_ms).slice(0, 6);
+  const actual = day ? projectActivity(day, ranks) : [];
+  const plan = day ? projectPlan(sessions??[], actual, ranks).sort((a, b) => (ranks[a.name] ?? 5) - (ranks[b.name] ?? 5) || a.name.localeCompare(b.name, "vi")).slice(0, 6) : [];
   const w = stats?.week;
   const pct = (n: number) => (w && w.total > 0 ? (n / w.total) * 100 : 0);
 
   return (
     <>
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Công việc</h2>
-          <button className="link" onClick={() => goto("planner")}>Mở kế hoạch →</button>
-        </div>
-        <div className="tiles">
-          <div className="tile" title="Việc có ngày lên lịch hoặc hạn hoàn thành rơi vào ngày đang xem">
-            <span className="label">Việc trong ngày</span>
-            <b>{stats ? `${stats.onDayDone}/${stats.onDay.length}` : "…"}</b>
-            <span className="sub">{stats ? (stats.onDay.length === 0 ? "Chưa có việc" : "đã xong") : ""}</span>
-          </div>
-          <div className="tile" title="Việc chưa xong có hạn (hoặc ngày lên lịch) trước ngày đang xem">
-            <span className="label">Quá hạn</span>
-            <b className={stats && stats.overdue.length > 0 ? "down" : ""}>{stats ? stats.overdue.length : "…"}</b>
-            <span className="sub">{stats && stats.overdue.length > 0 ? stats.overdue.slice(0, 2).map((t) => t.title).join(", ") : stats ? "Không có việc quá hạn" : ""}</span>
-          </div>
-          <div className="tile">
-            <span className="label">Đang làm</span>
-            <b>{stats ? stats.doing : "…"}</b>
-            <span className="sub">việc đang ở trạng thái “Đang làm”</span>
-          </div>
-          <div className="tile" title="Việc chưa xong, chưa có ngày lên lịch và chưa có hạn">
-            <span className="label">Chưa lên lịch</span>
-            <b>{stats ? stats.unscheduled : "…"}</b>
-            <span className="sub">việc chưa có ngày</span>
-          </div>
-        </div>
-      </section>
-
       <section className="row2 even">
         <div className="panel">
-          <h2>Tiến độ tuần này</h2>
+          <h2>Tiến độ tuần</h2>
           {!w || w.total === 0 ? (
             <p className="empty">Chưa có việc nào trong tuần này.</p>
           ) : (
@@ -94,18 +67,38 @@ export default function TaskDashboard({ day, goto }: { day: Day | null; goto: (p
         <div className="panel">
           <h2>Kế hoạch so với thực tế</h2>
           {plan.length === 0 ? (
-            <p className="empty">Chưa có thời gian ước lượng hay dữ liệu theo dõi.</p>
+            <p className="empty">Chưa có phiên Daily hoặc thời gian log theo Project.</p>
           ) : (
             <ul className="planvs">
-              {plan.map((r) => (
-                <li key={r.category_id ?? r.name}>
+              {plan.map((r) => {
+                const actualMs = actual.find((a) => a.name === r.name)?.ms ?? 0;
+                return <li key={r.name}>
                   <span className="pv-name"><i style={{ background: r.color }} />{r.name}</span>
-                  <span className="progress" aria-hidden><i style={{ width: `${r.planned_ms > 0 ? Math.min(100, (r.actual_ms / r.planned_ms) * 100) : 100}%`, background: r.color }} /></span>
-                  <small>{fmtDuration(r.actual_ms)} / {fmtDuration(r.planned_ms)}</small>
+                  <span className="progress" aria-hidden><i style={{ width: `${r.ms > 0 ? Math.min(100, (actualMs / r.ms) * 100) : 0}%`, background: r.color }} /></span>
+                  <small>{fmtDuration(actualMs)} / {fmtDuration(r.ms)}</small>
                 </li>
-              ))}
+              })}
             </ul>
           )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Công việc</h2>
+          <button className="link" onClick={() => goto("planner")}>Mở kế hoạch →</button>
+        </div>
+        <div className="tiles">
+          <div className="tile" title="Mỗi phiên đã xếp trong Daily được tính riêng">
+            <span className="label">Việc trong ngày</span><b>{sessions ? `${sessions.filter(s=>s.done).length}/${sessions.length}` : "…"}</b>
+            <span className="sub">{sessions ? (sessions.length === 0 ? "Chưa có việc" : "đã xong") : ""}</span>
+          </div>
+          <div className="tile" title="Việc chưa xong có hạn (hoặc ngày lên lịch) trước ngày đang xem">
+            <span className="label">Quá hạn</span><b className={stats && stats.overdue.length > 0 ? "down" : ""}>{stats ? stats.overdue.length : "…"}</b>
+            <span className="sub">{stats && stats.overdue.length > 0 ? stats.overdue.slice(0, 2).map((t) => t.title).join(", ") : stats ? "Không có việc quá hạn" : ""}</span>
+          </div>
+          <div className="tile"><span className="label">Đang làm</span><b>{stats ? stats.doing : "…"}</b><span className="sub">việc đang ở trạng thái “Đang làm”</span></div>
+          <div className="tile" title="Việc chưa xong, chưa có ngày lên lịch và chưa có hạn"><span className="label">Chưa lên lịch</span><b>{stats ? stats.unscheduled : "…"}</b><span className="sub">việc chưa có ngày</span></div>
         </div>
       </section>
     </>

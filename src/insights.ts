@@ -19,11 +19,13 @@ export function dailyInsights(day: Day, isToday: boolean): { items: Insight[]; s
     items.push({ tone: "good", text: `Khung giờ tập trung tốt nhất: ${fmtTime(m.best_window.start_ms)} – ${fmtTime(m.best_window.end_ms)} (${fmtDuration(m.best_window.ms)} có giá trị).` });
   }
 
+  if (m.focus_runs.length === 0) {
+    items.push({ tone: "info", text: "Chưa có phiên tập trung liên tục nào đạt tối thiểu 30 phút ở các nhóm có giá trị." });
+  }
+
   if (m.deep_ms > 0) {
     const longest = Math.max(...m.deep_sessions.map((s) => s.ms));
     items.push({ tone: "good", text: `Deep Work ${fmtDuration(m.deep_ms)} trong ${m.deep_sessions.length} phiên, phiên dài nhất ${fmtDuration(longest)}.` });
-  } else if (m.focus_ms > 0) {
-    items.push({ tone: "info", text: "Chưa có phiên làm việc liên tục đủ dài nào (từ 25 phút, không bị ngắt)." });
   }
 
   const over = day.goals.filter((g) => g.period === "day" && g.limit && g.actual_ms > g.target_ms);

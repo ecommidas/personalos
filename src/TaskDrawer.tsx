@@ -1,16 +1,15 @@
 import { useEffect, useState } from "react";
 import { statusLabel } from "./flow";
 
-const WEEKDAYS: [number, string][] = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
-import { api, errText, type Category, type TaskItem, type TaskStatus } from "./api";
+import { api, errText, type TaskItem, type TaskStatus, type WorkCategory } from "./api";
 import { Modal } from "./widgets";
 
-/** Khung chi tiết một việc: tên, ngày, chủ đề, ước lượng, ghi chú, việc con. id = null: tạo mới. */
+/** Khung chi tiết Task và Project. id = null: tạo mới. */
 export default function TaskDrawer({
   id,
   defaultDate,
-  cats,
   sections = [],
+  defaultProject = "",
   statuses = ["todo", "doing", "done"],
   onClose,
   onChanged,
@@ -18,27 +17,22 @@ export default function TaskDrawer({
 }: {
   id: string | null;
   defaultDate: string;
-  cats: Category[];
   sections?: string[];
+  defaultProject?: string;
   statuses?: TaskStatus[];
   onClose: () => void;
   onChanged: () => void;
   notify: (m: string) => void;
 }) {
   const [title, setTitle] = useState("");
-  const [date, setDate] = useState(defaultDate);
-  const [cat, setCat] = useState("");
-  const [est, setEst] = useState(30);
   const [notes, setNotes] = useState("");
   const [status, setStatus] = useState<TaskStatus>("todo");
-  const [section, setSection] = useState("");
+  const [section, setSection] = useState(defaultProject);
   const [start, setStart] = useState("");
   const [due, setDue] = useState("");
-  const [freq, setFreq] = useState<"none" | "daily" | "weekly" | "monthly">("none");
-  const [interval, setIntervalN] = useState(1);
-  const [days, setDays] = useState<number[]>([]);
-  const [remind, setRemind] = useState("");
+  const [workCategory, setWorkCategory] = useState<WorkCategory>("reactive");
   const [items, setItems] = useState<TaskItem[]>([]);
+  const [comments, setComments] = useState<{id:string;comment:string;created_at:number}[]>([]);
   const [pending, setPending] = useState<string[]>([]); // việc con thêm trước khi việc được lưu
   const [newItem, setNewItem] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
@@ -46,22 +40,14 @@ export default function TaskDrawer({
   const load = async (tid: string) => {
     const d = await api.taskDetail(tid);
     setTitle(d.card.title);
-    setDate(d.card.planned_date ?? "");
-    setCat(d.card.category_id ?? "");
-    setEst(d.card.est_minutes);
     setNotes(d.card.notes ?? "");
     setStatus(d.card.status);
     setSection(d.card.section);
     setStart(d.card.start_date ?? "");
     setDue(d.card.due_date ?? "");
-    setRemind(d.card.remind_time);
-    try {
-      const r = d.card.recur ? (JSON.parse(d.card.recur) as { freq: "daily" | "weekly" | "monthly"; interval?: number; days?: number[] }) : null;
-      setFreq(r ? r.freq : "none");
-      setIntervalN(r?.interval ?? 1);
-      setDays(r?.days ?? []);
-    } catch { setFreq("none"); }
+    setWorkCategory(d.card.work_category ?? "reactive");
     setItems(d.items);
+    setComments(d.comments);
   };
   useEffect(() => { if (id) load(id).catch((e) => notify(errText(e))); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -69,14 +55,8 @@ export default function TaskDrawer({
 
   const save = () =>
     run(async () => {
-      const anchor = due || date;
-      if (freq !== "none" && !anchor) throw new Error("Việc lặp lại cần có ngày lên lịch hoặc hạn hoàn thành");
-      const recur = freq === "none" ? "" : JSON.stringify({
-        freq, interval: Math.max(1, interval),
-        ...(freq === "weekly" && days.length > 0 ? { days: [...days].sort() } : {}),
-        ...(freq === "monthly" ? { dom: Number(anchor.slice(8, 10)) } : {}),
-      });
-      const tid = await api.saveTask({ id, title, category_id: cat || null, est_minutes: est, planned_date: date, notes, status, section, start_date: start, due_date: due, recur, remind_time: remind });
+      const legacySchedulingType={proactive:"deep_work",preactive:"deep_work",reactive:"flexible",active:"micro"} as const;
+      const tid = await api.saveTask({ id, title, category_id: null, est_minutes: 30, planned_date: "", notes, status, section, start_date: start, due_date: due, recur:"", remind_time:"", scheduling_type: legacySchedulingType[workCategory], work_category:workCategory, priority:"medium", min_session_minutes:25, max_session_minutes:180, max_sessions_per_day:0, execution_mode:"scheduled" });
       if (!id) for (const t of pending) await api.addItem(tid, t);
       notify(id ? "Đã lưu việc" : "Đã thêm việc");
       onChanged();
@@ -96,71 +76,33 @@ export default function TaskDrawer({
       <label className="fld">Tên việc
         <input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
       </label>
-      <div className="row-inline">
-        <label className="fld">Ngày
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        <label className="fld">Chủ đề
-          <select value={cat} onChange={(e) => setCat(e.target.value)}>
-            <option value="">Không chọn</option>
-            {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>
-        <label className="fld">Ước lượng (phút)
-          <input type="number" min={1} max={1440} value={est} onChange={(e) => setEst(Math.max(1, Number(e.target.value) || 1))} />
-        </label>
-      </div>
-      <button className="link left" onClick={() => setDate("")} disabled={!date}>Bỏ ngày (chuyển về “Chưa lên lịch”)</button>
+      <label className="fld">Project
+        <select value={section} onChange={e=>setSection(e.target.value)}>
+          <option value="">Ngoài Project</option>{[...new Set([...sections,...(section?[section]:[])])].filter(Boolean).map(x=><option key={x} value={x}>{x}</option>)}
+        </select>
+      </label>
+      {section&&<small className="hint">Hoạt động này được ghi nhận trong Project {section}.</small>}
       <div className="row-inline">
         <label className="fld">Trạng thái
           <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
             {(statuses.includes(status) ? statuses : [...statuses, status]).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
           </select>
         </label>
-        <label className="fld">Section
-          <input list="task-sections" value={section} maxLength={60} placeholder="Không có" onChange={(e) => setSection(e.target.value)} />
-          <datalist id="task-sections">{sections.map((x) => <option key={x} value={x} />)}</datalist>
-        </label>
-        <label className="fld">Bắt đầu
-          <input type="date" value={start} max={due || undefined} onChange={(e) => setStart(e.target.value)} />
-        </label>
-        <label className="fld">Hạn hoàn thành
-          <input type="date" value={due} min={start || undefined} onChange={(e) => setDue(e.target.value)} />
-        </label>
+        <label className="fld">Bắt đầu<input type="date" value={start} max={due || undefined} onChange={(e) => setStart(e.target.value)} /></label>
+        <label className="fld">Hoàn thành trước<input type="date" value={due} min={start || undefined} onChange={(e) => setDue(e.target.value)} /></label>
       </div>
       <div className="row-inline">
-        <label className="fld">Lặp lại
-          <select value={freq} onChange={(e) => setFreq(e.target.value as typeof freq)}>
-            <option value="none">Không lặp</option>
-            <option value="daily">Hằng ngày</option>
-            <option value="weekly">Hằng tuần</option>
-            <option value="monthly">Hằng tháng</option>
+        <label className={`fld work-${workCategory}`}>Phân loại công việc
+          <select className={`work-${workCategory}`} value={workCategory} onChange={e=>setWorkCategory(e.target.value as WorkCategory)}>
+            <option value="proactive">Proactive — chủ động, cường độ cao, tác động cao</option><option value="reactive">Reactive — phản hồi, cường độ cao, tác động thấp</option><option value="active">Active — thực thi, cường độ thấp, tác động thấp</option><option value="preactive">Preactive — chuẩn bị, cường độ thấp, tác động cao</option>
           </select>
         </label>
-        {freq !== "none" && (
-          <label className="fld">Mỗi (số {freq === "daily" ? "ngày" : freq === "weekly" ? "tuần" : "tháng"})
-            <input type="number" min={1} max={365} value={interval} onChange={(e) => setIntervalN(Math.max(1, Math.min(365, Number(e.target.value) || 1)))} />
-          </label>
-        )}
-        <label className="fld">Nhắc trên iPhone lúc
-          <span className="row-inline">
-            <input type="time" value={remind} onChange={(e) => setRemind(e.target.value)} />
-            {remind && <button type="button" className="link" onClick={() => setRemind("")}>Bỏ</button>}
-          </span>
-        </label>
+        <small className="hint">Ví dụ: Proactive — giải quyết vấn đề, quyết định quan trọng; Reactive — họp, hỗ trợ; Active — thủ tục, email; Preactive — lập kế hoạch, nhìn lại, chốt việc dở.</small>
       </div>
-      {freq === "weekly" && (
-        <div className="seg-btns" role="group" aria-label="Các thứ trong tuần">
-          {WEEKDAYS.map(([n, l]) => (
-            <button key={n} type="button" className={days.includes(n) ? "chipbtn on" : "chipbtn"} aria-pressed={days.includes(n)}
-              onClick={() => setDays((d) => (d.includes(n) ? d.filter((x) => x !== n) : [...d, n]))}>{l}</button>
-          ))}
-        </div>
-      )}
-      {freq !== "none" && <small className="hint">Khi bạn hoàn thành việc này, việc kế tiếp sẽ tự được tạo (kèm việc con). Bỏ chọn “Không lặp” để dừng chuỗi.</small>}
       <label className="fld">Ghi chú
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Chi tiết, đường dẫn, lưu ý…" />
       </label>
+      {comments.length>0&&<div className="fld"><span>Kết quả đã lưu từ Daily</span><div className="task-comments">{comments.map(c=><article key={c.id}><small>{new Date(c.created_at).toLocaleString("vi-VN")}</small><p>{c.comment}</p></article>)}</div></div>}
 
       <div className="fld">
         <span>Việc con {id ? (items.length ? `(${items.filter((i) => i.done).length}/${items.length})` : "") : pending.length ? `(${pending.length})` : ""}</span>

@@ -1,4 +1,5 @@
 import type { Block, CatTotal, GoalRow, Metrics, SiteTotal } from "./api";
+import type { ProjectTime } from "./projectDashboard";
 import { fmtDuration, fmtTime } from "./format";
 
 export function CatChip({ name, color }: { name: string; color: string }) {
@@ -59,18 +60,19 @@ const HOUR = 3600_000;
 /** Thanh hoạt động cố định từ 00:00 đến 24:00 của ngày đang xem. */
 export function ActivityBar({
   blocks,
-  cats,
+  projects,
   dayStart,
   dayEnd,
 }: {
   blocks: Block[];
-  cats: CatTotal[];
+  projects: ProjectTime[];
   dayStart: number;
   dayEnd: number;
 }) {
   if (blocks.length === 0) return <p className="empty">Chưa có hoạt động nào trong ngày này.</p>;
 
   const span = dayEnd - dayStart;
+  const colors = new Map(projects.map((p) => [p.name, p.color]));
   const hours = Math.round(span / HOUR);
   const ticks: number[] = [];
   for (let i = 0; i <= hours; i += 3) ticks.push(i);
@@ -96,16 +98,16 @@ export function ActivityBar({
               style={{
                 left: `${((b.start_ms - dayStart) / span) * 100}%`,
                 width: `${Math.max(((b.end_ms - b.start_ms) / span) * 100, 0.2)}%`,
-                background: b.color,
+                background: colors.get(b.project ?? "Giải trí") ?? "#9aa7a3",
               }}
-              title={`${b.app_name} · ${b.title || "(không tiêu đề)"} · ${fmtDuration(b.active_ms)}`}
+              title={`${b.project ?? "Giải trí"} · ${b.app_name} · ${b.title || "(không tiêu đề)"} · ${fmtDuration(b.active_ms)}`}
             />
           ))}
         </div>
       </div>
       <ul className="legend row">
-        {cats.map((c) => (
-          <li key={c.category_id ?? "none"}>
+        {projects.map((c) => (
+          <li key={c.name}>
             <i style={{ background: c.color }} />
             <span>{c.name}</span>
             <b>{fmtDuration(c.ms)}</b>

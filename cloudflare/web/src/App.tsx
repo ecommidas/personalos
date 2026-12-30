@@ -1,4 +1,5 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import PaletteSettings, { usePalette, type PaletteSource } from "../../../shared/PaletteSettings";
 import Editor from "./Editor";
 import Notify from "./Notify";
 import { longDate } from "./fmt";
@@ -7,6 +8,7 @@ import { Icon, Sheet } from "./ui";
 import { ListView, TodayView } from "./views";
 import DailyCalendar from "./DailyCalendar";
 import ProjectTimeline from "./ProjectTimeline";
+import Availability from "./Availability";
 
 const kv: KV = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -73,11 +75,23 @@ function Login({ onSubmit, err }: { onSubmit: (pw: string, remember: boolean) =>
 function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const [tab, setTab] = useState<Tab>("dashboard");
-  const [editing, setEditing] = useState<{ id: string | null } | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; section?: string } | null>(null);
   const [menu, setMenu] = useState(false);
+  const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteSource = useMemo<PaletteSource>(() => ({
+    load: async () => store.colorPalette(),
+    save: async p => { store.saveColorPalette(p); },
+  }), [store]);
+  usePalette(paletteSource);
   const busy = useRef(false);
 
   useEffect(() => store.subscribe(tick), [store]);
+  useEffect(() => {
+    const changed = () => tick();
+    window.addEventListener("personalos-palette", changed);
+    return () => window.removeEventListener("personalos-palette", changed);
+  }, []);
 
   useEffect(() => {
     const refresh = () => {
@@ -115,7 +129,7 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
       <main>
         {tab === "dashboard" && <TodayView store={store} onOpen={open} />}
         {tab === "daily" && <DailyCalendar store={store} onOpen={open} />}
-        {tab === "project" && <ProjectTimeline store={store} onOpen={open} />}
+        {tab === "project" && <ProjectTimeline store={store} onOpen={open} onCreateTask={(section) => setEditing({ id: null, section })} />}
         {tab === "all" && <ListView store={store} onOpen={open} />}
       </main>
       <button className="fab" aria-label="Thêm việc" onClick={() => setEditing({ id: null })}><Icon name="plus" size={26} /></button>
@@ -124,11 +138,17 @@ function Main({ store, onLogout }: { store: Store; onLogout: () => void }) {
           <button key={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}><Icon name={ic} size={22} /><span>{l}</span></button>
         ))}
       </nav>
-      {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "daily" ? today() : "", status: "todo" }} />}
+      {editing && <Editor store={store} id={editing.id} onClose={() => setEditing(null)} defaults={{ planned_date: tab === "daily" ? today() : "", status: "todo", section: editing.section }} />}
+      {availabilityOpen && <Availability store={store} onClose={() => setAvailabilityOpen(false)} />}
+      {paletteOpen && <Sheet title="Bảng màu" onClose={() => setPaletteOpen(false)}><PaletteSettings source={paletteSource} notify={() => undefined} /></Sheet>}
       {menu && (
         <Sheet title="Menu" onClose={() => setMenu(false)}>
           <p className="hint">{state}{store.lastOk ? ` · lần cuối ${new Date(store.lastOk).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
           <Notify store={store} />
+          <div className="opts">
+            <button className="opt" onClick={() => { setMenu(false); setAvailabilityOpen(true); }}><span>Lịch sinh hoạt & thời gian khả dụng</span></button>
+            <button className="opt" onClick={() => { setMenu(false); setPaletteOpen(true); }}><span>Cài đặt · Bảng màu</span></button>
+          </div>
           <div className="opts">
             <button className="opt" onClick={() => { setMenu(false); void store.pull(); }}><span>Đồng bộ ngay</span></button>
             <button className="opt bad" onClick={() => { setMenu(false); onLogout(); }}><span>Thoát và xóa dữ liệu trên máy này</span></button>

@@ -37,6 +37,19 @@ export function vapidOf(env: RemEnv, s: Settings): VapidKeys | null {
 }
 
 interface Derived { fire_at: number; title: string; body: string; sent: number }
+export function scheduleReminderFor(payloadJson:string,deleted:number,tz:string,now:number,title="Task Daily"):Derived|null{
+  if(deleted)return null;let p:Record<string,unknown>;try{p=JSON.parse(payloadJson) as Record<string,unknown>}catch{return null;}
+  if(p.done===1||p.done===true||typeof p.day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(p.day))return null;
+  let fire:number|null=null;
+  if(validTime(p.reminder_time))fire=zonedToUtc(p.day,p.reminder_time,tz);
+  else if(typeof p.reminder_time==="string"){
+    const relative=/^before:(\d{1,3})$/.exec(p.reminder_time);const minutes=relative?Number(relative[1]):0;
+    if(minutes<1||minutes>720||!validTime(p.start_time))return null;
+    const start=zonedToUtc(p.day,p.start_time,tz);if(start!==null)fire=start-minutes*60_000;
+  }
+  if(fire===null)return null;
+  return {fire_at:fire,title,body:"Đến giờ làm việc trong Daily",sent:fire<now-STALE_MS?1:0};
+}
 
 /** Giờ nhắc của một việc, hoặc null nếu không cần nhắc (đã xong, đã xóa, không có giờ hoặc ngày). */
 export function reminderFor(payloadJson: string, deleted: number, tz: string, now: number): Derived | null {
@@ -72,6 +85,24 @@ export async function applyReminders(env: RemEnv, recs: { id: string; deleted: n
     return d ? upsertSql(env.DB, r.id, d, now) : env.DB.prepare("DELETE FROM reminders WHERE task_id = ?1").bind(r.id);
   });
   await env.DB.batch(stmts);
+}
+
+/** Daily session reminders are per scheduled occurrence and use a separate key from the Project Task reminder. */
+export async function applyScheduleReminders(env: RemEnv, recs: { id: string; deleted: number; payload: string }[]): Promise<void> {
+  if (!recs.length) return;
+  const { tz } = await getSettings(env.DB); const now = Date.now();
+  const stmts: D1PreparedStatement[] = [];
+  for (const r of recs) {
+    let p:Record<string,unknown>={};try{p=JSON.parse(r.payload) as Record<string,unknown>}catch{}
+    const derived=scheduleReminderFor(r.payload,r.deleted,tz,now);
+    if(!derived){stmts.push(env.DB.prepare("DELETE FROM reminders WHERE task_id=?1").bind(`session:${r.id}`));continue;}
+    const allocations=Array.isArray(p.allocations)?p.allocations as Record<string,unknown>[]:[];
+    const taskId=typeof allocations[0]?.task_id==="string"?String(allocations[0].task_id):String(p.task_id??"");
+    const task=taskId?await env.DB.prepare("SELECT payload FROM records WHERE kind='task' AND id=?1 AND deleted=0").bind(taskId).first<{payload:string}>():null;
+    let title="Task Daily";try{const tp=JSON.parse(task?.payload??"{}") as Record<string,unknown>;if(typeof tp.title==="string"&&tp.title.trim())title=tp.title.trim().slice(0,120)}catch{}
+    derived.title=title;stmts.push(upsertSql(env.DB,`session:${r.id}`,derived,now));
+  }
+  for(let i=0;i<stmts.length;i+=90)await env.DB.batch(stmts.slice(i,i+90));
 }
 
 /** Dựng lại toàn bộ bảng nhắc việc (khi đổi múi giờ). */
@@ -116,7 +147,7 @@ export async function notifyAll(env: RemEnv, payload: { title: string; body: str
 /** Chạy mỗi phút (Cron Trigger). */
 export async function runScheduled(env: RemEnv, now = Date.now()): Promise<{ reminders: number; digest: boolean }> {
   const settings = await getSettings(env.DB);
-  // Remove legacy Daily-generated reminders so only Project Task reminders remain.
+  // Remove legacy Daily-generated reminders; current schedule reminders use the session: prefix.
   await env.DB.prepare("DELETE FROM reminders WHERE task_id LIKE 'daily:%'").run();
   let sentCount = 0;
 

@@ -1,58 +1,80 @@
-import { useMemo, useState } from "react";
-import type { ActivityColor, DailyEvent, Store } from "./store";
-import { Icon } from "./ui";
+import { useState } from "react";
+import type { Store, ScheduleSession } from "./store";
+import "./daily-agenda.css";
 
-const COLORS: {key:Exclude<ActivityColor,"">;label:string;hex:string}[]=[
-  {key:"blue",label:"Học tập",hex:"#dcecff"},
-  {key:"red",label:"Công việc",hex:"#f8dfe1"},
-  {key:"green",label:"Đời sống",hex:"#dff1e4"},
-  {key:"white",label:"Giá trị",hex:"#f2f3f4"},
-  {key:"yellow",label:"Gia đình",hex:"#fff0c9"},
-];
-const colorOf=(key:ActivityColor)=>COLORS.find(x=>x.key===key)?.hex??"#edf0ef";
-const clock=(n:number)=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
 const shift=(day:string,delta:number)=>{const d=new Date(day+"T12:00:00");d.setDate(d.getDate()+delta);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
+const validTime=(v:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const validReminder=(v:string)=>!v||validTime(v)||["before:60","before:15","before:5"].includes(v);
 
-export default function DailyCalendar({store,onOpen}:{store:Store;onOpen:(id:string)=>void}){
-  const [day,setDay]=useState(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;});
-  const [edit,setEdit]=useState<DailyEvent|null>(null);
-  const [expanded,setExpanded]=useState<string|null>(null);
-  const routines=store.routinesForDay(day), events=store.dailyEventsForDay(day);
-  const tasks=store.tasks();
-  const px=1.6,start=6,end=23,height=(end-start)*60*px;
-  const ticks=useMemo(()=>Array.from({length:(end-start)*2+1},(_,i)=>({minute:i*30,label:clock(start*60+i*30)})),[]);
-  const blocks=[
-    ...routines.map(r=>({id:"r:"+r.id,title:r.occurrence?.content_title||r.title,top:(Number(r.start_time.slice(0,2))*60+Number(r.start_time.slice(3,5))-start*60)*px,height:r.duration_minutes*px,color:r.occurrence?.color_override||r.color_key,done:r.occurrence?.done??false,kind:"routine" as const,detail:r.occurrence?.notes??"",url:r.occurrence?.content_url??"",taskId:r.project_task_id,reminder_minutes_before:r.reminder_minutes_before,source:r})),
-    ...events.map(e=>({id:"e:"+e.id,title:e.title,top:(Number(e.start_time.slice(0,2))*60+Number(e.start_time.slice(3,5))-start*60)*px,height:(Number(e.end_time.slice(0,2))*60+Number(e.end_time.slice(3,5))-Number(e.start_time.slice(0,2))*60-Number(e.start_time.slice(3,5)))*px,color:e.color_key,done:e.done,kind:"event" as const,detail:e.details,url:"",taskId:e.project_task_id,reminder_minutes_before:e.reminder_minutes_before,source:e})),
-  ].filter(x=>x.top+x.height>0&&x.top<height).sort((a,b)=>a.top-b.top||a.id.localeCompare(b.id));
-  const dayTitle=new Date(day+"T12:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
-  const saveEvent=()=>{if(!edit||!edit.title.trim()||edit.start_time>=edit.end_time)return;store.saveDailyEvent({...edit,id:edit.id||undefined});setEdit(null);};
+function Reminder({value,onChange}:{value:string;onChange:(v:string)=>void}){
+  return <span className="web-agenda-reminder">
+    <select aria-label="Nhắc trên iPhone" value={!value||value.startsWith("before:")?value:"at"} onChange={e=>onChange(e.target.value==="at"?"09:00":e.target.value)}>
+      <option value="">Không nhắc</option><option value="at">Giờ cụ thể</option>
+      <option value="before:60">1 giờ trước</option><option value="before:15">15 phút trước</option><option value="before:5">5 phút trước</option>
+    </select>
+    {value&&!value.startsWith("before:")&&<input aria-label="Giờ nhắc" type="text" inputMode="numeric" placeholder="HH:MM" value={value} onChange={e=>onChange(e.target.value)}/>}
+  </span>;
+}
+
+type Edit={id:string;start:string;end:string;reminder:string;outcome:string;error?:string};
+export default function DailyCalendar({store}:{store:Store;onOpen:(id:string)=>void}){
+  const [day,setDay]=useState(localToday);
+  const [edit,setEdit]=useState<Edit|null>(null);
+  const [manual,setManual]=useState<{taskId:string;start:string;end:string;reminder:string;error?:string}|null>(null);
+  const [,refresh]=useState(0);const touch=()=>refresh(v=>v+1);
+  const sessions=store.scheduleSessionsForDay(day);
+  const projectTasks=store.tasks().filter(t=>!t.done&&t.section.trim()&&(!t.start_date||t.start_date<=day)&&(!t.due_date||t.due_date>=day));
+  const title=(s:ScheduleSession)=>s.allocations.map(a=>store.task(a.task_id)?.title??"Project Task").join(" · ")||"Project Task";
+  const changeDay=(d:string)=>{setDay(d);setEdit(null);setManual(null);};
+  const save=(s:ScheduleSession)=>{
+    if(!edit||edit.id!==s.id)return;
+    if(!validTime(edit.start)||!validTime(edit.end)||edit.start>=edit.end||!validReminder(edit.reminder)){setEdit({...edit,error:"Giờ không hợp lệ."});return;}
+    if((edit.start!==s.start_time||edit.end!==s.end_time)&&!store.updateScheduleSessionTime(s.id,edit.start,edit.end)){setEdit({...edit,error:"Khung giờ không hợp lệ, đã bắt đầu hoặc bị trùng."});return;}
+    if(edit.reminder!==s.reminder_time)store.setScheduleSessionReminder(s.id,edit.reminder);
+    if(edit.outcome!==s.outcome&&!store.updateScheduleSessionNotes(s.id,edit.outcome,s.notes,s.followup_task_id)){setEdit({...edit,error:"Không lưu được kết quả."});return;}
+    setEdit(null);touch();
+  };
   return <div className="web-daily">
     <header className="web-daily-head">
-      <div><b>{dayTitle}</b><small>Daily · Lịch theo khung giờ</small></div>
-      <div className="web-daily-nav"><button onClick={()=>setEdit({id:"",day,start_time:"07:00",end_time:"07:30",title:"",details:"",project_task_id:null,color_key:"blue",done:false,reminder_minutes_before:0})}>+ Hoạt động</button><button aria-label="Ngày trước" onClick={()=>setDay(shift(day,-1))}>‹</button><button onClick={()=>{const d=new Date();setDay(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`);}}>Hôm nay</button><button aria-label="Ngày sau" onClick={()=>setDay(shift(day,1))}>›</button></div>
+      <div><b>{new Date(day+"T12:00:00").toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"long",year:"numeric"})}</b><small>Daily · Lịch công việc từ Project</small></div>
+      <div className="web-daily-nav"><button className="primary sm" onClick={()=>setManual({taskId:"",start:"07:00",end:"07:30",reminder:""})}>＋ Import Task</button><button aria-label="Ngày trước" onClick={()=>changeDay(shift(day,-1))}>‹</button><button onClick={()=>changeDay(localToday())}>Hôm nay</button><button aria-label="Ngày sau" onClick={()=>changeDay(shift(day,1))}>›</button></div>
     </header>
-    <div className="web-daily-legend">{COLORS.map(c=><span key={c.key}><i style={{background:c.hex}}/>{c.label}</span>)}</div>
-    <div className="web-daily-scroll"><div className="web-daily-timeline" style={{height}}>
-      <div className="web-daily-labels">{ticks.map(t=><div key={t.minute} style={{top:t.minute*px}}>{t.label}</div>)}</div>
-      <div className="web-daily-grid">{ticks.map(t=><i key={t.minute} className={t.minute%60===0?"hour":"half"} style={{top:t.minute*px}}/>)}</div>
-      {blocks.map(b=><article key={b.id} className={`web-daily-card${b.done?" done":""}`} style={{top:b.top,height:Math.max(24,b.height),background:colorOf(b.color),left:66,width:"calc(100% - 72px)"}} onDoubleClick={()=>{if(b.kind==="event")setEdit(b.source as DailyEvent);else setExpanded(b.id);}}>
-        <label><input type="checkbox" checked={b.done} onChange={e=>{if(b.kind==="event")store.setDailyEventDone(b.source.id,e.target.checked);else store.saveRoutineOccurrence({routine_id:b.source.id,day,content_title:b.source.occurrence?.content_title??"",content_url:b.source.occurrence?.content_url??"",notes:b.source.occurrence?.notes??"",done:e.target.checked,color_override:b.source.occurrence?.color_override??""});}}/></label>
-        <button className="web-daily-title" onClick={()=>setExpanded(expanded===b.id?null:b.id)}>{b.title}</button>
-        {b.taskId&&<button className="web-daily-project" onClick={()=>onOpen(b.taskId!)}>Project ↗</button>}
-        {expanded===b.id&&<div className="web-daily-detail">{b.detail&&<p>{b.detail}</p>}{b.taskId&&<label className="web-daily-reminder">Nhắc trên iPhone lúc<select value={b.reminder_minutes_before} onChange={e=>{const n=Number(e.target.value);if(b.kind==="event")store.saveDailyEvent({...b.source as DailyEvent,reminder_minutes_before:n});else store.updateRoutineReminder(b.source.id,n);}}><option value={0}>Tắt</option><option value={5}>5 phút trước</option><option value={10}>10 phút trước</option><option value={15}>15 phút trước</option><option value={30}>30 phút trước</option></select></label>}{b.url&&<a href={b.url} target="_blank" rel="noreferrer">Mở audio / tài liệu ↗</a>}{b.kind==="event"&&<button onClick={()=>setEdit(b.source as DailyEvent)}>Chỉnh sửa</button>}</div>}
-      </article>)}
-    </div></div>
-    {blocks.length===0&&<p className="web-daily-empty">Chưa có hoạt động nào trong ngày này.</p>}
-    <section className="web-daily-backlog"><b>Việc chưa xếp giờ</b>{tasks.filter(t=>!t.done&&t.planned_date===day).map(t=><button key={t.id} onClick={()=>onOpen(t.id)}>{t.title}<small>{t.est_minutes} phút</small></button>)}</section>
-    {edit&&<div className="sheet-bg" role="dialog" aria-modal="true"><div className="sheet"><header className="sheet-h"><button className="link" onClick={()=>setEdit(null)}>Hủy</button><b>Sửa hoạt động</b><button className="primary sm" onClick={saveEvent}>Lưu</button></header><div className="sheet-b">
-      <label>Tên hoạt động<input value={edit.title} onChange={e=>setEdit({...edit,title:e.target.value})}/></label>
-      <label>Bắt đầu<input type="time" value={edit.start_time} onChange={e=>setEdit({...edit,start_time:e.target.value})}/></label>
-      <label>Kết thúc<input type="time" value={edit.end_time} onChange={e=>setEdit({...edit,end_time:e.target.value})}/></label>
-      <label>Chi tiết<textarea rows={3} value={edit.details} onChange={e=>setEdit({...edit,details:e.target.value})}/></label>
-      <label>Nhóm màu<select value={edit.color_key} onChange={e=>setEdit({...edit,color_key:e.target.value as ActivityColor})}>{COLORS.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
-      <label>Project Task<select value={edit.project_task_id??""} onChange={e=>setEdit({...edit,project_task_id:e.target.value||null})}><option value="">Không liên kết</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
-      {edit.project_task_id&&<label>Nhắc trên iPhone lúc<select value={edit.reminder_minutes_before} onChange={e=>setEdit({...edit,reminder_minutes_before:Number(e.target.value)})}><option value={0}>Tắt</option><option value={5}>5 phút trước</option><option value={10}>10 phút trước</option><option value={15}>15 phút trước</option><option value={30}>30 phút trước</option></select></label>}
+    <div className="web-agenda-list">
+      {sessions.map(s=>{
+        const category=store.task(s.allocations[0]?.task_id??"")?.work_category??"reactive";
+        const opened=edit?.id===s.id;
+        return <article key={s.id} className={`web-agenda-card work-${category}${s.done?" done":""}`}>
+          <div className="web-agenda-row">
+            <input type="checkbox" aria-label={`Hoàn thành: ${title(s)}`} checked={s.done} onChange={e=>{store.setScheduleSessionDone(s.id,e.target.checked);touch();}}/>
+            <button className="web-agenda-toggle" aria-expanded={opened} onClick={()=>setEdit(opened?null:{id:s.id,start:s.start_time,end:s.end_time,reminder:s.reminder_time,outcome:s.outcome})}>
+              <span className="web-agenda-time">{s.start_time}–{s.end_time}</span><b>{title(s)}</b><span aria-hidden>{opened?"⌃":"⌄"}</span>
+            </button>
+          </div>
+          {opened&&edit&&<div className="web-agenda-detail">
+            <div className="web-agenda-fields">
+              <label>Bắt đầu<input type="text" inputMode="numeric" maxLength={5} value={edit.start} onChange={e=>setEdit({...edit,start:e.target.value,error:undefined})}/></label>
+              <label>Kết thúc<input type="text" inputMode="numeric" maxLength={5} value={edit.end} onChange={e=>setEdit({...edit,end:e.target.value,error:undefined})}/></label>
+              <label>Nhắc trên iPhone<Reminder value={edit.reminder} onChange={v=>setEdit({...edit,reminder:v,error:undefined})}/></label>
+            </div>
+            <label>Kết quả<textarea rows={3} value={edit.outcome} onChange={e=>setEdit({...edit,outcome:e.target.value})} placeholder="Nhập kết quả của phiên làm việc…"/></label>
+            {edit.error&&<p className="err" role="alert">{edit.error}</p>}
+            <div><button className="primary sm" onClick={()=>save(s)}>Lưu</button> <button onClick={()=>setEdit(null)}>Hủy</button></div>
+          </div>}
+        </article>;
+      })}
+    </div>
+    {!sessions.length&&<p className="web-daily-empty">Chưa có hoạt động nào trong ngày này.</p>}
+    {manual&&<div className="sheet-bg" role="dialog" aria-modal="true"><div className="sheet"><header className="sheet-h"><button className="link" onClick={()=>setManual(null)}>Hủy</button><b>Import Task</b><button className="primary sm" disabled={!manual.taskId||!validReminder(manual.reminder)} onClick={()=>{
+      const error=store.createManualScheduleSession(manual.taskId,day,manual.start,manual.end,manual.reminder);
+      if(error){setManual({...manual,error});return;}
+      setManual(null);touch();
+    }}>Xếp</button></header><div className="sheet-b">
+      <label>Task<select value={manual.taskId} onChange={e=>setManual({...manual,taskId:e.target.value,error:undefined})}><option value="">Chọn task còn mở…</option>{projectTasks.map(t=><option key={t.id} value={t.id}>{t.section} · {t.title}</option>)}</select></label>
+      <label>Bắt đầu<input type="text" value={manual.start} onChange={e=>setManual({...manual,start:e.target.value})}/></label>
+      <label>Kết thúc<input type="text" value={manual.end} onChange={e=>setManual({...manual,end:e.target.value})}/></label>
+      <label>Nhắc trên iPhone<Reminder value={manual.reminder} onChange={v=>setManual({...manual,reminder:v})}/></label>
+      {manual.error&&<p className="err" role="alert">{manual.error}</p>}
     </div></div></div>}
   </div>;
 }

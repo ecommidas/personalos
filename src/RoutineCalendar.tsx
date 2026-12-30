@@ -15,7 +15,7 @@ function Time24({value,onChange,...rest}:{value:string;onChange:(value:string)=>
 function ReminderInput({value,onChange,onCommit,compact=false}:{value:string;onChange:(value:string)=>void;onCommit?:(value:string)=>void;compact?:boolean}){
   const mode=value===""?"":value.startsWith("before:")?value:"at";
   return <span className={compact?"daily-reminder-control compact":"daily-reminder-control"}>
-    <select aria-label="Loại nhắc trên iPhone" value={mode} onChange={e=>{const next=e.target.value==="at"?"":e.target.value;onChange(next);onCommit?.(next);}}>
+    <select aria-label="Loại nhắc trên iPhone" value={mode} onChange={e=>{const next=e.target.value==="at"?"09:00":e.target.value;onChange(next);onCommit?.(next);}}>
       <option value="">Không nhắc</option><option value="at">Giờ cụ thể</option>
       <option value="before:60">1 giờ trước</option><option value="before:15">15 phút trước</option><option value="before:5">5 phút trước</option>
     </select>
@@ -34,20 +34,18 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
   const [rows,setRows]=useState<Routine[]>([]);
   const [events,setEvents]=useState<DailyEvent[]>([]);
   const [scheduleSessions,setScheduleSessions]=useState<ScheduleSession[]>([]);
-  const [reminderDrafts,setReminderDrafts]=useState<Record<string,string>>({});
   const [choices,setChoices]=useState<Record<string,string>>({});
-  const [sessionDraft,setSessionDraft]=useState<{id:string;start_time:string;end_time:string}|null>(null);
-  const [sessionNotesDraft,setSessionNotesDraft]=useState<{id:string;outcome:string;notes:string;followup_task_id:string|null}|null>(null);
+  const [sessionDraft,setSessionDraft]=useState<{id:string;start_time:string;end_time:string;reminder_time:string;outcome:string}|null>(null);
+  const [savingSession,setSavingSession]=useState(false);
   const [manualDraft,setManualDraft]=useState<{task_id:string;start_time:string;end_time:string;reminder_time:string;repeat:"none"|"daily"|"weekly"|"monthly"}|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [content,setContent]=useState<Record<string,{title:string;url:string;notes:string;color:ActivityColor}>>({});
   const [expanded,setExpanded]=useState<string|null>(null);
-  const [expandedSession,setExpandedSession]=useState<string|null>(null);
   const [importing,setImporting]=useState(false);
   const [eventDraft,setEventDraft]=useState<DailyEvent|null>(null);
   const load=async()=>{
     try{
-      const [next,oneOff,scheduled]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day),api.scheduleSessions(day)]);setRows(next);setEvents(oneOff);setScheduleSessions(scheduled);setReminderDrafts(Object.fromEntries(scheduled.map(s=>[s.id,s.reminder_time])));
+      const [next,oneOff,scheduled]=await Promise.all([api.routinesForDay(day),api.dailyEventsForDay(day),api.scheduleSessions(day)]);setRows(next);setEvents(oneOff);setScheduleSessions(scheduled);
       setContent(Object.fromEntries(next.map(r=>[r.id,{title:r.content_title,url:r.content_url,notes:r.notes,color:r.color_override}])));
     }catch(e){notify(errText(e));}
   };
@@ -190,32 +188,48 @@ export default function RoutineCalendar({ day, tasks, availabilityContext, onOpe
             </div>}
           </article>;
         })}
-        {rawSchedules.map(session=><article key={session.id} className={"daily-event daily-schedule-card "+(session.done?"done ":"")+(expandedSession===session.id?"expanded":"")} style={{order:agendaOrder(session.top),borderLeftColor:({proactive:"#d64545",reactive:"#ee8b2d",active:"#e6bb29",preactive:"#2fa879"} as const)[session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive"]}} onDoubleClick={()=>{setExpandedSession(session.id);setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time});}}>
-          <label className="daily-event-check" onDoubleClick={e=>e.stopPropagation()}><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
-          <span className="daily-agenda-time">{session.start_time}–{session.end_time}</span>
-          <button className="daily-event-main" aria-expanded={expandedSession===session.id} onClick={()=>{setExpandedSession(expandedSession===session.id?null:session.id);setSessionDraft(null);setSessionNotesDraft(null);}}><b>{session.tasks.map(t=>t.title).join(" · ")||session.title}</b></button>
-          <span className="daily-agenda-meta">{[...new Set(session.tasks.map(t=>t.section).filter(Boolean))].join(" · ")}{session.reminder_time&&<small>{session.reminder_time.startsWith("before:")?`Nhắc trước ${session.reminder_time.slice(7)} phút`:`Nhắc ${session.reminder_time}`}</small>}</span>
-          {expandedSession===session.id&&<div className="daily-expanded-content">{session.outcome&&<small>Kết quả: {session.outcome}</small>}{session.notes&&<small>Ghi chú: {session.notes}</small>}{session.followup_task_id&&<button className="daily-session-followup" onClick={()=>onOpenTask(session.followup_task_id!)}>↗ Việc tiếp theo cùng Project</button>}</div>}
-          {expandedSession===session.id&&<div className="daily-session-actions" onDoubleClick={e=>e.stopPropagation()}><ReminderInput compact value={reminderDrafts[session.id]??session.reminder_time} onChange={value=>setReminderDrafts(d=>({...d,[session.id]:value}))} onCommit={async value=>{if(value!==""&&!value.startsWith("before:")&&!validClock(value))return;try{await api.setScheduleSessionReminder(session.id,value);onChanged();}catch(err){notify(errText(err));}}}/><button onClick={()=>setSessionNotesDraft(sessionNotesDraft?.id===session.id?null:{id:session.id,outcome:session.outcome,notes:session.notes,followup_task_id:session.followup_task_id})}>Kết quả / ghi chú</button><button onClick={()=>setSessionDraft({id:session.id,start_time:session.start_time,end_time:session.end_time})}>Giờ</button><button onClick={async()=>{try{await api.setScheduleSessionLocked(session.id,!session.locked);await load();onChanged();notify(session.locked?"Đã mở khóa phiên":"Đã khóa phiên");}catch(e){notify(errText(e));}}}>{session.locked?"Mở khóa":"Khóa"}</button></div>}
-          {sessionNotesDraft?.id===session.id&&<div className="daily-event-details daily-session-details">
-            <label>Kết quả mong muốn<textarea rows={2} value={sessionNotesDraft.outcome} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,outcome:e.target.value})} placeholder="Ví dụ: Danh sách profile bị lỗi"/></label>
-            <label>Ghi chú sau khi làm<textarea rows={2} value={sessionNotesDraft.notes} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,notes:e.target.value})} placeholder="Ghi lại điều cần xử lý hoặc nhớ…"/></label>
-            <label>Liên kết task tiếp theo<select value={sessionNotesDraft.followup_task_id??""} onChange={e=>setSessionNotesDraft({...sessionNotesDraft,followup_task_id:e.target.value||null})}><option value="">Không liên kết</option>{tasks.filter(t=>t.section&&t.section===session.tasks[0]?.section&&!session.tasks.some(st=>st.task_id===t.id)).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
-            <div className="daily-event-links"><button className="primary" onClick={async()=>{try{await api.updateScheduleSessionNotes(session.id,sessionNotesDraft.outcome,sessionNotesDraft.notes,sessionNotesDraft.followup_task_id);setSessionNotesDraft(null);await load();onChanged();notify("Đã lưu kết quả và ghi chú");}catch(e){notify(errText(e));}}}>Lưu</button><button onClick={()=>setSessionNotesDraft(null)}>Hủy</button></div>
-          </div>}
-          {sessionDraft?.id===session.id&&<div className="daily-event-details">
-            <div className="routine-fields">
-              <label>Bắt đầu<Time24 value={sessionDraft.start_time} onChange={value=>setSessionDraft({...sessionDraft,start_time:value})}/></label>
-              <label>Kết thúc<Time24 value={sessionDraft.end_time} onChange={value=>setSessionDraft({...sessionDraft,end_time:value})}/></label>
+        {rawSchedules.map(session=>{
+          const editing=sessionDraft?.id===session.id;
+          const open=()=>setSessionDraft(editing?null:{id:session.id,start_time:session.start_time,end_time:session.end_time,reminder_time:session.reminder_time,outcome:session.outcome});
+          const save=async()=>{
+            if(!sessionDraft||sessionDraft.id!==session.id)return;
+            const d=sessionDraft;
+            if(!validClock(d.start_time)||!validClock(d.end_time)||d.start_time>=d.end_time||
+              (d.reminder_time!==""&&!["before:60","before:15","before:5"].includes(d.reminder_time)&&!validClock(d.reminder_time)))return;
+            setSavingSession(true);
+            try{
+              if(d.start_time!==session.start_time||d.end_time!==session.end_time)
+                await api.updateScheduleSessionTime(session.id,d.start_time,d.end_time);
+              if(d.reminder_time!==session.reminder_time)
+                await api.setScheduleSessionReminder(session.id,d.reminder_time);
+              if(d.outcome!==session.outcome)
+                await api.updateScheduleSessionNotes(session.id,d.outcome,session.notes,session.followup_task_id);
+              setSessionDraft(null);await load();onChanged();notify("Đã lưu phiên Daily");
+            }catch(e){notify(errText(e));await load();}finally{setSavingSession(false);}
+          };
+          const color=({proactive:"#d64545",reactive:"#ee8b2d",active:"#e6bb29",preactive:"#2fa879"} as const)[session.tasks.map(t=>tasks.find(x=>x.id===t.task_id)?.work_category).find(Boolean)??"reactive"];
+          return <article key={session.id} className={"daily-event daily-schedule-card "+(session.done?"done ":"")+(editing?"expanded":"")} style={{order:agendaOrder(session.top),borderLeftColor:color}}>
+            <div className="daily-agenda-row">
+              <label className="daily-event-check"><input type="checkbox" aria-label="Hoàn thành phiên" checked={session.done} onChange={async e=>{try{await api.setScheduleSessionDone(session.id,e.target.checked);await load();onChanged();}catch(err){notify(errText(err));}}}/></label>
+              <button className="daily-agenda-toggle" aria-expanded={editing} onClick={open}>
+                <span className="daily-agenda-time">{session.start_time}–{session.end_time}</span>
+                <b>{session.tasks.map(t=>t.title).join(" · ")||session.title}</b><span aria-hidden="true">{editing?"⌃":"⌄"}</span>
+              </button>
             </div>
-            <small>Thay đổi thời gian sẽ chuyển phiên thành lịch thủ công và khóa khỏi lần tự sắp xếp tiếp theo. Hệ thống không cho phép trùng Routine, Daily Event hoặc phiên khác.</small>
-            <div className="daily-event-links">
-              <button className="primary" disabled={sessionDraft.start_time>=sessionDraft.end_time} onClick={async()=>{try{await api.updateScheduleSessionTime(session.id,sessionDraft.start_time,sessionDraft.end_time);setSessionDraft(null);await load();onChanged();notify("Đã cập nhật phiên lịch");}catch(e){notify(errText(e));}}}>Lưu thay đổi</button>
-              <button className="danger" onClick={async()=>{if(!confirm("Xóa phiên lịch này khỏi Daily?"))return;try{await api.deleteScheduleSession(session.id);setSessionDraft(null);await load();onChanged();notify("Đã xóa phiên lịch");}catch(e){notify(errText(e));}}}>Xóa phiên</button>
-              <button onClick={()=>setSessionDraft(null)}>Hủy</button>
-            </div>
-          </div>}
-        </article>)}
+            {editing&&sessionDraft&&<div className="daily-agenda-detail">
+              <div className="daily-agenda-fields">
+                <label>Bắt đầu<Time24 value={sessionDraft.start_time} onChange={value=>setSessionDraft({...sessionDraft,start_time:value})}/></label>
+                <label>Kết thúc<Time24 value={sessionDraft.end_time} onChange={value=>setSessionDraft({...sessionDraft,end_time:value})}/></label>
+                <label>Nhắc trên iPhone<ReminderInput value={sessionDraft.reminder_time} onChange={value=>setSessionDraft({...sessionDraft,reminder_time:value})}/></label>
+              </div>
+              <label>Kết quả<textarea rows={3} value={sessionDraft.outcome} onChange={e=>setSessionDraft({...sessionDraft,outcome:e.target.value})} placeholder="Nhập kết quả của phiên làm việc…"/></label>
+              <div className="daily-event-links">
+                <button className="primary" disabled={savingSession||!validClock(sessionDraft.start_time)||!validClock(sessionDraft.end_time)||sessionDraft.start_time>=sessionDraft.end_time||(sessionDraft.reminder_time!==""&&!["before:60","before:15","before:5"].includes(sessionDraft.reminder_time)&&!validClock(sessionDraft.reminder_time))} onClick={save}>Lưu</button>
+                <button disabled={savingSession} onClick={()=>setSessionDraft(null)}>Hủy</button>
+              </div>
+            </div>}
+          </article>;
+        })}
         {rawEvents.map(ev=>{
           const info=colorInfo(ev.color_key);
           const meta=isAvailabilityEvent(ev)?availabilityMeta(ev.details):null;

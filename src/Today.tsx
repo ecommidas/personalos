@@ -37,18 +37,19 @@ export default function Today({
   notify: (m: string) => void;
 }) {
   const [projectRanks, setProjectRanks] = useState<Record<string, number>>({});
-  const [dailySessions, setDailySessions] = useState<ScheduleSession[]>([]);
+  const [dailySessions, setDailySessions] = useState<ScheduleSession[]|null>(null);
   useEffect(() => { api.projectRanks().then(setProjectRanks).catch(() => setProjectRanks({})); }, []);
   useEffect(() => {
     let off = false;
-    if (!day) { setDailySessions([]); return; }
+    setDailySessions(null);
+    if (!day) return;
     api.scheduleSessions(day.date).then((rows) => { if (!off) setDailySessions(rows); }).catch(() => { if (!off) setDailySessions([]); });
     return () => { off = true; };
   }, [day?.date]);
   const state = status?.state ?? "running";
   const m = day?.metrics;
   const ins = day ? dailyInsights(day, isToday) : null;
-  const done = day ? day.tasks.filter((t) => t.done).length : 0;
+  const done = dailySessions?.filter(s=>s.done).length??0;
   const cmp = isToday ? "so với hôm qua (cùng giờ)" : "so với ngày trước";
 
   const projectTimes = day ? projectActivity(day, projectRanks) : [];
@@ -56,14 +57,14 @@ export default function Today({
   const toggleSession = async (id: string, v: boolean) => {
     try {
       await api.setScheduleSessionDone(id, v);
-      setDailySessions((current) => current.map((s) => s.id === id ? { ...s, done: v } : s));
+      setDailySessions((current) => current?.map((s) => s.id === id ? { ...s, done: v } : s)??null);
       onChanged();
     } catch (e) { notify(errText(e)); }
   };
 
   return (
     <>
-      <TaskDashboard day={day} goto={goto} ranks={projectRanks} />
+      <TaskDashboard day={day} goto={goto} ranks={projectRanks} sessions={dailySessions} />
 
       <section className="cards">
         <div className="card">
@@ -79,7 +80,7 @@ export default function Today({
         <div className="card">
           <span className="label">Kế hoạch</span>
           <span className="big">{day ? fmtDuration(day.planned_ms) : "…"}</span>
-          <span className="sub">{day && day.tasks.length > 0 ? `${done}/${day.tasks.length} việc đã xong` : "Chưa có việc nào"}</span>
+          <span className="sub">{dailySessions?.length ? `${done}/${dailySessions.length} việc đã xong` : "Chưa có việc nào"}</span>
         </div>
         <div className="card">
           <span className="label">Tiến độ mục tiêu</span>
@@ -126,9 +127,9 @@ export default function Today({
           <h2>Checklist</h2>
             <button className="link" onClick={() => goto("planner")}>Xem tất cả →</button>
           </div>
-          {dailySessions.length === 0 && <p className="empty">Chưa có phiên nào trong Daily.</p>}
+          {dailySessions?.length === 0 && <p className="empty">Chưa có phiên nào trong Daily.</p>}
           <ul className="tasklist">
-            {dailySessions.slice(0, 8).map((session) => (
+            {dailySessions?.map((session) => (
               <li key={session.id} className={session.done ? "done" : ""}>
                 <label>
                   <input type="checkbox" checked={session.done} onChange={(e) => toggleSession(session.id, e.target.checked)} />

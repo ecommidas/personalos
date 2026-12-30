@@ -6,9 +6,8 @@ import { fmtDuration } from "./format";
 import { projectActivity, projectPlan } from "./projectDashboard";
 
 /** Bảng công việc trên Dashboard: việc trong ngày, quá hạn, tiến độ tuần, kế hoạch so với thực tế. */
-export default function TaskDashboard({ day, goto, ranks }: { day: Day | null; goto: (p: "planner") => void; ranks: Record<string, number> }) {
+export default function TaskDashboard({ day, goto, ranks, sessions }: { day: Day | null; goto: (p: "planner") => void; ranks: Record<string, number>; sessions: ScheduleSession[] | null }) {
   const [tasks, setTasks] = useState<TaskCard[] | null>(null);
-  const [sessions, setSessions] = useState<ScheduleSession[]>([]);
 
   // Tải lại mỗi khi dữ liệu ngày được làm mới (tick việc, đổi ngày xem...).
   useEffect(() => {
@@ -16,13 +15,6 @@ export default function TaskDashboard({ day, goto, ranks }: { day: Day | null; g
     api.queryTasks({ limit: 2000 }).then((t) => { if (!off) setTasks(t); }).catch(() => { if (!off) setTasks([]); });
     return () => { off = true; };
   }, [day]);
-
-  useEffect(() => {
-    let off = false;
-    if (!day) { setSessions([]); return; }
-    api.scheduleSessions(day.date).then((value) => { if (!off) setSessions(value); }).catch(() => { if (!off) setSessions([]); });
-    return () => { off = true; };
-  }, [day?.date]);
 
   const stats = useMemo(() => {
     if (!day || !tasks) return null;
@@ -45,7 +37,7 @@ export default function TaskDashboard({ day, goto, ranks }: { day: Day | null; g
   }, [day, tasks]);
 
   const actual = day ? projectActivity(day, ranks) : [];
-  const plan = day ? projectPlan(sessions, actual, ranks).sort((a, b) => (ranks[a.name] ?? 5) - (ranks[b.name] ?? 5) || a.name.localeCompare(b.name, "vi")).slice(0, 6) : [];
+  const plan = day ? projectPlan(sessions??[], actual, ranks).sort((a, b) => (ranks[a.name] ?? 5) - (ranks[b.name] ?? 5) || a.name.localeCompare(b.name, "vi")).slice(0, 6) : [];
   const w = stats?.week;
   const pct = (n: number) => (w && w.total > 0 ? (n / w.total) * 100 : 0);
 
@@ -97,9 +89,9 @@ export default function TaskDashboard({ day, goto, ranks }: { day: Day | null; g
           <button className="link" onClick={() => goto("planner")}>Mở kế hoạch →</button>
         </div>
         <div className="tiles">
-          <div className="tile" title="Việc có ngày lên lịch hoặc hạn hoàn thành rơi vào ngày đang xem">
-            <span className="label">Việc trong ngày</span><b>{stats ? `${stats.onDayDone}/${stats.onDay.length}` : "…"}</b>
-            <span className="sub">{stats ? (stats.onDay.length === 0 ? "Chưa có việc" : "đã xong") : ""}</span>
+          <div className="tile" title="Mỗi phiên đã xếp trong Daily được tính riêng">
+            <span className="label">Việc trong ngày</span><b>{sessions ? `${sessions.filter(s=>s.done).length}/${sessions.length}` : "…"}</b>
+            <span className="sub">{sessions ? (sessions.length === 0 ? "Chưa có việc" : "đã xong") : ""}</span>
           </div>
           <div className="tile" title="Việc chưa xong có hạn (hoặc ngày lên lịch) trước ngày đang xem">
             <span className="label">Quá hạn</span><b className={stats && stats.overdue.length > 0 ? "down" : ""}>{stats ? stats.overdue.length : "…"}</b>

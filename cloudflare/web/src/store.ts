@@ -496,10 +496,10 @@ export class Store {
     const config=this.getAvailabilityConfig(),weekday=((new Date(day+"T00:00:00").getDay()+6)%7)+1;
     for(const t of config.templates){if(!t.enabled||t.availability_type!=="locked"||!t.weekdays.includes(weekday)||(t.active_from&&t.active_from>day)||(t.active_until&&t.active_until<day))continue;const a=t.start_time.split(":").map(Number),b=t.end_time.split(":").map(Number);if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return "Khung giờ nằm trong vùng Locked";}
     for(const e of config.exceptions){if(e.day!==day||!(e.action==="lock"||(e.action==="replace"&&e.availability_type==="locked")))continue;const a=e.start_time?e.start_time.split(":").map(Number):[0,0],b=e.end_time?e.end_time.split(":").map(Number):[24,0];if(overlaps(start,end,a[0]*60+a[1],b[0]*60+b[1]))return "Khung giờ nằm trong vùng Locked";}
-    if(reminder_time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(reminder_time))return "Giờ nhắc không hợp lệ";
+    if(reminder_time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(reminder_time)&&!/^before:(5|15|60)$/.test(reminder_time))return "Giờ nhắc không hợp lệ";
     const id=idOverride??uuid(),now=this.now();this.save("schedule_session",id,{origin_device:this.deviceId,task_id:taskId,day,start_time,end_time,duration_minutes:duration,source:"manual",locked:1,done:0,outcome:"",notes:"",followup_task_id:null,reminder_time,allocations:[{task_id:taskId,minutes:duration}],created_at:now});return null;
   }
-  setScheduleSessionReminder(id:string,time:string):void{const r=this.recs.get(key("schedule_session",id));if(!r||r.deleted)return;if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return;this.save("schedule_session",id,{...r.payload,reminder_time:time});}
+  setScheduleSessionReminder(id:string,time:string):void{const r=this.recs.get(key("schedule_session",id));if(!r||r.deleted)return;if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)&&!/^before:(5|15|60)$/.test(time))return;this.save("schedule_session",id,{...r.payload,reminder_time:time});}
   updateScheduleSessionTime(id:string,start_time:string,end_time:string):boolean {
     const r=this.recs.get(key("schedule_session",id)); if(!r||r.deleted)return false;
     const valid=(v:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v);

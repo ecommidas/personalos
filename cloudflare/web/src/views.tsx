@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dayLabel, minutesText, taskDate } from "./fmt";
 import { describeRule, parseRule } from "./recur";
 import { type Store, type Task, deadline, isOverdue, statusLabel, today, ymd } from "./store";
-import { CheckCircle, CompletedTaskProgress, Icon, Progress, Sheet, WorkCategoryLegend } from "./ui";
+import { CheckCircle, Icon, Progress, Sheet, WorkCategoryLegend } from "./ui";
 
 type Common = { store: Store; onOpen: (id: string) => void };
 type Counts = Map<string, { total: number; done: number }>;
@@ -105,7 +105,7 @@ export function TodayView({ store, onOpen }: Common) {
   const day = today();
   const open = tasks.filter((t) => !t.done);
   const overdue = open.filter((t) => isOverdue(t, day));
-  const todays = tasks.filter((t) => t.planned_date === day || t.due_date === day || (!t.planned_date&&(!t.start_date||t.start_date<=day)&&(!t.due_date||t.due_date>=day)));
+  const todays = store.scheduleSessionsForDay(day);
   const doneToday = todays.filter((t) => t.done).length;
 
   const [from, to] = weekRange(day);
@@ -124,7 +124,7 @@ export function TodayView({ store, onOpen }: Common) {
           <div><b>{todays.length === 0 ? "Hôm nay chưa có việc" : `${doneToday}/${todays.length} việc hôm nay`}</b></div>
           {todays.length > 0 && <span className="ring">{Math.round((doneToday / todays.length) * 100)}%</span>}
         </div>
-        {todays.length > 0 && <CompletedTaskProgress tasks={todays} total={todays.length} />}
+        {todays.length > 0 && <Progress done={doneToday} total={todays.length} />}
         {todays.length > 0 && <WorkCategoryLegend />}
       </section>
 
@@ -138,7 +138,14 @@ export function TodayView({ store, onOpen }: Common) {
       </div>
 
       {overdue.length > 0 && <section><GroupHead title="Quá hạn" tone="bad" count={overdue.length} />{overdue.map(row)}</section>}
-      {todays.length > 0 && <section><GroupHead title="Hôm nay" count={todays.length} done={doneToday} total={todays.length} />{todays.map(row)}</section>}
+      {todays.length > 0 && <section><GroupHead title="Công việc hôm nay" count={todays.length} done={doneToday} total={todays.length} />{todays.map(s => {
+        const linked = s.allocations.map(a => store.task(a.task_id)).filter((t): t is Task => !!t);
+        const title = linked.map(t => t.title).join(" · ") || "Project Task";
+        return <div key={s.id} className={`task work-${linked[0]?.work_category ?? "reactive"}${s.done ? " done" : ""}`}>
+          <CheckCircle checked={s.done} label={`Hoàn thành: ${title}`} onChange={() => store.setScheduleSessionDone(s.id, !s.done)} />
+          <button className="tbody" onClick={() => linked[0] && onOpen(linked[0].id)}><span className="ttitle">{title}</span><span className="tmeta">{s.start_time}–{s.end_time}</span></button>
+        </div>;
+      })}</section>}
       {tasks.length === 0 && <Empty icon="✓" title="Chưa có việc nào" text="Bấm nút + để thêm việc đầu tiên." />}
 
       {statusFor && <StatusSheet store={store} id={statusFor} onClose={() => setStatusFor(null)} />}
